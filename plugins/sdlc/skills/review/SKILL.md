@@ -1,7 +1,7 @@
 ---
 name: review
-description: Code review with stack-specialized PE dispatch and a two-gate model (Gate 1 local lock decided by a deterministic findings-ledger controller; Gate 2 independent peer review, deprecated: use sdlc:copilot-review for an outside review). This skill should be used when the engineer says "review my branch", "review PR #N", "code review", "/sdlc:review", or invokes review via the deliver orchestrator. PEs run a five-pass protocol with mandatory Pass 4 (Adversarial Re-read) and Pass 5 (Self-Adversarial). Skill enforces severity-gated verdict (every in-scope MEDIUM+ finding requires remediation; LOW/INFO are advisory and listed, never gating), per-finding legitimacy validation, one-agent-per-matched-PE dispatch (all 5 lens augmentations folded into each prompt; classifier-chosen TRIVIAL/STANDARD/DEEP depth tier), bug-shape grep on PATTERN findings, acceptance-criteria conformance against the linked GitHub issue or local story, and append-only multi-round reviews (Gate 1 committed under ./docs/code-reviews/; Gate 2 posted on the PR).
-argument-hint: "[cleanup] [--auto] [--model-by-review-tier | --no-model-by-review-tier] [--builds worktree|checkout|off]"
+description: Code review run by the built-in /code-review (default engine; the story's acceptance criteria and prior findings ride in its arguments) or by stack-specialized PE dispatch, with a two-gate model (Gate 1 local lock decided by a deterministic findings-ledger controller; Gate 2 independent peer review, deprecated: use sdlc:copilot-review for an outside review). This skill should be used when the engineer says "review my branch", "review PR #N", "code review", "/sdlc:review", or invokes review via the deliver orchestrator. PEs run a five-pass protocol with mandatory Pass 4 (Adversarial Re-read) and Pass 5 (Self-Adversarial). Skill enforces severity-gated verdict (every in-scope MEDIUM+ finding requires remediation; LOW/INFO are advisory and listed, never gating), per-finding legitimacy validation, one-agent-per-matched-PE dispatch (all 5 lens augmentations folded into each prompt; classifier-chosen TRIVIAL/STANDARD/DEEP depth tier), bug-shape grep on PATTERN findings, acceptance-criteria conformance against the linked GitHub issue or local story, and append-only multi-round reviews (Gate 1 committed under ./docs/code-reviews/; Gate 2 posted on the PR).
+argument-hint: "[cleanup] [--auto] [--engine native|pe] [--effort low|medium|high|xhigh|max] [--max-findings <n>|all] [--fix] [--comment] [--model-by-review-tier | --no-model-by-review-tier] [--builds worktree|checkout|off]"
 ---
 
 # Review (sdlc:review)
@@ -13,9 +13,9 @@ phases:
   1 — Scope Analysis       review type, checkout, ticket + ACs, scope.js classify, gate, pre-dispatch judgment, banner
   2 — Round State          in_scope rule, round number, findings ledger, gate prerequisites   (references/round-state.md)
   3 — PE Dispatch          one agent per matched PE; lenses + tier contract; collect            (references/dispatch-and-collect.md)
+                           native engine: one /code-review call replaces 3–5.5               (references/native-engine.md)
   4 — Validate + De-dup    tier escalation, findings.js validate + dedup, cross-PE, bug-shape grep
-  5 — Legitimacy Gate      receipt proof, second pass, severity adjust                          (references/legitimacy-gate.md)
-  5.5 — AC Conformance     unmet in-scope criterion → HIGH finding                              (references/legitimacy-gate.md)
+  5 / 5.5 — Legitimacy, AC receipt proof, second pass, severity adjust; unmet in-scope criterion → HIGH  (references/legitimacy-gate.md)
   6 — Verdict + Rounds     Gate 2 CI gate, review-file.js verdict, Gate 1 convergence.js / Gate 2 gate2, persist, loop, override
   7 — Output               commit, progress comment, PR comment + verdict, Slack, stash restore, worktree teardown   (references/publish.md)
 ```
@@ -28,6 +28,7 @@ phases:
 | `bin/convergence.js` | `status`, `record` | Phases 2, 6 |
 | `bin/worktree-cleanup.js` | `list`, `classify` | Phase 1, cleanup |
 | `bin/build-plan.js` | `plan`, `detect`, `release` | Phase 3, round teardown |
+| `bin/native.js` | `args`, `prior`, `parse` | native engine (Phase 3) |
 | `${CLAUDE_PLUGIN_ROOT}/bin/git-conventions.js` | `branch`, `base` | Phase 1 |
 | `${CLAUDE_PLUGIN_ROOT}/bin/pr-checks.js` | `check` | Phase 6 (Gate 2) |
 
@@ -51,7 +52,6 @@ Invoke AskUserQuestion only when the user must act, one per pause, in the canoni
 
 ```text
 same_code(a, b) = `git -C "{session.review_root}" diff --quiet "{a}" "{b}" -- . ':!docs/code-reviews/'` exits 0   # an empty or bad SHA is a git error, never a match
-                  # one review target: identical outside the review docs; an unknown SHA is a difference
 
 restore_stash():                     # every exit after checkout.md § In-place checkout stashed; publish.md Step 6
   if not session.stash_ref: return
@@ -80,6 +80,7 @@ user_request = user_request minus those flags (and the --builds value), whitespa
 session.session_model = the model class this skill is executing as (opus | sonnet | haiku | fable)   # self-identified, not shell-probed
 
 read ${CLAUDE_PLUGIN_ROOT}/references/settings.md and run load_settings()        # binds session.settings
+read ${CLAUDE_PLUGIN_ROOT}/skills/review/references/native-engine.md and run § Flags   # binds session.engine, session.native; strips their flags
 read ${CLAUDE_PLUGIN_ROOT}/references/github-preflight.md and run it             # binds session.gh_ok, session.repo
 session.reviewer_username = `gh api user --jq .login` if session.gh_ok else the local part of `git config user.email`
 current_branch = `git rev-parse --abbrev-ref HEAD`
@@ -105,7 +106,7 @@ match user_request:
   case "review staged changes":           review_type = "Staged Diff"
   case "review these files: X, Y, Z":     review_type = "Specific Files"; targets = [X, Y, Z]
   case "review the {path} folder":        review_type = "Folder";         targets = [path]
-  case <pasted code>:                     review_type = "Ad-hoc"; session.adhoc_code = the pasted block verbatim
+  case <pasted code>:                     review_type = "Ad-hoc"; session.adhoc_code = the pasted block verbatim; session.engine = "pe"   # no path for /code-review
 
 if review_type == "PR Review" and (pr_number does not match ^[0-9]+$ or not session.gh_ok or not session.repo):
   ❌ Error — a PR review needs a numeric PR and gh signed in to this repo's GitHub remote; STOP
@@ -273,15 +274,15 @@ Display before any review work. The PR / Source / Target / Merge-base rows rende
 │ Gate:        {session.gate}
 │ Tier:        {session.tier}  ({session.tier_source}: {session.tier_signals})
 │ AC check:    {ac_check_row}
-│ Agents:      {len(session.matched_pes)}  (one per matched PE; sharding a big diff adds same-type agents)
+│ Engine:      {"native /code-review (" + (session.native.effort or "effort from tier") + ")" if session.engine == "native" else "pe — " + len(session.matched_pes) + " agent(s), one per matched PE; sharding adds same-type agents"}
 └─────────────────────────────────────────
 ```
 
 ```text
 if session.auto:
-  🤖 Auto-resolved — banner accepted (auto): tier {session.tier}, {len(session.matched_pes)} agent(s); proceed to Phase 2
+  🤖 Auto-resolved — banner accepted (auto): tier {session.tier}, {Engine row}; proceed to Phase 2
 
-AskUserQuestion → "Review scope OK? Tier {session.tier} dispatches {len(session.matched_pes)} agent(s)."; options:
+AskUserQuestion → "Review scope OK? Tier {session.tier} · {Engine row}."; options:
   (yes) "Proceed at tier {session.tier}"
   (tier TRIVIAL) "Override → TRIVIAL: changed lines + blast radius only"
   (tier STANDARD) "Override → STANDARD: changed files + producers/consumers"
@@ -315,6 +316,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/review/references/round-state.md` and run it 
 ## Phase 3 — PE Dispatch
 
 ```text
+if session.engine == "native": run native-engine.md § Round, then go to Phase 6
 read ${CLAUDE_PLUGIN_ROOT}/skills/review/references/dispatch-playbook.md
 LENS_AUGMENTATIONS = the 5 lens definitions     # all 5 ride in every dispatch prompt
 TIER_CONTRACTS     = the 3 depth contracts      # keyed TRIVIAL | STANDARD | DEEP
@@ -329,8 +331,6 @@ TIER_CONTRACTS[t]  = TIER_CONTRACTS[t] + "\n" + SEARCH_BOUNDARY  for t in [TRIVI
 
 read ${CLAUDE_PLUGIN_ROOT}/skills/review/references/dispatch-and-collect.md; run § Model-by-review-tier setting through § Collect, then § Round-to-round continuity
 ```
-
-One agent per matched PE per round (a large diff may shard a PE into same-type agents); never one agent per lens, pass, or finding. The gate never changes the agent count or lens set.
 
 ---
 
@@ -485,7 +485,7 @@ This table is the one gating definition; PE severity definitions supply rating c
 - **Severity decides gating** — every in-scope MEDIUM+ finding must be addressed before the gate locks; LOW/INFO are advisory.
 - **Findings vs verification receipts** — items failing the PE REPORTING BAR and positive attestations go in `verification_receipts[]` and never gate; re-dispatch unproven absence claims once, then retain them as receipts unless a finding proves an actual problem. Sources outside SEARCH_ROOTS use `claim: indeterminate` + `missing_source`.
 - **PE dispatch contract** — pass the diff COMMAND, never diff content (Ad-hoc pasted code is the exception: it rides in PASTED CODE); inline the PE protocol, all lenses, and the tier contract (PEs cannot resolve `${CLAUDE_PLUGIN_ROOT}` paths).
-- **One agent per matched PE per round (shardable)** — named `{pe}-r{round}-shard{n}`; lenses and passes are never dispatch units.
+- **One agent per matched PE per round (shardable)** — named `{pe}-r{round}-shard{n}`; lenses, passes and findings are never dispatch units, and the gate never changes the agent count or lens set.
 - **Review depth is tier-governed** — classifier-assigned, security-floored, engineer-overridable at the banner, PE-escalatable via `tier_escalation`.
 - **Gate 1 convergence is code** — `convergence.js` records every branch round and decides LOCKED / HUMAN_GATE / CONTINUE (round cap 8 per cycle, reopen-guard 2, MEDIUM floor for data-integrity/migration/auth/secrets); it never waives a finding, and controller errors fail closed to HUMAN_GATE. Staged Diff / Specific Files / Folder / Ad-hoc rounds never write the branch ledger.
 - **Gate 1 reviews live in the repo** — `docs/code-reviews/{key_slug}-code-review.md` and `-findings-ledger.json`, committed (those paths only) on the author's branch with an ordinary commit that CI runs on; never on the default branch, a detached HEAD, or for pasted code. **A Gate 2 round never commits or pushes**: it is the PR comment plus `gh pr review`, with the reviewer's own continuity in a local doc (review-store.md).
