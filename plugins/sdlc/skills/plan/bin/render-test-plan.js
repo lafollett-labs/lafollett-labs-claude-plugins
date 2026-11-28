@@ -87,8 +87,9 @@ function isTemplateStub(text) {
 }
 
 // Ordered, deduped test-plan items. Gherkin scenarios take precedence; if the
-// AC section has none, fall back to its top-level checkbox/plain bullets. A top-level bullet with
-// nested bullets under it yields one item per child, "{parent} {child}", never an empty parent.
+// AC section has none, fall back to its checkbox/plain bullets: each leaf bullet is one item, prefixed
+// with the bullets it is nested under ("{parent} {child}"), so a parent never becomes an empty item.
+// A bullet is nested when its marker sits at or past the content column of the bullet above it.
 function extractItems(content) {
     const section = acceptanceCriteriaSection(content);
     if (!section) return [];
@@ -100,27 +101,27 @@ function extractItems(content) {
 
     if (items.length === 0) {
         // Unordered bullets only (-, *, +). Numbered lists are intentionally not harvested.
-        const BULLET = /^(\s*)[-*+]\s+(?:\[[ xX]\]\s+)?(\S.*?)\s*$/;
-        let parent = null;
-        let children = 0;
-        const close = () => {
-            if (parent !== null && children === 0) items.push(parent);
-            parent = null;
+        // A numbered item is never harvested, nor is anything nested under it.
+        const BULLET = /^( *)([-*+]\s+|\d+[.)]\s+)(?:\[[ xX]\]\s+)?(\S.*?)\s*$/;
+        const stack = []; // open list items: { indent, content, text, leaf, numbered }
+        const pop = (above) => {
+            while (stack.length && stack[stack.length - 1].indent >= above) {
+                const b = stack.pop();
+                if (b.leaf && !b.numbered && !stack.some((p) => p.numbered)) items.push(stack.map((p) => p.text).concat(b.text).join(' '));
+            }
         };
-        for (const line of section.split('\n')) {
-            const bullet = line.match(BULLET);
-            if (bullet && !bullet[1]) {
-                close();
-                parent = bullet[2];
-                children = 0;
-            } else if (bullet && parent !== null) {
-                items.push(`${parent} ${bullet[2]}`);
-                children++;
-            } else if (!bullet && line.trim() && !/^\s/.test(line)) {
-                close();
+        for (const line of section.replace(/\t/g, '    ').split('\n')) {
+            const m = line.match(BULLET);
+            if (m) {
+                const indent = m[1].length;
+                while (stack.length && indent < stack[stack.length - 1].content) pop(stack[stack.length - 1].indent);
+                if (stack.length) stack[stack.length - 1].leaf = false;
+                stack.push({ indent, content: indent + m[2].length, text: m[3], leaf: true, numbered: /\d/.test(m[2]) });
+            } else if (line.trim() && !/^\s/.test(line)) {
+                pop(0);
             }
         }
-        close();
+        pop(0);
     }
 
     const seen = new Set();

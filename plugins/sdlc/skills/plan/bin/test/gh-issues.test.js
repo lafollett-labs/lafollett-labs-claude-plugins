@@ -384,17 +384,56 @@ function onBranch(box, branch) {
 const BARE = '# Story: Search by title\n\n## Acceptance Criteria\n\n- [ ] Search by title works\n';
 const BARE_FILE = `${EPIC_DIR}/01-Story-Search-By-Title.md`;
 
+// An after-merge update: the epic and BARE_FILE tracked as #41 and #42, GitHub storing what the file publishes.
+function updateBox(t, body = bodyOf(BARE)) {
+    return sandbox(t, {
+        ...epicFiles(),
+        [BARE_FILE]: BARE,
+        [`${EPIC_DIR}/.github-state.json`]: JSON.stringify({ epic: 41, issues: { '00-Epic-Book-Search.md': 41, '01-Story-Search-By-Title.md': 42 } }),
+    })
+        .route('^issue edit', [null])
+        .route('^issue view 41 --json body', [{ body: bodyOf(EPIC) }])
+        .route('^issue view 42 --json body', [{ body }]);
+}
+
 for (const [where, branch] of [['the default branch main', 'main'], ['a detached HEAD', null]]) {
-    test(`create on ${where} writes no Test Plan into the file and publishes it as it stands`, (t) => {
-        const box = onBranch(createRoutes(sandbox(t, { ...epicFiles(), [BARE_FILE]: BARE })), branch);
-        const r = box.run('create', '--docs-path', EPIC_DIR);
+    test(`update on ${where} writes no Test Plan into the file and publishes it as it stands`, (t) => {
+        const box = onBranch(updateBox(t), branch);
+        const r = box.run('update', '--docs-path', EPIC_DIR);
         assert.equal(r.code, 0, r.out);
-        assert.match(r.out, new RegExp(`ℹ️ Test Plan not added \\(on ${where}, no file is written\\); publishing as-is: ${BARE_FILE.replace(/\//g, '\\/')}`));
+        assert.match(r.out, new RegExp(`ℹ️ Test Plan not added \\(on ${where}\\); publishing as-is: ${BARE_FILE.replace(/\//g, '\\/')}`));
         assert.doesNotMatch(r.out, /Test Plan written into/);
         assert.equal(box.read(BARE_FILE), BARE);
-        assert.doesNotMatch(box.stdin(), /## Test Plan\n\n- \[ \] Search by title works/);
+        assert.doesNotMatch(box.stdin(), /## Test Plan/);
     });
 }
+
+test('update on a feature branch still writes the Test Plan into the file', (t) => {
+    const box = onBranch(updateBox(t, bodyOf(SEARCH)), 'docs/lt-02');
+    const r = box.run('update', '--docs-path', EPIC_DIR);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /ℹ️ Test Plan written into: docs\/epics\/001-book-search\/01-Story-Search-By-Title\.md/);
+    assert.equal(box.read(BARE_FILE), SEARCH);
+});
+
+test('the update guard reads the checkout that holds the file, not the shell cwd', (t) => {
+    const box = onBranch(updateBox(t, bodyOf(SEARCH)), 'docs/lt-02');
+    const main = onBranch(sandbox(t, { 'README.md': 'x\n' }), 'main');
+    const r = spawnSync('node', [GI, 'update', '--docs-path', path.join(box.root, EPIC_DIR)], {
+        cwd: main.root, encoding: 'utf-8',
+        env: { ...process.env, SDLC_GH: STUB, STUB_GH_DIR: path.join(box.root, '.stub'), SDLC_GH_TIMEOUT_MS: '10000' },
+    });
+    assert.match(r.stdout, /ℹ️ Test Plan written into: /);
+    assert.equal(box.read(BARE_FILE), SEARCH);
+});
+
+test('create on main still writes the Test Plan into a new story (only update is guarded)', (t) => {
+    const box = onBranch(createRoutes(sandbox(t, { ...epicFiles(), [BARE_FILE]: BARE })), 'main');
+    const r = box.run('create', '--docs-path', EPIC_DIR);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /ℹ️ Test Plan written into: /);
+    assert.equal(box.read(BARE_FILE), SEARCH);
+});
 
 test('create on a feature branch still writes the Test Plan into the file', (t) => {
     const box = onBranch(createRoutes(sandbox(t, { ...epicFiles(), [BARE_FILE]: BARE })), 'docs/lt-02');

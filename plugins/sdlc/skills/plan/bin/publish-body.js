@@ -14,8 +14,9 @@
  * prepare — Story/Task/Bug: appends the rendered "## Test Plan" to the file when it has none (atomic
  *   write, the file's own line endings, every existing byte kept); other types report "n/a" and are
  *   never written. A file that ends inside a code fence never closed gets no Test Plan, only the
- *   unclosed-fence warning. prepare({ write: false }) (gh-issues.js --no-test-plan) never touches the file: a Test Plan it would add is
- *   reported "skipped" and the file publishes as it stands.
+ *   unclosed-fence warning. prepare({ write: false }) never touches the file: a Test Plan it would add
+ *   is reported "skipped" and the file publishes as it stands (gh-issues.js passes it for --no-test-plan,
+ *   and for an update on the default branch or a detached HEAD).
  *   stdout: {"testPlan":"added"|"skipped"|"present"|"none"|"n/a",
  *            "warnings":[{"rule":"duplicate-test-plan"|"unclosed-fence","line":N,"section":S,"text":T}]}
  *

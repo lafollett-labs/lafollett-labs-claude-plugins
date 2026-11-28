@@ -24,8 +24,9 @@
  *   gh-issues.js reparent --key <N> [--parent <N>]          (no --parent: clear the parent)
  *
  * A Story, Task or Bug with no "## Test Plan" gets one written into its file before publishing, unless
- * --no-test-plan is given or the checkout is on the default branch (origin/HEAD, else main or master) or
- * a detached HEAD: there no file is written and each publishes as it stands.
+ * --no-test-plan is given, or an `update` runs where the file's checkout is on the default branch
+ * (origin/HEAD, else main or master) or a detached HEAD: then no Test Plan is written and each file
+ * publishes as it stands.
  *
  * Env: SDLC_GH (gh binary, default "gh"); SDLC_GH_TIMEOUT_MS (each gh call, default 60000).
  * Exit: 0 done · 1 failed or done with errors · 2 usage · 3 prepare warnings, nothing published
@@ -259,28 +260,31 @@ function ensureLabels(names) {
 // ---------------------------------------------------------------------------------------------
 // publish pipeline: prepare before the first write, read back after each one
 
-// The default branch (origin/HEAD, else main or master) or a detached HEAD: a sync there never writes files.
-function protectedRef() {
-    const git = (args) => spawnSync('git', ['-C', root(), ...args], { encoding: 'utf-8' });
-    const head = git(['rev-parse', '--abbrev-ref', 'HEAD']);
-    if (head.status !== 0) return null; // not a git checkout
+// Where an after-merge update must not write: the default branch (origin/HEAD, else main or master) or a
+// detached HEAD of the checkout that holds dir. null outside a git checkout or on an unborn branch.
+function protectedRef(dir) {
+    const git = (args) => spawnSync('git', ['-C', dir, ...args], { encoding: 'utf-8' });
+    if (git(['rev-parse', '--verify', '-q', 'HEAD']).status !== 0) return null;
+    const head = git(['symbolic-ref', '--short', '-q', 'HEAD']);
+    if (head.status !== 0) return 'a detached HEAD';
     const branch = head.stdout.trim();
-    if (branch === 'HEAD') return 'a detached HEAD';
-    const def = git(['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']);
+    const def = git(['symbolic-ref', '--short', '-q', 'refs/remotes/origin/HEAD']);
     const name = def.status === 0 ? def.stdout.trim().replace(/^origin\//, '') : null;
     return (name ? branch === name : ['main', 'master'].includes(branch)) ? `the default branch ${branch}` : null;
 }
 
-function prepareAll(targets, yes, noTestPlan) {
-    const where = noTestPlan ? null : protectedRef();
-    const write = !noTestPlan && !where;
+// guard: true for update — skip the Test Plan where the file's checkout is protectedRef().
+function prepareAll(targets, yes, noTestPlan, guard = false) {
     const added = [];
     const skipped = [];
+    const reasons = new Set();
     const warnings = [];
     for (const t of targets) {
         let r;
         try {
-            r = prepare({ file: t.path, type: t.type, write });
+            const where = noTestPlan ? '--no-test-plan' : guard ? protectedRef(path.dirname(t.path)) : null;
+            r = prepare({ file: t.path, type: t.type, write: !where });
+            if (r.testPlan === 'skipped') reasons.add(where === '--no-test-plan' ? where : `on ${where}`);
         } catch (err) {
             throw new CliError(`prepare failed for ${rel(t.path)}: ${err.message}; nothing published`);
         }
@@ -290,8 +294,7 @@ function prepareAll(targets, yes, noTestPlan) {
     }
     if (added.length) out(`ℹ️ Test Plan written into: ${added.join(', ')}`);
     if (skipped.length) {
-        const why = where ? `on ${where}, no file is written` : '--no-test-plan';
-        out(`ℹ️ Test Plan not added (${why}); publishing as-is: ${skipped.join(', ')}`);
+        out(`ℹ️ Test Plan not added (${[...reasons].join('; ')}); publishing as-is: ${skipped.join(', ')}`);
     }
     if (!warnings.length) return;
     for (const w of warnings) out(`⚠️ ${w.file}:${w.line} [${w.section}] ${WARNING_TEXT[w.rule]}: ${w.text}`);
@@ -573,7 +576,7 @@ function cmdUpdate(a) {
         ready.push({ ...t, num, type });
     }
 
-    prepareAll(ready, a.yes, a['no-test-plan']);
+    prepareAll(ready, a.yes, a['no-test-plan'], true);
     const synced = [];
     let findings = 0;
     for (const t of ready) {

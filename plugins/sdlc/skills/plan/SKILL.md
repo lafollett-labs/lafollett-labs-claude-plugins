@@ -130,7 +130,7 @@ update(args):
 | `--docs-path <dir>` | batch mode | re-syncs every file in its `.github-state.json` |
 | `--file <md>` | single mode | one file; its number comes from state (`--docs-path`, else the file's folder) |
 | `--key <N>` | no | the issue for an untracked `--file`; refused when the file is tracked as another number, or another file tracks `N` |
-| `--no-test-plan` | no | write no Test Plan into the files; each publishes as it stands |
+| `--no-test-plan` | no | write no Test Plan into the files; each publishes as it stands (on the default branch or a detached HEAD, update already writes none) |
 
 ## bdd — Scaffold an Issue Template
 
@@ -175,7 +175,7 @@ validate(args):
 
 ## Test Plan Authoring
 
-Before publishing a Story, Task or Bug with no `## Test Plan` heading, `prepare` writes one into the file, so it is published and re-synced with the file. It never writes on the default branch, on a detached HEAD or with `--no-test-plan`: there the file publishes as it stands, so an after-merge sync on main changes no file. A file that has one is never regenerated: edit it by hand. `sdlc:pull-request` reads the section verbatim into the PR description, so the heading stays `## Test Plan`. Items are the `### Scenario:` titles under `## Acceptance Criteria`, else that section's unordered bullets, a parent bullet with nested bullets giving one "{parent} {child}" item per child; numbered lists are never harvested. Epics get no Test Plan.
+Before publishing a Story, Task or Bug with no `## Test Plan` heading, `prepare` writes one into the file, so it is published and re-synced with the file. `update` never writes one where the file's checkout is on the default branch or a detached HEAD, and no command does with `--no-test-plan`: the file publishes as it stands, so an after-merge sync on main adds no Test Plan. A file that has one is never regenerated: edit it by hand. `sdlc:pull-request` reads the section verbatim into the PR description, so the heading stays `## Test Plan`. Items are the `### Scenario:` titles under `## Acceptance Criteria`, else that section's unordered bullets, a parent bullet with nested bullets giving one "{parent} {child}" item per child; numbered lists are never harvested. Epics get no Test Plan.
 
 ## Labels
 
