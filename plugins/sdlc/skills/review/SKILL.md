@@ -210,7 +210,7 @@ mode, extra = match review_type:
 scope = stdout of `node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/scope.js" classify --root "{session.review_root}" --mode {mode} {extra}`
 if exit == 3:
   🛑 stop — {scope.stop} ({scope.excluded}); restore_stash(); exit
-bind changed_files, files_changed, lines_added, lines_removed, diff_cmd, signals, security_files, stack_commands, stack_map_routed from scope; print each scope.stack_map_notes line
+bind changed_files, files_changed, lines_added, lines_removed, diff_cmd, signals, security_files, planning_files, stack_commands, stack_map_routed from scope; print each scope.stack_map_notes line
 session.tier = scope.tier; session.tier_source = scope.tier_source; session.tier_signals = scope.tier_signals; session.routing = scope.routing; session.domain_pes = scope.domain_pes; session.matched_pes = scope.matched_pes; session.ledger = scope.ledger
 ```
 
@@ -274,7 +274,7 @@ Display before any review work. The PR / Source / Target / Merge-base rows rende
 │ Gate:        {session.gate}
 │ Tier:        {session.tier}  ({session.tier_source}: {session.tier_signals})
 │ AC check:    {ac_check_row}
-│ Engine:      {"native /code-review (" + (session.native.effort or "effort from tier") + ")" if session.engine == "native" else "pe — " + len(session.matched_pes) + " agent(s), one per matched PE; sharding adds same-type agents"}
+│ Engine:      {"native /code-review (" + (session.native.effort or "effort from tier; xhigh for epics, stories, ADRs") + ")" if session.engine == "native" else "pe — " + len(session.matched_pes) + " agent(s), one per matched PE; sharding adds same-type agents"}
 └─────────────────────────────────────────
 ```
 
