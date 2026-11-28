@@ -4,22 +4,26 @@
  * reply into sdlc findings, so a native round feeds the same verdict, ledger and review file as a PE round.
  *
  * Usage:
- *   node native.js args                     < args.json
+ *   node native.js args                                < args.json
  *   node native.js prior --ledger <path>
- *   node native.js parse [--prior <path>] [--acs <n>]   < reply.txt
+ *   node native.js parse [--prior <path>] [--acs <path>] < reply.txt
  *
  * args   stdin: { tier, effort?, max_findings?, target?, root, scope, fix?, comment?, acs?: [string],
  *        prior?: [{ id, file, title }] }. effort (low|medium|high|xhigh|max) wins over the tier map
  *        TRIVIAL→low, STANDARD→medium, DEEP→high; ultra is refused. max_findings is a positive integer or
- *        "all" (default) and is always sent, because /code-review keeps the last choice. Prints { args, effort }.
+ *        "all" (default) and is always sent, because /code-review keeps the last choice. target is a branch,
+ *        path or PR number. Prints { args, effort }.
  * prior  Reads the findings ledger's latest round and prints { prior: [{ id: "P<n>", file, title, category,
- *        severity }] } for its OPEN findings; an absent ledger prints { prior: [] }.
- * parse  stdin: the /code-review reply. Takes the last ```json fence, else the first JSON array, else
- *        "file:line — severity — summary" lines; "(none)" or an empty reply is zero findings. HTML entities
- *        are decoded until stable. Prints { findings, format }. A reply none of these read exits 3 with { error }.
+ *        severity }] } for its OPEN code findings (acceptance-criteria findings keep a fixed identity);
+ *        an absent ledger prints { prior: [] }.
+ * parse  stdin: the /code-review reply — a { findings, acs } object or a findings array, in the last ```json
+ *        fence, else the first JSON value in the text, else "file:line — severity — summary" lines; "(none)" or
+ *        an empty reply is zero findings. HTML entities are decoded in string values. Prints { findings, format }
+ *        (plus ac_results with --acs). A reply none of these read exits 3 with { error }.
  *        A finding whose prior_id names a --prior entry keeps that entry's title and category (ledger identity).
- *        A summary starting "Unmet AC-N:" is an in-scope HIGH correctness finding; with --acs <n>, ac_results is
- *        [{ index, status, evidence }] for 1..n: not-satisfied when such a finding names it, else satisfied.
+ *        --acs <path>: a JSON array of the criteria sent to args. ac_results is [{ index, ac, status, evidence }];
+ *        a verdict without a path:line citation is not-verifiable. Each not-satisfied criterion, or an
+ *        "Unmet AC-N:" finding, becomes the fixed-identity HIGH finding legitimacy-gate.md § Phase 5.5 defines.
  *
  * Exit codes: 0 success · 2 bad input · 3 unreadable reply.
  */
@@ -32,8 +36,15 @@ const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const TIER_EFFORT = { TRIVIAL: 'low', STANDARD: 'medium', DEEP: 'high' };
 const SEVERITY = { important: 'HIGH', nit: 'LOW', pre_existing: 'LOW' };
 const SDLC_SEVERITIES = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'INFO'];
+const CATEGORIES = [
+  'data-integrity', 'migration', 'auth', 'secrets', 'security', 'correctness', 'concurrency',
+  'error-handling', 'performance', 'test-coverage', 'maintainability', 'docs', 'general',
+];
+const FLOOR_CATEGORIES = ['data-integrity', 'migration', 'auth', 'secrets'];
+const AC_STATUS = ['satisfied', 'not-satisfied', 'not-verifiable'];
 const TARGET = /^[A-Za-z0-9._/#-]+$/;
 const UNMET = /^\s*Unmet AC-(\d+)\s*:/i;
+const CITATION = /[A-Za-z0-9_./-]+\.[A-Za-z0-9]+:\d+/;
 const TEST_FILE = /(^|\/)(tests?|__tests__)\/|[._-](test|spec)\.[A-Za-z]+$|_test\.go$/;
 
 function readStdin() {
@@ -52,6 +63,14 @@ function readJson(text, what) {
   }
 }
 
+function readFile(path, what) {
+  try {
+    return readJson(fs.readFileSync(path, 'utf8'), what);
+  } catch (e) {
+    throw e instanceof CliError ? e : new CliError(`cannot read ${what} ${path}`);
+  }
+}
+
 function options(argv) {
   const opts = {};
   for (let i = 0; i < argv.length; i += 2) {
@@ -61,7 +80,9 @@ function options(argv) {
   return opts;
 }
 
-const oneLine = (s) => String(s).replace(/\s+/g, ' ').trim();
+const oneLine = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
+// Criteria keep their story numbering: an empty one is skipped, never renumbered around.
+const numbered = (acs) => (Array.isArray(acs) ? acs : []).map((a, i) => [i + 1, oneLine(a)]).filter(([, a]) => a);
 
 function buildArgs(input) {
   const tier = input.tier;
@@ -77,7 +98,8 @@ function buildArgs(input) {
   if (!(max === 'all' || (Number.isInteger(max) && max > 0) || /^[1-9][0-9]*$/.test(String(max)))) {
     throw new CliError(`max_findings must be a positive integer or "all", got "${max}"`);
   }
-  const target = input.target ?? null;
+  let target = input.target ?? null;
+  if (Number.isInteger(target) && target > 0) target = String(target);
   if (target !== null && (typeof target !== 'string' || !TARGET.test(target) || target.startsWith('-'))) {
     throw new CliError(`target "${input.target}" is not a safe PR number, branch or path`);
   }
@@ -93,11 +115,11 @@ function buildArgs(input) {
     `${flags.join(' ')} — the repo is ${input.root} (cd there; ${oneLine(input.scope)}).`,
     input.fix === true ? '' : 'Do not edit files.',
   ];
-  const acs = (input.acs || []).map(oneLine).filter(Boolean);
+  const acs = numbered(input.acs);
   if (acs.length) {
-    parts.push('ALSO verify the story\'s acceptance criteria against the change, and report each unmet criterion as a finding'
-      + ' whose summary starts "Unmet AC-N:" — Acceptance criteria: '
-      + acs.map((a, i) => `AC-${i + 1} ${a}`).join(' · ') + '.');
+    parts.push('ALSO judge each of the story\'s acceptance criteria against the change: satisfied, not-satisfied or'
+      + ' not-verifiable, with evidence citing file:line for satisfied and not-satisfied — Acceptance criteria: '
+      + acs.map(([n, a]) => `AC-${n} ${a}`).join(' · ') + '.');
   }
   const prior = (input.prior || []).filter((p) => p && p.id && p.file && p.title);
   if (prior.length) {
@@ -106,18 +128,21 @@ function buildArgs(input) {
       + '. For each prior finding still present, re-report it with its summary copied VERBATIM and add "prior_id": "<id>";'
       + ' do not report resolved ones.');
   }
-  parts.push('Return the findings as a JSON array of {file, line, summary, failure_scenario, severity'
-    + (prior.length ? ', prior_id?' : '') + '}; return [] when there are none.');
+  const finding = `{file, line, summary, failure_scenario, severity, category${prior.length ? ', prior_id?' : ''}}`
+    + ` where category is one of ${CATEGORIES.join('|')}`;
+  parts.push(acs.length
+    ? `Return ONE JSON object {"findings": [${finding}], "acs": [{ac: N, status, evidence}]}; findings is [] when there are none.`
+    : `Return the findings as a JSON array of ${finding}; return [] when there are none.`);
   return { args: parts.filter(Boolean).join(' '), effort };
 }
 
 function priorFromLedger(opts) {
   if (!opts.ledger) throw new CliError('prior needs --ledger <path>');
   if (!fs.existsSync(opts.ledger)) return { prior: [] };
-  const ledger = readJson(fs.readFileSync(opts.ledger, 'utf8'), 'ledger');
+  const ledger = readFile(opts.ledger, 'ledger');
   const rounds = Array.isArray(ledger.rounds) ? ledger.rounds : [];
   const latest = rounds.reduce((a, r) => (!a || r.round > a.round ? r : a), null);
-  const open = (latest?.findings || []).filter((f) => f.status === 'OPEN');
+  const open = (latest?.findings || []).filter((f) => f.status === 'OPEN' && !String(f.file).startsWith('('));
   return {
     prior: open.map((f, i) => ({ id: `P${i + 1}`, file: f.file, title: f.title, category: f.category, severity: f.severity })),
   };
@@ -134,13 +159,34 @@ function decode(text) {
   return out;
 }
 
-function firstArray(text) {
-  for (let i = text.indexOf('['); i >= 0; i = text.indexOf('[', i + 1)) {
-    for (let j = text.indexOf(']', i); j >= 0; j = text.indexOf(']', j + 1)) {
+const decodeDeep = (v) => (typeof v === 'string' ? decode(v)
+  : Array.isArray(v) ? v.map(decodeDeep)
+    : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, decodeDeep(x)])) : v);
+
+// A reply value: an array of finding objects, or an object carrying one.
+const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+function shape(v) {
+  const items = Array.isArray(v) ? v : isObj(v) && Array.isArray(v.findings) ? v.findings : null;
+  if (!items || !items.every(isObj)) return null;
+  return { items, acs: isObj(v) && Array.isArray(v.acs) ? v.acs : null };
+}
+
+// The first JSON value in text that has a reply shape; an empty one only when allowEmpty.
+function firstValue(text, allowEmpty) {
+  for (let i = 0; i < text.length; i++) {
+    const open = text[i];
+    if (open !== '[' && open !== '{') continue;
+    const close = open === '[' ? ']' : '}';
+    for (let j = text.indexOf(close, i); j >= 0; j = text.indexOf(close, j + 1)) {
+      let v;
       try {
-        const v = JSON.parse(text.slice(i, j + 1));
-        if (Array.isArray(v) && v.every((x) => x && typeof x === 'object' && !Array.isArray(x))) return v;
-      } catch { /* keep widening */ }
+        v = JSON.parse(text.slice(i, j + 1));
+      } catch {
+        continue;
+      }
+      const s = shape(v);
+      if (s && (s.items.length || s.acs?.length || allowEmpty)) return s;
+      break;
     }
   }
   return null;
@@ -148,75 +194,122 @@ function firstArray(text) {
 
 const LINE = /^\s*(?:[-*]\s+)?`?([^\s`:]+):(\d+)`?\s+[—–-]+\s+(important|nit|pre_existing)\s+[—–-]+\s+(.+)$/i;
 
-function readReply(raw) {
-  const text = decode(raw).trim();
-  if (!text || /^\(none\)$/i.test(text)) return { items: [], format: 'none' };
+function readOnce(text) {
   const fences = [...text.matchAll(/```json\s*\n([\s\S]*?)```/g)];
   if (fences.length) {
-    const body = fences[fences.length - 1][1];
     try {
-      const v = JSON.parse(body);
-      if (Array.isArray(v)) return { items: v, format: 'json' };
+      const s = shape(JSON.parse(fences[fences.length - 1][1]));
+      if (s) return { ...s, format: 'json' };
     } catch { /* fall through to the other shapes */ }
   }
-  const arr = firstArray(text);
-  if (arr) return { items: arr, format: 'json' };
   const lines = text.split('\n').map((l) => l.match(LINE)).filter(Boolean);
+  const value = firstValue(text, !fences.length && !lines.length);
+  if (value) return { ...value, format: 'json' };
   if (lines.length) {
     return {
       items: lines.map((m) => ({ file: m[1], line: Number(m[2]), severity: m[3].toLowerCase(), summary: m[4] })),
+      acs: null,
       format: 'lines',
     };
   }
-  throw new Unreadable('the /code-review reply has no JSON array or "file:line — severity — summary" lines');
+  return null;
 }
 
+function readReply(raw) {
+  const text = String(raw).trim();
+  if (!text || /^\(none\)$/i.test(text)) return { items: [], acs: null, format: 'none' };
+  // Entities are decoded inside string values; the whole text is decoded only when its JSON needs it.
+  const got = readOnce(text) || readOnce(decode(text));
+  if (!got) throw new Unreadable('the /code-review reply has no JSON findings or "file:line — severity — summary" lines');
+  return { ...got, items: decodeDeep(got.items), acs: got.acs && decodeDeep(got.acs) };
+}
+
+const SEV_TAG = /^(important|nit|pre_existing)\s*[—–:-]+\s*/i;
+const FIX = /\s*\bFix:\s*(.+)$/i;
+
 function titleOf(summary) {
-  const s = oneLine(summary);
+  const s = summary.replace(FIX, '');
   const cut = s.search(/\.\s/);
   const first = cut > 0 ? s.slice(0, cut) : s.replace(/\.$/, '');
   return first.length > 140 ? first.slice(0, 137) + '…' : first;
 }
 
-function fixOf(scenario) {
-  const s = oneLine(scenario);
-  const m = s.match(/\bFix:\s*(.+)$/i);
-  return m ? m[1] : s;
+function categoryOf(it, file, severity) {
+  const c = oneLine(it.category).toLowerCase();
+  if (CATEGORIES.includes(c)) return c;
+  return TEST_FILE.test(file) ? 'test-coverage' : severity === 'LOW' ? 'general' : 'correctness';
+}
+
+function acFinding(r) {
+  return {
+    severity: 'HIGH',
+    in_scope: true,
+    title: `Unmet acceptance criterion #${r.index}`,
+    category: 'correctness',
+    location: '(acceptance-criteria)',
+    domains: ['Acceptance Criteria'],
+    description: `${r.ac} — proof: ${r.evidence}`,
+    recommendation: `Implement to satisfy AC #${r.index}, or record an engineer override (Phase 6).`,
+    verification_receipt: r.evidence,
+  };
 }
 
 function parseReply(raw, opts) {
-  const priorList = opts.prior ? readJson(fs.readFileSync(opts.prior, 'utf8'), 'prior').prior || [] : [];
+  const priorList = opts.prior ? readFile(opts.prior, 'prior').prior || [] : [];
   const prior = new Map(priorList.map((p) => [p.id, p]));
-  const { items, format } = readReply(raw);
-  const findings = items.map((it, i) => {
-    const file = String(it.file || '').trim();
-    const summary = oneLine(it.summary || '');
+  const acs = opts.acs === undefined ? null : readFile(opts.acs, 'acs');
+  if (acs !== null && !Array.isArray(acs)) throw new CliError('--acs must name a JSON array of criteria');
+  const { items, acs: verdicts, format } = readReply(raw);
+
+  const unmet = new Map(); // AC index → evidence, from "Unmet AC-N:" findings
+  const findings = [];
+  items.forEach((it, i) => {
+    const file = oneLine(it.file);
+    const summary = oneLine(it.summary).replace(SEV_TAG, ''); // a reply may echo its severity into the summary
     if (!file || !summary) throw new Unreadable(`finding ${i} has no file or summary`);
-    const sev = String(it.severity || '').trim();
-    const severity = SEVERITY[sev.toLowerCase()] || (SDLC_SEVERITIES.includes(sev.toUpperCase()) ? sev.toUpperCase() : 'HIGH');
+    const line = Number(it.line);
+    const location = Number.isInteger(line) && line > 0 ? `${file}:${line}` : file;
+    const m = summary.match(UNMET);
+    if (acs && m) {
+      unmet.set(Number(m[1]), `${location} — ${summary}`);
+      return;
+    }
+    const sev = oneLine(it.severity);
+    const reported = SEVERITY[sev.toLowerCase()] || (SDLC_SEVERITIES.includes(sev.toUpperCase()) ? sev.toUpperCase() : 'HIGH');
     const p = it.prior_id ? prior.get(String(it.prior_id)) : null;
-    const scenario = oneLine(it.failure_scenario || '');
-    const unmet = UNMET.test(summary);
-    return {
-      severity: unmet ? 'HIGH' : severity,
-      in_scope: unmet || sev.toLowerCase() !== 'pre_existing',
+    const category = p ? p.category : categoryOf(it, file, reported);
+    const floored = FLOOR_CATEGORIES.includes(category) && ['LOW', 'INFO'].includes(reported);
+    const scenario = oneLine(it.failure_scenario);
+    const fix = summary.match(FIX)?.[1] || scenario.match(FIX)?.[1] || scenario || summary;
+    findings.push({
+      severity: floored ? 'MEDIUM' : reported,
+      ...(floored ? { severity_reported: reported } : {}),
+      in_scope: sev.toLowerCase() !== 'pre_existing',
       title: p ? p.title : titleOf(summary),
-      category: p ? p.category : unmet ? 'correctness' : TEST_FILE.test(file) ? 'test-coverage' : severity === 'LOW' ? 'general' : 'correctness',
-      location: Number.isInteger(Number(it.line)) && Number(it.line) > 0 ? `${file}:${Number(it.line)}` : file,
+      category,
+      location,
       domains: ['native'],
       description: scenario ? `${summary}\n\n${scenario}` : summary,
-      recommendation: scenario ? fixOf(scenario) : summary,
+      recommendation: fix,
       ...(p ? { prior_id: p.id } : {}),
-    };
+    });
   });
-  if (opts.acs === undefined) return { findings, format };
-  if (!/^[0-9]+$/.test(opts.acs)) throw new CliError(`--acs must be a count, got "${opts.acs}"`);
-  const acResults = Array.from({ length: Number(opts.acs) }, (_, k) => {
-    const hit = findings.find((f, i) => Number((items[i].summary || '').match(UNMET)?.[1]) === k + 1);
-    return hit
-      ? { index: k + 1, status: 'not-satisfied', evidence: `${hit.location} — ${hit.title}` }
-      : { index: k + 1, status: 'satisfied', evidence: '/code-review raised no unmet finding for it' };
+  if (!acs) return { findings, format };
+
+  const byIndex = new Map((verdicts || []).filter((v) => v && typeof v === 'object')
+    .map((v) => [Number(String(v.ac ?? '').replace(/^AC-/i, '')), v]));
+  const acResults = numbered(acs).map(([index, ac]) => {
+    if (unmet.has(index)) return { index, ac, status: 'not-satisfied', evidence: unmet.get(index) };
+    const v = byIndex.get(index);
+    const status = v && AC_STATUS.includes(oneLine(v.status).toLowerCase()) ? oneLine(v.status).toLowerCase() : null;
+    const evidence = v ? oneLine(v.evidence) : '';
+    if (!status) return { index, ac, status: 'not-verifiable', evidence: '/code-review returned no verdict for it' };
+    if (status !== 'not-verifiable' && !CITATION.test(evidence)) {
+      return { index, ac, status: 'not-verifiable', evidence: `/code-review said ${status} without a file:line citation${evidence ? `: ${evidence}` : ''}` };
+    }
+    return { index, ac, status, evidence: evidence || 'not verifiable from the diff' };
   });
+  findings.push(...acResults.filter((r) => r.status === 'not-satisfied').map(acFinding));
   return { findings, format, ac_results: acResults };
 }
 

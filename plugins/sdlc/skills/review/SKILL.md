@@ -106,7 +106,7 @@ match user_request:
   case "review staged changes":           review_type = "Staged Diff"
   case "review these files: X, Y, Z":     review_type = "Specific Files"; targets = [X, Y, Z]
   case "review the {path} folder":        review_type = "Folder";         targets = [path]
-  case <pasted code>:                     review_type = "Ad-hoc"; session.adhoc_code = the pasted block verbatim
+  case <pasted code>:                     review_type = "Ad-hoc"; session.adhoc_code = the pasted block verbatim; session.engine = "pe"   # no path for /code-review
 
 if review_type == "PR Review" and (pr_number does not match ^[0-9]+$ or not session.gh_ok or not session.repo):
   ❌ Error — a PR review needs a numeric PR and gh signed in to this repo's GitHub remote; STOP
@@ -316,7 +316,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/review/references/round-state.md` and run it 
 ## Phase 3 — PE Dispatch
 
 ```text
-if session.engine == "native": run native-engine.md § Round, then go to Phase 6   # it may switch an Ad-hoc round back to "pe"
+if session.engine == "native": run native-engine.md § Round, then go to Phase 6
 read ${CLAUDE_PLUGIN_ROOT}/skills/review/references/dispatch-playbook.md
 LENS_AUGMENTATIONS = the 5 lens definitions     # all 5 ride in every dispatch prompt
 TIER_CONTRACTS     = the 3 depth contracts      # keyed TRIVIAL | STANDARD | DEEP

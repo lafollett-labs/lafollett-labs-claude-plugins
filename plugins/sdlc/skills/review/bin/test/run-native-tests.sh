@@ -76,8 +76,16 @@ check "--fix and --comment are sent only when asked, and --fix drops the no-edit
    && o[1].args.includes("--max-findings all --fix --comment feat/LT-01-x") && !o[1].args.includes("Do not edit files.")'
 check "acceptance criteria ride in the args, numbered, one line each" \
   "$(A '"tier":"STANDARD","acs":["orders over $100 get 10% off","the discount\nnever exceeds $50"]')" \
-  'o.args.includes("\"Unmet AC-N:\"") && o.args.includes("AC-1 orders over $100 get 10% off · AC-2 the discount never exceeds $50.")'
-check "no acceptance criteria, no AC block" "$(A '"tier":"STANDARD","acs":[]')" '!o.args.includes("Unmet AC")'
+  'o.args.includes("AC-1 orders over $100 get 10% off · AC-2 the discount never exceeds $50.") && o.args.includes("citing file:line")
+   && o.args.includes("Return ONE JSON object {\"findings\"") && o.args.includes("\"acs\": [{ac: N, status, evidence}]")'
+check "an empty criterion keeps the story numbering of the ones after it" "$(A '"tier":"STANDARD","acs":["A","","C"]')" \
+  'o.args.includes("AC-1 A · AC-3 C.")'
+check "every finding asks for a category from the ledger enum" "$(A '"tier":"STANDARD"')" \
+  'o.args.includes("category is one of data-integrity|migration|auth|secrets|")'
+check "a gh PR number (an integer) is a valid target" "$(args '{"tier":"STANDARD","target":42,"root":"/repo","scope":"s"}')" \
+  'o.args.startsWith("medium --max-findings all 42 ")'
+check "no acceptance criteria, no AC block and a bare array reply" "$(A '"tier":"STANDARD","acs":[]')" \
+  '!o.args.includes("Acceptance criteria") && o.args.includes("as a JSON array of")'
 check "prior findings ride in the args with their ids, and the reply asks for prior_id" \
   "$(A '"tier":"STANDARD","prior":[{"id":"P1","file":"a.js","title":"Unmet AC-3: no RangeError"}]')" \
   'o.args.includes("[P1] a.js \"Unmet AC-3: no RangeError\"") && o.args.includes("VERBATIM") && o.args.includes("prior_id?")'
@@ -133,6 +141,25 @@ Findings:
 ```json
 [{"file":"real.js","line":2,"summary":"real","failure_scenario":"","severity":"important"}]
 ```')" 'o.findings.length === 1 && o.findings[0].location === "real.js:2"'
+check "an escaped quote inside a JSON string is decoded after parsing, not before" "$(parse 'See a.js:3 — important — returns [] when empty
+```json
+[{"file":"a.js","line":3,"summary":"should emit &amp;quot;x&amp;quot;","failure_scenario":"","severity":"important"}]
+```')" 'o.findings.length === 1 && o.findings[0].title === "should emit \"x\""'
+out="$(parse 'The fix returns [] for empty input.
+```json
+[{"file":"a.js","line":3,"summary":"broken" "oops"}]
+```')"; code=$?
+exits "a broken fence never falls back to a stray [] in the prose" 3 "$code"
+out="$(parse '```json
+[{"file":"a.js","line":1,"summary":"S","failure_scenario":"","severity":"important"}, null]
+```')"; code=$?
+exits "a null item fails closed (exit 3), never an empty round" 3 "$code"
+check "the Fix: tail of the summary is the recommendation and leaves the title" "$(parse '[{"file":"a.js","line":1,"summary":"Null deref on empty input. Fix: guard null","failure_scenario":"x=null → crash","severity":"important"}]')" \
+  'o.findings[0].recommendation === "guard null" && o.findings[0].title === "Null deref on empty input"'
+check "a structurally escaped reply is decoded whole as a last resort" "$(parse '[{&quot;file&quot;:&quot;a.js&quot;,&quot;line&quot;:2,&quot;summary&quot;:&quot;S&quot;,&quot;severity&quot;:&quot;important&quot;}]')" \
+  'o.findings.length === 1 && o.findings[0].location === "a.js:2"'
+check "a severity echoed into the summary is stripped from the title" "$(parse '[{"file":"a.js","line":2,"summary":"important — no negative check, so it never throws.","failure_scenario":"","severity":"important"}]')" \
+  'o.findings[0].title === "no negative check, so it never throws"'
 out="$(parse 'Looks good to me overall, nothing stood out.')"; code=$?
 exits "prose with no findings shape exits 3" 3 "$code"
 out="$(parse '[{"line":2,"summary":"no file"}]')"; code=$?
@@ -144,18 +171,40 @@ check "a prior_id keeps the prior title and category even when the summary drift
 ```' --prior "$TMP/prior.json")" \
   'o.findings[0].title === "Unmet AC-3: no RangeError" && o.findings[0].category === "correctness" && o.findings[0].prior_id === "P1"
    && o.findings[1].title === "Brand new bug" && !("prior_id" in o.findings[1])'
+printf '%s' '["orders over $100 get 10% off","","the discount never exceeds $50","a negative total throws a RangeError"]' > "$TMP/acs.json"
+AC_REPLY='```json
+{"findings": [
+  {"file":"discount.js","line":3,"summary":"Unmet AC-4: negative totals return 0","failure_scenario":"","severity":"nit"},
+  {"file":"discount.js","line":1,"summary":"Leaks the key","failure_scenario":"","severity":"nit","category":"secrets"}],
+ "acs": [{"ac":1,"status":"satisfied","evidence":"discount.js:3 multiplies by 0.1"},
+         {"ac":"AC-3","status":"satisfied","evidence":"looks capped"}]}
+```'
+out="$(parse "$AC_REPLY" --acs "$TMP/acs.json")"
+check "a criterion with a file:line citation keeps its verdict" "$out" \
+  'o.ac_results[0].index === 1 && o.ac_results[0].status === "satisfied" && o.ac_results[0].ac === "orders over $100 get 10% off"'
+check "an empty criterion is skipped, the rest keep their story numbers" "$out" 'o.ac_results.map((a) => a.index).join() === "1,3,4"'
+check "a satisfied verdict without a citation is not-verifiable" "$out" \
+  'o.ac_results[1].status === "not-verifiable" && o.ac_results[1].evidence.includes("without a file:line citation")'
+check "an Unmet AC-N finding marks that criterion not-satisfied" "$out" \
+  'o.ac_results[2].status === "not-satisfied" && o.ac_results[2].evidence === "discount.js:3 — Unmet AC-4: negative totals return 0"'
+check "an unmet criterion becomes the fixed-identity Phase 5.5 finding, not a code finding" "$out" \
+  '((f) => f.length === 1 && f[0].title === "Unmet acceptance criterion #4" && f[0].severity === "HIGH" && f[0].in_scope === true
+   && f[0].domains.join() === "Acceptance Criteria" && f[0].category === "correctness")(o.findings.filter((x) => x.location === "(acceptance-criteria)"))
+   && !o.findings.some((x) => x.title.startsWith("Unmet AC"))'
+check "a secrets finding reported as a nit is floored to MEDIUM" "$out" \
+  'o.findings.some((x) => x.category === "secrets" && x.severity === "MEDIUM" && x.severity_reported === "LOW")'
 out="$(parse '```json
-[{"file":"discount.js","line":3,"summary":"Unmet AC-2: no $50 cap","failure_scenario":"","severity":"nit"},
- {"file":"src/x.js","line":1,"summary":"Unmet AC-9: out of range","failure_scenario":"","severity":"pre_existing"}]
-```' --acs 3)"
-check "an Unmet AC finding is in-scope HIGH correctness whatever severity came back" "$out" \
-  'o.findings.every((f) => f.severity === "HIGH" && f.in_scope === true && f.category === "correctness")'
-check "--acs lists every criterion, unmet ones not-satisfied with the finding as evidence" "$out" \
-  'o.ac_results.map((a) => a.index + "=" + a.status).join() === "1=satisfied,2=not-satisfied,3=satisfied"
-   && o.ac_results[1].evidence === "discount.js:3 — Unmet AC-2: no $50 cap"'
+{"findings": [], "acs": [{"ac":1,"status":"not-satisfied","evidence":"discount.js:3 has no branch for it"}]}
+```' --acs "$TMP/acs.json")"
+check "a cited not-satisfied verdict alone also yields the AC finding; missing verdicts are not-verifiable" "$out" \
+  'o.findings.length === 1 && o.findings[0].title === "Unmet acceptance criterion #1" && o.ac_results[2].status === "not-verifiable"'
 check "without --acs there is no ac_results" "$(parse '[]')" '!("ac_results" in o)'
-out="$(parse '[]' --acs two)"; code=$?
-exits "a non-count --acs exits 2" 2 "$code"
+out="$(parse '[]' --acs "$TMP/nope.json")"; code=$?
+exits "an unreadable --acs file exits 2" 2 "$code"
+check "prior skips acceptance-criteria findings (their identity is fixed)" "$(
+  printf '%s' '[{"location":"(acceptance-criteria)","severity":"HIGH","title":"Unmet acceptance criterion #2","category":"correctness"}]' \
+    | node "$CONVERGENCE" record --ledger "$TMP/ac-ledger.json" --target feat/x --round 1 --sha aaaaaaa >/dev/null
+  node "$CLI" prior --ledger "$TMP/ac-ledger.json")" 'o.prior.length === 0'
 out="$(node "$CLI" bogus 2>/dev/null)"; code=$?
 exits "an unknown command exits 2" 2 "$code"
 
