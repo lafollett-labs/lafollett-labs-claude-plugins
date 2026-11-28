@@ -14,14 +14,19 @@
  *
  * Usage:
  *   gh-issues.js init --name <title> [--docs-path <dir>] [--force]
- *   gh-issues.js create --docs-path <dir> [--yes]
- *   gh-issues.js create-standalone --file <md> [--type Story|Task|Bug] [--docs-path <dir>] [--yes]
- *   gh-issues.js update (--docs-path <dir> | --file <md> [--key <N>] [--docs-path <dir>]) [--yes]
+ *   gh-issues.js create --docs-path <dir> [--yes] [--no-test-plan]
+ *   gh-issues.js create-standalone --file <md> [--type Story|Task|Bug] [--docs-path <dir>] [--yes] [--no-test-plan]
+ *   gh-issues.js update (--docs-path <dir> | --file <md> [--key <N>] [--docs-path <dir>]) [--yes] [--no-test-plan]
  *                                       (--key: an untracked file's issue; refused when it differs from the file's
  *                                        tracked number, or another file tracks it)
  *   gh-issues.js import --epic <N> [--docs-path <dir>] [--force]
  *   gh-issues.js status --docs-path <dir>
  *   gh-issues.js reparent --key <N> [--parent <N>]          (no --parent: clear the parent)
+ *
+ * A Story, Task or Bug with no "## Test Plan" gets one written into its file before publishing, unless
+ * --no-test-plan is given, or an `update` runs where the file's checkout is on the default branch
+ * (origin/HEAD, else main or master) or a detached HEAD: then no Test Plan is written and each file
+ * publishes as it stands.
  *
  * Env: SDLC_GH (gh binary, default "gh"); SDLC_GH_TIMEOUT_MS (each gh call, default 60000).
  * Exit: 0 done · 1 failed or done with errors · 2 usage · 3 prepare warnings, nothing published
@@ -255,20 +260,42 @@ function ensureLabels(names) {
 // ---------------------------------------------------------------------------------------------
 // publish pipeline: prepare before the first write, read back after each one
 
-function prepareAll(targets, yes) {
+// Where an after-merge update must not write: the default branch (origin/HEAD, else main or master) or a
+// detached HEAD of the checkout that holds dir. null outside a git checkout or on an unborn branch.
+function protectedRef(dir) {
+    const git = (args) => spawnSync('git', ['-C', dir, ...args], { encoding: 'utf-8' });
+    if (git(['rev-parse', '--verify', '-q', 'HEAD']).status !== 0) return null;
+    const head = git(['symbolic-ref', '--short', '-q', 'HEAD']);
+    if (head.status !== 0) return 'a detached HEAD';
+    const branch = head.stdout.trim();
+    const def = git(['symbolic-ref', '--short', '-q', 'refs/remotes/origin/HEAD']);
+    const name = def.status === 0 ? def.stdout.trim().replace(/^origin\//, '') : null;
+    return (name ? branch === name : ['main', 'master'].includes(branch)) ? `the default branch ${branch}` : null;
+}
+
+// guard: true for update — skip the Test Plan where the file's checkout is protectedRef().
+function prepareAll(targets, yes, noTestPlan, guard = false) {
     const added = [];
+    const skipped = [];
+    const reasons = new Set();
     const warnings = [];
     for (const t of targets) {
         let r;
         try {
-            r = prepare({ file: t.path, type: t.type });
+            const where = noTestPlan ? '--no-test-plan' : guard ? protectedRef(path.dirname(t.path)) : null;
+            r = prepare({ file: t.path, type: t.type, write: !where });
+            if (r.testPlan === 'skipped') reasons.add(where === '--no-test-plan' ? where : `on ${where}`);
         } catch (err) {
             throw new CliError(`prepare failed for ${rel(t.path)}: ${err.message}; nothing published`);
         }
         if (r.testPlan === 'added') added.push(rel(t.path));
+        if (r.testPlan === 'skipped') skipped.push(rel(t.path));
         for (const w of r.warnings) warnings.push({ file: rel(t.path), ...w });
     }
     if (added.length) out(`ℹ️ Test Plan written into: ${added.join(', ')}`);
+    if (skipped.length) {
+        out(`ℹ️ Test Plan not added (${[...reasons].join('; ')}); publishing as-is: ${skipped.join(', ')}`);
+    }
     if (!warnings.length) return;
     for (const w of warnings) out(`⚠️ ${w.file}:${w.line} [${w.section}] ${WARNING_TEXT[w.rule]}: ${w.text}`);
     if (yes) {
@@ -408,7 +435,7 @@ function cmdCreate(a) {
 
     const targets = children.filter((f) => !state.issues[f]).map((f) => ({ file: f, path: path.join(dir, f), type: typeOf(f) }));
     if (!state.epic) targets.unshift({ file: epicFile, path: path.join(dir, epicFile), type: 'Epic' });
-    prepareAll(targets, a.yes);
+    prepareAll(targets, a.yes, a['no-test-plan']);
     repo();
     if (targets.length) {
         ensureLabels(targets.flatMap((t) => (t.type === 'Epic' ? ['epic'] : [TYPE_LABELS[t.type], TODO_LABEL])));
@@ -479,7 +506,7 @@ function cmdCreateStandalone(a) {
     const type = a.type ? String(a.type).charAt(0).toUpperCase() + String(a.type).slice(1).toLowerCase() : typeOf(file) || 'Story';
     if (!CHILD_TYPES.includes(type)) throw new CliError(`type '${type}' unsupported for create-standalone (use Story | Task | Bug)`);
 
-    prepareAll([{ path: file, type }], a.yes);
+    prepareAll([{ path: file, type }], a.yes, a['no-test-plan']);
     repo();
     ensureLabels([TYPE_LABELS[type], TODO_LABEL]);
     const { title, body } = partsOf(file);
@@ -549,7 +576,7 @@ function cmdUpdate(a) {
         ready.push({ ...t, num, type });
     }
 
-    prepareAll(ready, a.yes);
+    prepareAll(ready, a.yes, a['no-test-plan'], true);
     const synced = [];
     let findings = 0;
     for (const t of ready) {
@@ -764,14 +791,14 @@ function cmdReparent(a) {
 
 const COMMANDS = {
     init: [cmdInit, ['name', 'docs-path', 'force']],
-    create: [cmdCreate, ['docs-path', 'yes']],
-    'create-standalone': [cmdCreateStandalone, ['file', 'type', 'docs-path', 'yes']],
-    update: [cmdUpdate, ['docs-path', 'file', 'key', 'yes']],
+    create: [cmdCreate, ['docs-path', 'yes', 'no-test-plan']],
+    'create-standalone': [cmdCreateStandalone, ['file', 'type', 'docs-path', 'yes', 'no-test-plan']],
+    update: [cmdUpdate, ['docs-path', 'file', 'key', 'yes', 'no-test-plan']],
     import: [cmdImport, ['epic', 'docs-path', 'force']],
     status: [cmdStatus, ['docs-path']],
     reparent: [cmdReparent, ['key', 'parent']],
 };
-const BOOLEAN_FLAGS = new Set(['force', 'yes']);
+const BOOLEAN_FLAGS = new Set(['force', 'yes', 'no-test-plan']);
 const USAGE = `usage: gh-issues.js <${Object.keys(COMMANDS).join('|')}> [--flags]  (see the header of gh-issues.js)`;
 
 function parseArgs(argv) {

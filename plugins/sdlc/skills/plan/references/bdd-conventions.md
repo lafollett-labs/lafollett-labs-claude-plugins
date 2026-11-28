@@ -80,4 +80,4 @@ Then the member is told the hold is ready
 
 ## Test Plan harvesting
 
-`create`, `create-standalone` and `update` append a `## Test Plan` from the scenario titles, so a scenario title is also a test-plan line: write it as the behaviour to verify ("Member is told a hold is ready"), not a step. With no `### Scenario:` headings, the unordered (`-` / `*` / `+`) bullets under `## Acceptance Criteria` are used instead; numbered lists are never harvested.
+`create`, `create-standalone` and `update` append a `## Test Plan` from the scenario titles, so a scenario title is also a test-plan line: write it as the behaviour to verify ("Member is told a hold is ready"), not a step. With no `### Scenario:` headings, the unordered (`-` / `*` / `+`) bullets under `## Acceptance Criteria` are used instead, a parent bullet's nested bullets each becoming "{parent} {child}"; numbered lists are never harvested.

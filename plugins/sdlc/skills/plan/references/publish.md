@@ -4,11 +4,13 @@ Loaded by `create`, `create-standalone` and `update`. gh-issues.js runs both ste
 
 ## prepare — before the first GitHub write
 
-Every target file is prepared before any write: a Story, Task or Bug with no `## Test Plan` gets one appended (append-only; existing bytes and line endings kept), then every file is linted. A file that ends inside an unclosed code fence gets no Test Plan. A file that is not valid UTF-8 stops the run untouched.
+Every target file is prepared before any write: a Story, Task or Bug with no `## Test Plan` gets one appended (append-only; existing bytes and line endings kept). None is appended with `--no-test-plan`, or by `update` where the file's checkout is on the default branch or a detached HEAD. Every file is linted either way. A file that ends inside an unclosed code fence gets no Test Plan. A file that is not valid UTF-8 stops the run untouched.
 
 | Printed | Meaning |
 | - | - |
 | `ℹ️ Test Plan written into: <files>` | those files changed on disk; commit them with the rest |
+| `ℹ️ Test Plan not added (on the default branch … / a detached HEAD); publishing as-is: <files>` | no Test Plan written; to add one, run `update` on a feature branch and commit it there |
+| `ℹ️ Test Plan not added (--no-test-plan); publishing as-is: <files>` | no Test Plan written; drop the flag to add one |
 | `⚠️ <file>:<line> [<section>] second "## Test Plan" heading — keep one` | delete one of the two sections |
 | `⚠️ <file>:<line> [<section>] code fence never closes …` | close the fence at that line |
 | `🟡 Waiting on you — …` (exit 3) | nothing was published; `run_gi` asks the user |

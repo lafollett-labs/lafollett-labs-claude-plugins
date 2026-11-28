@@ -2,7 +2,7 @@
 name: plan
 description: >-
   Authors and maintains GitHub issues — Epics, Stories, Tasks, Bugs — from local Markdown under docs/epics/, an epic's children linked to it as GitHub sub-issues. Scaffolds an epic folder (from scratch or from an ADR), then creates, updates, imports, status-checks and reparents issues, round-tripping a .github-state.json, and checks issue quality: intent over implementation (issues say WHAT and WHY, never HOW) and BDD scenarios. Replaces issue-manager. Use when the user says "create epic", "create story", "import epic", "update issue from markdown", "are these issues too implementation-heavy", "turn this ADR into an epic", or invokes "/sdlc:plan".
-argument-hint: "[command] [--docs-path PATH] [--file PATH] [--key N] [--epic N] [--parent N] [--issue N] [--type TYPE] [--name NAME] [--from PATH] [--force] [--yes]"
+argument-hint: "[command] [--docs-path PATH] [--file PATH] [--key N] [--epic N] [--parent N] [--issue N] [--type TYPE] [--name NAME] [--from PATH] [--force] [--yes] [--no-test-plan]"
 ---
 
 # Plan (sdlc:plan)
@@ -122,7 +122,7 @@ update(args):
   if args.file:      flags = "--file " + shq(args.file) + [" --key " + shq(args.key)] + [" --docs-path " + shq(args.docs_path)]
   elif args.docs_path: flags = "--docs-path " + shq(args.docs_path)
   else: ❌ Error — update requires --docs-path <dir> (batch) or --file <md> [--key N] (single); STOP
-  run_gi("update", flags)
+  run_gi("update", flags + [" --no-test-plan" if args.no_test_plan])
 ```
 
 | flag | required | meaning |
@@ -130,6 +130,7 @@ update(args):
 | `--docs-path <dir>` | batch mode | re-syncs every file in its `.github-state.json` |
 | `--file <md>` | single mode | one file; its number comes from state (`--docs-path`, else the file's folder) |
 | `--key <N>` | no | the issue for an untracked `--file`; refused when the file is tracked as another number, or another file tracks `N` |
+| `--no-test-plan` | no | write no Test Plan into the files; each publishes as it stands (on the default branch or a detached HEAD, update already writes none) |
 
 ## bdd — Scaffold an Issue Template
 
@@ -174,7 +175,7 @@ validate(args):
 
 ## Test Plan Authoring
 
-Before publishing a Story, Task or Bug with no `## Test Plan` heading, `prepare` writes one into the file, so it is published and re-synced with the file. A file that has one is never regenerated: edit it by hand. `sdlc:pull-request` reads the section verbatim into the PR description, so the heading stays `## Test Plan`. Items are the `### Scenario:` titles under `## Acceptance Criteria`, else that section's unordered bullets; numbered lists are never harvested. Epics get no Test Plan.
+Before publishing a Story, Task or Bug with no `## Test Plan` heading, `prepare` writes one into the file, so it is published and re-synced with the file. `update` never writes one where the file's checkout is on the default branch or a detached HEAD, and no command does with `--no-test-plan`: the file publishes as it stands, so an after-merge sync on main adds no Test Plan. A file that has one is never regenerated: edit it by hand. `sdlc:pull-request` reads the section verbatim into the PR description, so the heading stays `## Test Plan`. Items are the `### Scenario:` titles under `## Acceptance Criteria`, else that section's unordered bullets, a parent bullet with nested bullets giving one "{parent} {child}" item per child; numbered lists are never harvested. Epics get no Test Plan.
 
 ## Labels
 

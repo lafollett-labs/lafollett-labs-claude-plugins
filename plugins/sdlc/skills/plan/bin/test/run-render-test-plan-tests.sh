@@ -125,6 +125,25 @@ crlf_out="$(node "$RENDERER" --file "$FIXTURES/tp-crlf.md" 2>/dev/null)"
 ! printf '%s' "$crlf_out" | grep -q $'\r'
 verdict "tp-crlf.md (no carriage return in output)" $? "output contains a carriage return"
 
+# A parent bullet with nested bullets yields one item per child, never an empty parent checkbox.
+assert_count "tp-nested-bullets.md"  5
+assert_case  "tp-nested-bullets.md"  0 "- [ ] A **streak card** on the Practice tab and History shows: the current streak"
+assert_case  "tp-nested-bullets.md"  0 "- [ ] Streaks are identical after each of these: a sync from another device"
+assert_case  "tp-nested-bullets.md"  0 "- [ ] A missed day resets the current streak"
+nested_out="$(node "$RENDERER" --file "$FIXTURES/tp-nested-bullets.md" 2>/dev/null)"
+! grep -qxF -- '- [ ] Streaks are identical after each of these:' <<<"$nested_out"
+verdict "tp-nested-bullets.md (no empty parent checkbox)" $? "the parent bullet became its own item"
+
+# A sibling indented less than its neighbour's content is its own item; deep nesting keeps the whole path;
+# a numbered item and its children are never harvested.
+assert_count "tp-nested-edge.md"     5
+for want in "- [ ] A works" "- [ ] B works" "- [ ] C: c1 c1a" "- [ ] C: c2" "- [ ] D works"; do
+  assert_case "tp-nested-edge.md" 0 "$want"
+done
+edge_out="$(node "$RENDERER" --file "$FIXTURES/tp-nested-edge.md" 2>/dev/null)"
+! grep -qE -- 'numbered|nor its child|^- \[ \] C: c1$' <<<"$edge_out"
+verdict "tp-nested-edge.md (no numbered items, no non-leaf c1)" $? "got: $edge_out"
+
 # Header appears exactly once in a positive case.
 tp_out="$(node "$RENDERER" --file "$FIXTURES/tp-two-scenarios.md" 2>/dev/null)"
 [ "$(grep -c '^## Test Plan$' <<<"$tp_out")" -eq 1 ]
