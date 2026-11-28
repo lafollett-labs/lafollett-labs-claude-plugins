@@ -13,7 +13,8 @@
  *
  * classify prints { changed_files, excluded, files_changed, lines_added, lines_removed, signals:
  *   { size_small, size_large, config_only, security_path, deps_or_schema }, security_files, tier,
- *   tier_source: "classifier", tier_signals, routing, domain_pes, matched_pes, diff_cmd, ledger }.
+ *   tier_source: "classifier", tier_signals, routing, domain_pes, matched_pes, diff_cmd, ledger, planning_files }.
+ *   planning_files lists the changed epics, stories and ADRs (docs/epics, docs/architecture, ADR paths).
  *   domain_pes is { pe: { kind: "domain", files } } for each domain PE whose globs match a changed file;
  *   those files keep their routing entry, and matched_pes holds both kinds.
  *   A `## Stack Map` table in CLAUDE.md, else AGENTS.md (read from the range's base for branch / pr, so a
@@ -68,6 +69,8 @@ const isMigration = anyOf(['migrations/*', 'migrations/**', 'sprocs/*']);
 const GITHUB_ACTIONS = ['.github/workflows/**', '.github/actions/**', 'action.yml', 'action.yaml'];
 const isCi = anyOf(GITHUB_ACTIONS);
 const isNonCodeArtifact = anyOf(['*.postman_collection.json', '*.postman_environment.json', '*.snap', 'fixtures/**', 'sample-data/**']);
+// Planning and architecture docs: stories, epics, ADRs. The native engine reviews them at xhigh.
+const isPlanning = anyOf(['docs/epics/**/*.md', 'docs/architecture/**/*.md', 'docs/adr/**/*.md', 'docs/adrs/**/*.md', 'docs/decisions/**/*.md', '**/adr/*.md', '**/ADR-*.md']);
 const isConfigOrDoc = anyOf(['*.yml', '*.yaml', '*.json', '*.md', '*.txt', '.env*', '*.config']);
 // Security stems match anywhere in the path, case-insensitively, so "oauth.yml" and
 // "KeyVault.json" floor the tier. "author*" is not auth (authority and authorization are);
@@ -363,7 +366,7 @@ function classify(opts) {
     return {
       changed_files: [], excluded: [], files_changed: 0, lines_added: lines, lines_removed: 0,
       signals: { size_small: lines <= 50, size_large: lines >= 400, config_only: false, security_path: false, deps_or_schema: false },
-      security_files: [], tier, tier_source: 'classifier', tier_signals: `${lines} pasted lines`,
+      security_files: [], planning_files: [], tier, tier_source: 'classifier', tier_signals: `${lines} pasted lines`,
       routing: {}, domain_pes: {}, matched_pes: ['pe-general-purpose'], diff_cmd: null, ledger,
       stack_map: null, stack_commands: {}, stack_map_notes: [],
     };
@@ -432,7 +435,7 @@ function classify(opts) {
   }
   return {
     changed_files: changed, excluded, files_changed: changed.length, lines_added: added, lines_removed: removed,
-    signals, security_files: securityFiles, tier, tier_source: 'classifier', tier_signals: evidence,
+    signals, security_files: securityFiles, planning_files: changed.filter(isPlanning), tier, tier_source: 'classifier', tier_signals: evidence,
     routing, domain_pes: domainPes, matched_pes: [...new Set([...Object.values(routing), ...Object.keys(domainPes)])], diff_cmd: diffCmd, ledger,
     stack_map: map.file && { file: map.file, from: map.from, rows: map.stack.length + map.domain.length },
     stack_commands: stackCommands, stack_map_routed: mapRouted, stack_map_notes: map.notes,

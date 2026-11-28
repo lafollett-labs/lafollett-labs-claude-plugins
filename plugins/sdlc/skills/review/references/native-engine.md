@@ -41,7 +41,7 @@ write acs as JSON to acs_file
 a = stdout of `node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/native.js" args` < {
   tier: session.tier, effort: session.native.effort, max_findings: session.native.max_findings,
   target, root: session.review_root, scope: ask, fix: session.native.fix, comment: session.native.comment,
-  acs, prior: (prior_file as JSON).prior }
+  acs, prior: (prior_file as JSON).prior, planning_files }   # epics, stories and ADRs: xhigh unless --effort, plus the planning rubric
 render "🔎 /code-review {a.effort} — {review_type}{', --fix' if session.native.fix}{', --comment' if session.native.comment}"
 
 acs_flag = '--acs "{acs_file}"' if acs else ""

@@ -1,0 +1,2 @@
+### Added
+- **sdlc** review runs the native `/code-review` at `xhigh` when a change touches epics, stories or ADRs (`docs/epics`, `docs/architecture`, ADR paths), and asks it to check them against the epic, sibling stories and earlier decisions: contradictions, missing dependencies, criteria that say how or cannot be tested, and criteria without BDD scenarios. `--effort` still overrides the level.

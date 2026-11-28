@@ -80,6 +80,15 @@ check "acceptance criteria ride in the args, numbered, one line each" \
    && o.args.includes("Return ONE JSON object {\"findings\"") && o.args.includes("\"acs\": [{ac: N, status, evidence}]")'
 check "an empty criterion keeps the story numbering of the ones after it" "$(A '"tier":"STANDARD","acs":["A","","C"]')" \
   'o.args.includes("AC-1 A · AC-3 C.")'
+check "planning docs raise the mapped effort to xhigh and add the planning rubric" \
+  "$(A '"tier":"TRIVIAL","planning_files":["docs/epics/EP-01/LT-02.md"]')" \
+  'o.effort === "xhigh" && o.args.startsWith("xhigh ") && o.args.includes("PLANNING AND ARCHITECTURE DOCS changed (docs/epics/EP-01/LT-02.md)")
+   && o.args.includes("cannot be tested") && o.args.includes("alternatives considered")'
+check "an explicit effort still wins over the planning floor; the rubric stays" \
+  "$(A '"tier":"TRIVIAL","effort":"medium","planning_files":["docs/adr/0003-cache.md"]')" \
+  'o.effort === "medium" && o.args.includes("PLANNING AND ARCHITECTURE DOCS")'
+check "no planning files, no rubric and the tier's effort" "$(A '"tier":"TRIVIAL","planning_files":[]')" \
+  'o.effort === "low" && !o.args.includes("PLANNING")'
 check "every finding asks for a category from the ledger enum" "$(A '"tier":"STANDARD"')" \
   'o.args.includes("category is one of data-integrity|migration|auth|secrets|")'
 check "a gh PR number (an integer) is a valid target" "$(args '{"tier":"STANDARD","target":42,"root":"/repo","scope":"s"}')" \

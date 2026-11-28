@@ -9,8 +9,9 @@
  *   node native.js parse [--prior <path>] [--acs <path>] < reply.txt
  *
  * args   stdin: { tier, effort?, max_findings?, target?, root, scope, fix?, comment?, acs?: [string],
- *        prior?: [{ id, file, title }] }. effort (low|medium|high|xhigh|max) wins over the tier map
- *        TRIVIAL→low, STANDARD→medium, DEEP→high; ultra is refused. max_findings is a positive integer or
+ *        prior?: [{ id, file, title }], planning_files?: [string] }. effort (low|medium|high|xhigh|max) wins over
+ *        the tier map TRIVIAL→low, STANDARD→medium, DEEP→high, and planning_files (epics, stories, ADRs) raise the
+ *        mapped level to xhigh and add the planning rubric; ultra is refused. max_findings is a positive integer or
  *        "all" (default) and is always sent, because /code-review keeps the last choice. target is a branch,
  *        path or PR number. Prints { args, effort }.
  * prior  Reads the findings ledger's latest round and prints { prior: [{ id: "P<n>", file, title, category,
@@ -87,7 +88,8 @@ const numbered = (acs) => (Array.isArray(acs) ? acs : []).map((a, i) => [i + 1, 
 function buildArgs(input) {
   const tier = input.tier;
   if (!(tier in TIER_EFFORT)) throw new CliError(`tier must be TRIVIAL, STANDARD or DEEP, got "${tier}"`);
-  let effort = TIER_EFFORT[tier];
+  const planning = (Array.isArray(input.planning_files) ? input.planning_files : []).map(oneLine).filter(Boolean);
+  let effort = planning.length ? 'xhigh' : TIER_EFFORT[tier];
   if (input.effort !== undefined && input.effort !== null && input.effort !== '') {
     const e = String(input.effort).toLowerCase();
     if (e === 'ultra') throw new CliError('ultra is the billed cloud review — run /code-review ultra yourself');
@@ -120,6 +122,14 @@ function buildArgs(input) {
     parts.push('ALSO judge each of the story\'s acceptance criteria against the change: satisfied, not-satisfied or'
       + ' not-verifiable, with evidence citing file:line for satisfied and not-satisfied — Acceptance criteria: '
       + acs.map(([n, a]) => `AC-${n} ${a}`).join(' · ') + '.');
+  }
+  if (planning.length) {
+    parts.push(`PLANNING AND ARCHITECTURE DOCS changed (${planning.join(', ')}): everything else is built on them. Read the`
+      + ' epic, sibling stories and earlier ADRs they rely on, and report: contradictions with the epic\'s business rules,'
+      + ' sibling stories or earlier decisions; dependencies and story lists that name stories or files that do not exist;'
+      + ' criteria that say how instead of what and why; criteria that cannot be tested; criteria with no BDD scenario,'
+      + ' boundaries and invalid input included; and, for an ADR, a decision that does not follow from its problem,'
+      + ' missing consequences or no alternatives considered.');
   }
   const prior = (input.prior || []).filter((p) => p && p.id && p.file && p.title);
   if (prior.length) {

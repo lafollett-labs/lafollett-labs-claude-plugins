@@ -105,6 +105,13 @@ git -C "$R" branch -f main HEAD; git -C "$R" mv config/secrets.yml config/app.ym
 check "renaming a security file away still floors the tier" "$(classify "$R")" \
   'o.signals.security_path && o.tier === "STANDARD"'
 
+R="$TMP/planning"; new_repo "$R"
+for f in docs/epics/EP-01/epic.md docs/epics/EP-01/LT-02-story.md docs/architecture/overview.md docs/adr/0003-cache.md services/api/adr/0001-db.md notes/ADR-7-queue.md docs/epics/EP-01/.github-state.json docs/runbooks/deploy.md docs/guide.md; do put "$R" "$f" 2; done
+commit "$R"
+check "planning_files lists epics, stories and ADRs only" "$(classify "$R")" \
+  'o.planning_files.slice().sort().join() === ["docs/adr/0003-cache.md","docs/architecture/overview.md","docs/epics/EP-01/LT-02-story.md","docs/epics/EP-01/epic.md","notes/ADR-7-queue.md","services/api/adr/0001-db.md"].sort().join()'
+R="$TMP/no-planning"; new_repo "$R"; put "$R" src/a.js 2; commit "$R"
+check "a code-only change has no planning_files" "$(classify "$R")" 'Array.isArray(o.planning_files) && o.planning_files.length === 0'
 R="$TMP/deps"; new_repo "$R"; put "$R" package.json 3; commit "$R"
 check "a dependency manifest floors at STANDARD" "$(classify "$R")" \
   'o.tier === "STANDARD" && o.signals.deps_or_schema'
