@@ -40,12 +40,12 @@ parse() { node "$CLI" parse "${@:2}" <<<"$1" 2>/dev/null; }
 BASE='"target":"feat/LT-01-x","root":"/repo","scope":"review git diff origin/main...HEAD there"'
 
 # --- args -------------------------------------------------------------------------
-check "the tier picks the effort: TRIVIAL low, STANDARD medium, DEEP high" \
+check "the tier picks the effort: TRIVIAL medium, STANDARD high, DEEP xhigh" \
   "[$(A '"tier":"TRIVIAL"'),$(A '"tier":"STANDARD"'),$(A '"tier":"DEEP"')]" \
-  'o.map((x) => x.effort).join() === "low,medium,high"'
-check "an explicit effort wins over the tier, xhigh and max included" \
-  "[$(A '"tier":"TRIVIAL","effort":"xhigh"'),$(A '"tier":"DEEP","effort":"MAX"')]" \
-  'o[0].effort === "xhigh" && o[0].args.startsWith("xhigh ") && o[1].effort === "max"'
+  'o.map((x) => x.effort).join() === "medium,high,xhigh"'
+check "an explicit effort wins over the tier, low and max included" \
+  "[$(A '"tier":"DEEP","effort":"low"'),$(A '"tier":"DEEP","effort":"MAX"')]" \
+  'o[0].effort === "low" && o[0].args.startsWith("low ") && o[1].effort === "max"'
 out="$(A '"tier":"STANDARD","effort":"ultra"')"; code=$?
 exits "ultra is refused" 2 "$code"
 check "ultra's refusal says to run it by hand" "$out" 'o.error.includes("run /code-review ultra yourself")'
@@ -54,9 +54,9 @@ exits "an unknown effort is refused" 2 "$code"
 out="$(A '"tier":"NONE"')"; code=$?
 exits "an unknown tier is refused" 2 "$code"
 check "max-findings is always sent, all by default" "$(A '"tier":"STANDARD"')" \
-  'o.args.startsWith("medium --max-findings all feat/LT-01-x — the repo is /repo (cd there; review git diff origin/main...HEAD there).")'
+  'o.args.startsWith("high --max-findings all feat/LT-01-x — the repo is /repo (cd there; review git diff origin/main...HEAD there).")'
 check "a numeric max-findings passes through" "$(A '"tier":"STANDARD","max_findings":7')" \
-  'o.args.startsWith("medium --max-findings 7 ")'
+  'o.args.startsWith("high --max-findings 7 ")'
 for bad in '0' '"-3"' '"some"'; do
   out="$(A "\"tier\":\"STANDARD\",\"max_findings\":$bad")"; code=$?
   exits "max_findings $bad is refused" 2 "$code"
@@ -67,7 +67,7 @@ for bad in '"--fix"' '"a b"' '"x;rm"' '"$(id)"'; do
 done
 check "no target, no target token — the scope text carries what to review" \
   "$(args '{"tier":"STANDARD","root":"/repo","scope":"review only the staged changes"}')" \
-  'o.args.startsWith("medium --max-findings all — the repo is /repo")'
+  'o.args.startsWith("high --max-findings all — the repo is /repo")'
 out="$(args '{"tier":"STANDARD","target":"x","root":"repo","scope":"s"}')"; code=$?
 exits "a relative root is refused" 2 "$code"
 check "--fix and --comment are sent only when asked, and --fix drops the no-edit line" \
@@ -88,11 +88,24 @@ check "an explicit effort still wins over the planning floor; the rubric stays" 
   "$(A '"tier":"TRIVIAL","effort":"medium","planning_files":["docs/adr/0003-cache.md"]')" \
   'o.effort === "medium" && o.args.includes("PLANNING AND ARCHITECTURE DOCS")'
 check "no planning files, no rubric and the tier's effort" "$(A '"tier":"TRIVIAL","planning_files":[]')" \
-  'o.effort === "low" && !o.args.includes("PLANNING")'
+  'o.effort === "medium" && !o.args.includes("PLANNING")'
+check "a long planning list is capped at 10 paths" \
+  "$(A '"tier":"STANDARD","planning_files":["e/1.md","e/2.md","e/3.md","e/4.md","e/5.md","e/6.md","e/7.md","e/8.md","e/9.md","e/10.md","e/11.md","e/12.md"]')" \
+  'o.args.includes("e/10.md and 2 more in the diff") && !o.args.includes("e/11.md")'
+check "rules files ride in the args" "$(A '"tier":"STANDARD","rules_files":["docs/adr/0004-audio-thread.md"]')" \
+  'o.args.includes("REPO RULES: read docs/adr/0004-audio-thread.md and report each rule the change breaks")'
+check "a fix round reviews its fix diff in full and only important findings outside it" \
+  "$(A '"tier":"STANDARD","fix_diff":"git diff abc1234..def5678"')" \
+  'o.args.includes("THIS IS A FIX ROUND: review `git diff abc1234..def5678` in full; outside it, report only important findings.")'
+check "round 1 (no fix diff) has no fix-round line" "$(A '"tier":"STANDARD","fix_diff":null')" '!o.args.includes("FIX ROUND")'
+for bad in '"git diff HEAD~1..HEAD"' '"git diff abc1234..def5678; rm -rf x"' '"main"'; do
+  out="$(A "\"tier\":\"STANDARD\",\"fix_diff\":$bad")"; code=$?
+  exits "fix_diff $bad is refused" 2 "$code"
+done
 check "every finding asks for a category from the ledger enum" "$(A '"tier":"STANDARD"')" \
   'o.args.includes("category is one of data-integrity|migration|auth|secrets|")'
 check "a gh PR number (an integer) is a valid target" "$(args '{"tier":"STANDARD","target":42,"root":"/repo","scope":"s"}')" \
-  'o.args.startsWith("medium --max-findings all 42 ")'
+  'o.args.startsWith("high --max-findings all 42 ")'
 check "no acceptance criteria, no AC block and a bare array reply" "$(A '"tier":"STANDARD","acs":[]')" \
   '!o.args.includes("Acceptance criteria") && o.args.includes("as a JSON array of")'
 check "prior findings ride in the args with their ids, and the reply asks for prior_id" \

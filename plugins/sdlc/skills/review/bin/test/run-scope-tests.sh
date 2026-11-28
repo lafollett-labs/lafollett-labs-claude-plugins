@@ -106,10 +106,13 @@ check "renaming a security file away still floors the tier" "$(classify "$R")" \
   'o.signals.security_path && o.tier === "STANDARD"'
 
 R="$TMP/planning"; new_repo "$R"
-for f in docs/epics/EP-01/epic.md docs/epics/EP-01/LT-02-story.md docs/architecture/overview.md docs/adr/0003-cache.md services/api/adr/0001-db.md notes/ADR-7-queue.md docs/epics/EP-01/.github-state.json docs/runbooks/deploy.md docs/guide.md; do put "$R" "$f" 2; done
+for f in docs/epics/EP-01/epic.md docs/epics/EP-01/LT-02-story.md docs/architecture/overview.md docs/adr/0003-cache.md services/api/adr/0001-db.md notes/ADR-7-queue.md doc/architecture/decisions/0005-queue.md decisions/0002-x.md lib/adr-0003-cache.md plans/EPICS/EP-02/epic.md docs/epics/EP-01/.github-state.json docs/runbooks/deploy.md docs/guide.md; do put "$R" "$f" 2; done
 commit "$R"
-check "planning_files lists epics, stories and ADRs only" "$(classify "$R")" \
-  'o.planning_files.slice().sort().join() === ["docs/adr/0003-cache.md","docs/architecture/overview.md","docs/epics/EP-01/LT-02-story.md","docs/epics/EP-01/epic.md","notes/ADR-7-queue.md","services/api/adr/0001-db.md"].sort().join()'
+check "planning_files lists epics, stories and ADRs only, any case, adr-tools layout included" "$(classify "$R")" \
+  'o.planning_files.slice().sort().join() === ["doc/architecture/decisions/0005-queue.md","decisions/0002-x.md","plans/EPICS/EP-02/epic.md","docs/adr/0003-cache.md","docs/architecture/overview.md","docs/epics/EP-01/LT-02-story.md","docs/epics/EP-01/epic.md","lib/adr-0003-cache.md","notes/ADR-7-queue.md","services/api/adr/0001-db.md"].sort().join()'
+R="$TMP/planning-del"; new_repo "$R"; put "$R" docs/epics/EP-01/LT-09-old.md 2; put "$R" docs/epics/EP-01/LT-01.md 2; commit "$R"
+git -C "$R" branch -f main HEAD; git -C "$R" rm -q docs/epics/EP-01/LT-09-old.md; put "$R" docs/epics/EP-01/LT-01.md 3; commit "$R"
+check "a deleted story is not a planning file" "$(classify "$R")" 'o.planning_files.join() === "docs/epics/EP-01/LT-01.md"'
 R="$TMP/no-planning"; new_repo "$R"; put "$R" src/a.js 2; commit "$R"
 check "a code-only change has no planning_files" "$(classify "$R")" 'Array.isArray(o.planning_files) && o.planning_files.length === 0'
 R="$TMP/deps"; new_repo "$R"; put "$R" package.json 3; commit "$R"

@@ -9,9 +9,10 @@
  *   node native.js parse [--prior <path>] [--acs <path>] < reply.txt
  *
  * args   stdin: { tier, effort?, max_findings?, target?, root, scope, fix?, comment?, acs?: [string],
- *        prior?: [{ id, file, title }], planning_files?: [string] }. effort (low|medium|high|xhigh|max) wins over
- *        the tier map TRIVIAL→low, STANDARD→medium, DEEP→high, and planning_files (epics, stories, ADRs) raise the
- *        mapped level to xhigh and add the planning rubric; ultra is refused. max_findings is a positive integer or
+ *        prior?: [{ id, file, title }], planning_files?: [string], fix_diff?: string, rules_files?: [string] }.
+ *        effort (low|medium|high|xhigh|max) wins over the tier map TRIVIAL→medium, STANDARD→high, DEEP→xhigh, and
+ *        planning_files (epics, stories, ADRs) raise the mapped level to xhigh and add the planning rubric; ultra is
+ *        refused. fix_diff (round 2+, "git diff <a>..<b>") narrows nits to the fix; rules_files are repo rules to enforce. max_findings is a positive integer or
  *        "all" (default) and is always sent, because /code-review keeps the last choice. target is a branch,
  *        path or PR number. Prints { args, effort }.
  * prior  Reads the findings ledger's latest round and prints { prior: [{ id: "P<n>", file, title, category,
@@ -34,7 +35,9 @@ class CliError extends Error {}
 class Unreadable extends Error {}
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
-const TIER_EFFORT = { TRIVIAL: 'low', STANDARD: 'medium', DEEP: 'high' };
+const TIER_EFFORT = { TRIVIAL: 'medium', STANDARD: 'high', DEEP: 'xhigh' };
+const LIST_CAP = 10;
+const FIX_DIFF = /^git diff [0-9a-f]{7,40}\.\.[0-9a-f]{7,40}$/;
 const SEVERITY = { important: 'HIGH', nit: 'LOW', pre_existing: 'LOW' };
 const SDLC_SEVERITIES = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'INFO'];
 const CATEGORIES = [
@@ -82,6 +85,7 @@ function options(argv) {
 }
 
 const oneLine = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
+const listed = (xs) => xs.slice(0, LIST_CAP).join(', ') + (xs.length > LIST_CAP ? ` and ${xs.length - LIST_CAP} more in the diff` : '');
 // Criteria keep their story numbering: an empty one is skipped, never renumbered around.
 const numbered = (acs) => (Array.isArray(acs) ? acs : []).map((a, i) => [i + 1, oneLine(a)]).filter(([, a]) => a);
 
@@ -124,12 +128,20 @@ function buildArgs(input) {
       + acs.map(([n, a]) => `AC-${n} ${a}`).join(' · ') + '.');
   }
   if (planning.length) {
-    parts.push(`PLANNING AND ARCHITECTURE DOCS changed (${planning.join(', ')}): everything else is built on them. Read the`
+    parts.push(`PLANNING AND ARCHITECTURE DOCS changed (${listed(planning)}): everything else is built on them. Read the`
       + ' epic, sibling stories and earlier ADRs they rely on, and report: contradictions with the epic\'s business rules,'
       + ' sibling stories or earlier decisions; dependencies and story lists that name stories or files that do not exist;'
       + ' criteria that say how instead of what and why; criteria that cannot be tested; criteria with no BDD scenario,'
       + ' boundaries and invalid input included; and, for an ADR, a decision that does not follow from its problem,'
       + ' missing consequences or no alternatives considered.');
+  }
+  const rules = (Array.isArray(input.rules_files) ? input.rules_files : []).map(oneLine).filter(Boolean);
+  if (rules.length) {
+    parts.push(`REPO RULES: read ${listed(rules)} and report each rule the change breaks as a finding.`);
+  }
+  if (input.fix_diff !== undefined && input.fix_diff !== null && input.fix_diff !== '') {
+    if (!FIX_DIFF.test(String(input.fix_diff))) throw new CliError(`fix_diff must be "git diff <sha>..<sha>", got "${input.fix_diff}"`);
+    parts.push(`THIS IS A FIX ROUND: review \`${input.fix_diff}\` in full; outside it, report only important findings.`);
   }
   const prior = (input.prior || []).filter((p) => p && p.id && p.file && p.title);
   if (prior.length) {

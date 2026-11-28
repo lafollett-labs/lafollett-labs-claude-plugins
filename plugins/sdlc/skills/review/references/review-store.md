@@ -15,7 +15,7 @@ round = {
   name: session.name, branch: `git -C "{session.review_root}" rev-parse --abbrev-ref HEAD`, title: session.pr.title or the branch description,
   date: today, pr: {number: session.pr.number, url: session.pr.url, author: session.pr.author.login} if session.pr else null,
   reviewer: session.reviewer_username, head_sha: session.head_sha, gate_status: session.gate_status,
-  agents: [{pe: "native /code-review", model: session.session_model, tier: session.native.effort}] if session.engine == "native"
+  agents: [{pe: "native /code-review", model: session.session_model, tier: session.native.ran_effort}] if session.engine == "native"
           else [{pe: session.by_name[n], model: d.model, tier: d.tier} for n, d in session.pe_dispatch],
   tier: session.tier, tier_source: session.tier_source, model_by_tier: session.model_by_tier,
   model_by_tier_source: session.model_by_tier_source, deep_guard_note: session.deep_guard_note,

@@ -41,7 +41,9 @@ write acs as JSON to acs_file
 a = stdout of `node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/native.js" args` < {
   tier: session.tier, effort: session.native.effort, max_findings: session.native.max_findings,
   target, root: session.review_root, scope: ask, fix: session.native.fix, comment: session.native.comment,
-  acs, prior: (prior_file as JSON).prior, planning_files }   # epics, stories and ADRs: xhigh unless --effort, plus the planning rubric
+  acs, prior: (prior_file as JSON).prior, planning_files,      # epics, stories and ADRs: xhigh unless --effort, plus the planning rubric
+  fix_diff: "git diff {session.prior.latest.reviewed_sha}..{session.head_sha}" if session.ledger and session.prior and session.prior.latest else null,
+  rules_files: session.settings.review.rulesFiles }
 render "🔎 /code-review {a.effort} — {review_type}{', --fix' if session.native.fix}{', --comment' if session.native.comment}"
 
 acs_flag = '--acs "{acs_file}"' if acs else ""
@@ -49,6 +51,7 @@ for attempt in [1, 2]:
   invoke the Skill tool: skill "code-review", args a.args (on attempt 2, append " Reply with ONLY the JSON asked for above.")
   reply = the skill's result text
   if reply says the review launched in the background: wait for its task notification; reply = that notification's result text
+  # never read, copy or cat tasks/*.output or a subagent transcript: the reply text is the only input
   r = `node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/native.js" parse --prior "{prior_file}" {acs_flag}` < reply
   if exit != 3: break
 if exit == 3: ❌ Error — /code-review's reply could not be read twice ({r.error}); delete tmp; restore_stash(); STOP
@@ -56,7 +59,7 @@ delete tmp
 
 consolidated = r.findings                          # unmet criteria are already the fixed-identity Phase 5.5 findings
 session.ac_results = r.ac_results if acs else []
-session.native.effort = a.effort; session.model_by_tier = false; session.model_by_tier_source = "native engine"
+session.native.ran_effort = a.effort; session.model_by_tier = false; session.model_by_tier_source = "native engine"
 session.category_fallbacks = []; session.coverage_gaps = []; dismissed_findings = []; receipts = []
 if session.native.fix and `git -C "{session.review_root}" status --porcelain -- . ':!docs/code-reviews/'` is non-empty:
   ⚠️ /code-review --fix edited the working tree — the round records the findings at {session.head_sha}; review the edits, commit, and re-run
