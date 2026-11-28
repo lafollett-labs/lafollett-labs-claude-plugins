@@ -1,2 +1,0 @@
-### Added
-- **sdlc** review runs the built-in `/code-review` by default. The story's acceptance criteria and the prior round's open findings go into its arguments, and its findings feed the same verdict, findings ledger and review doc. `--effort low|medium|high|xhigh|max` (default: from the review tier), `--max-findings <n>|all`, `--fix` and `--comment` (PR reviews) pass through; `--engine pe`, or `review.engine: "pe"`, keeps the PE agents.
