@@ -403,6 +403,7 @@ code="$(release STUB_PENDING=1 STUB_LIST_FAIL=1 RELEASE_MERGE_WAIT=3)"
 check "list refused: exits 0" "$code" 0
 check "list refused: warns once, with the reason" "$(grep -c '::warning::could not list CI runs awaiting approval on release/next (HTTP 403)' "$W/out")" 1
 check "list refused: no approve call" "$(calls '/approve')" 0
+check "list refused: later polls list again" "$(( $(calls 'actions/runs?head_sha=') >= 2 ))" 1
 "$STATE/squash-merge" >/dev/null 2>&1
 code="$(release)"
 check "list refused: the next run tags it" "$(tag_sha v1.0.1)" "$(git --git-dir="$ORIGIN" rev-parse main)"
