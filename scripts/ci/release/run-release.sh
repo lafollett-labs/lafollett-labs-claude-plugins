@@ -15,8 +15,8 @@
 # plan may re-bump what it released, so the run leaves the release PR for a human instead of arming
 # auto-merge. Paths are read with -z, so a name git would quote still matches plugins/.
 #
-# The release PR merges as github-actions[bot], and pushes made with GITHUB_TOKEN trigger no
-# workflow, so a merge the wait misses is tagged by step 1 of the next run.
+# The release PR's squash, merged as github-actions[bot], triggers no push run on main, so a merge the
+# wait misses is tagged by step 1 of the next run.
 #
 # Environment (defaults suit CI; the integration suite points them at a local bare repo + stub gh):
 #   RELEASE_REMOTE       git remote (default origin)
@@ -182,14 +182,19 @@ plan() {
 }
 releases() { grep -q '^marketplace ' "$WORK/plan"; }
 
+# reason <file>: gh's error text on one line, for a warning.
+reason() { tr '\n' ' ' < "$1" | sed 's/ *$//' | cut -c1-200; }
+
 # approve_pending <sha>: approve each CI run that waits for approval at the release branch's head <sha>.
-# Only this repo's own release-branch pull_request runs qualify, never a fork's. A refused approval
-# warns once with GitHub's reason and is retried on later polls, up to APPROVE_TRIES attempts.
-APPROVE_TRIES=3
+# Only this repo's own release-branch pull_request runs qualify, never a fork's. A failed listing or a
+# refused approval warns once with GitHub's reason, and every later poll of the wait tries again.
 approve_pending() {
-  local id tries
-  "$GH" api "repos/{owner}/{repo}/actions/runs?head_sha=$1&status=action_required&per_page=20" > "$WORK/pending.json" 2>/dev/null \
-    || return 0
+  local id
+  if ! "$GH" api "repos/{owner}/{repo}/actions/runs?head_sha=$1&status=action_required&per_page=20" > "$WORK/pending.json" 2>"$WORK/list.err"; then
+    [ -f "$WORK/list.warned" ] || echo "::warning::could not list CI runs awaiting approval on $BRANCH ($(reason "$WORK/list.err")); retrying, else approve it by hand"
+    : > "$WORK/list.warned"
+    return 0
+  fi
   node -e 'const [f, br, sha] = process.argv.slice(1); let r = [];
     try { r = JSON.parse(require("fs").readFileSync(f, "utf8")).workflow_runs || []; } catch {}
     const own = x => x.head_repository && x.repository && x.head_repository.full_name === x.repository.full_name;
@@ -197,14 +202,13 @@ approve_pending() {
     "$WORK/pending.json" "$BRANCH" "$1" > "$WORK/pending.ids" || return 0
   while read -r id; do
     grep -qx "$id" "$WORK/approved.ids" 2>/dev/null && continue
-    tries="$(grep -cx "$id" "$WORK/refused.ids" 2>/dev/null || true)"
-    [ "${tries:-0}" -lt "$APPROVE_TRIES" ] || continue
     if "$GH" api -X POST "repos/{owner}/{repo}/actions/runs/$id/approve" >/dev/null 2>"$WORK/approve.err"; then
       echo "$id" >> "$WORK/approved.ids"
       log "approved CI run $id on $BRANCH"
     else
+      grep -qx "$id" "$WORK/refused.ids" 2>/dev/null \
+        || echo "::warning::could not approve CI run $id on $BRANCH ($(reason "$WORK/approve.err")); retrying, else approve it by hand"
       echo "$id" >> "$WORK/refused.ids"
-      [ "${tries:-0}" -gt 0 ] || echo "::warning::could not approve CI run $id on $BRANCH ($(tr '\n' ' ' < "$WORK/approve.err" | sed 's/ *$//' | cut -c1-200)); retrying, else approve it by hand"
     fi
   done < "$WORK/pending.ids"
 }

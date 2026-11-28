@@ -59,9 +59,9 @@ case "$1 $2" in
       || { echo "Resource not accessible by integration (HTTP 403)" >&2; exit 1; }
     git --git-dir="$ORIGIN" update-ref "$ref" "$sha" ;;
   "api repos/{owner}/{repo}/actions/runs?"*)
-    # One pull_request run at the release head waits for approval; decoys at another branch, SHA and event.
     # One own pull_request run at the release head waits for approval; decoys at another branch, SHA,
     # event and a fork. Only the query for the release head and action_required gets any runs.
+    [ "${STUB_LIST_FAIL:-0}" = 1 ] && { echo "HTTP 403" >&2; exit 1; }
     head="$(git --git-dir="$ORIGIN" rev-parse release/next)"
     if [ "${STUB_PENDING:-0}" != 1 ] || [ "$2" != "repos/{owner}/{repo}/actions/runs?head_sha=$head&status=action_required&per_page=20" ]; then
       echo '{"workflow_runs":[]}'; exit 0
@@ -232,40 +232,6 @@ check "merge: v1.0.1 tags it" "$(tag_sha v1.0.1)" "$(git --git-dir="$ORIGIN" rev
 check "merge: release published" "$(grep -c '^## \[1.0.1\]' "$STATE/releases/v1.0.1" 2>/dev/null)" 1
 check "merge: notes stop at the entry" "$(grep -c '^## \[1.0.0\]' "$STATE/releases/v1.0.1" 2>/dev/null)" 0
 
-# 5b. A release head whose CI run waits for approval: the run approves it (only that run), the
-#     auto-merge lands inside the wait, and the tag lands in the same run.
-echo "y" >> "$DEV/plugins/alpha/README.md"
-merge "fix(alpha): approve path (#2b)"
-code="$(release STUB_PENDING=1 STUB_MERGE_ON_APPROVE=1 RELEASE_MERGE_WAIT=5)"
-check "approve: exits 0" "$code" 0
-check "approve: only the release head's own pull_request run" "$(calls 'api -X POST repos/{owner}/{repo}/actions/runs/77/approve'):$(calls 'runs/78/approve'):$(calls 'runs/79/approve'):$(calls 'runs/80/approve'):$(calls 'runs/81/approve')" "1:0:0:0:0"
-check "approve: tagged in the same run" "$(tag_sha v1.0.2)" "$(git --git-dir="$ORIGIN" rev-parse main)"
-
-# 5c. A refused approval warns once with GitHub's reason, is retried up to the cap, and the wait
-#     carries on; the next run tags the merge.
-echo "z" >> "$DEV/plugins/alpha/README.md"
-merge "fix(alpha): refused approval (#2c)"
-code="$(release STUB_PENDING=1 STUB_APPROVE_FAIL=1 RELEASE_MERGE_WAIT=5)"
-check "refused: exits 0" "$code" 0
-check "refused: warns once, with the reason" "$(grep -c '::warning::could not approve CI run 77 on release/next (Resource not accessible by integration (HTTP 403)); retrying, else approve it by hand' "$W/out")" 1
-check "refused: retried up to the cap" "$(calls 'runs/77/approve')" 3
-check "refused: not tagged yet" "$(tag_sha v1.0.3)" ""
-"$STATE/squash-merge" >/dev/null 2>&1
-code="$(release)"
-check "refused: the next run tags it" "$(tag_sha v1.0.3)" "$(git --git-dir="$ORIGIN" rev-parse main)"
-
-# 5d. A transient refusal is retried on the next poll, and a re-run whose stamp is already on the
-#     branch approves the run at the branch's existing head.
-echo "w" >> "$DEV/plugins/alpha/README.md"
-merge "fix(alpha): transient refusal (#2d)"
-code="$(release)"
-check "retry: stamp opened" "$code" 0
-code="$(release STUB_PENDING=1 STUB_APPROVE_FAIL_ONCE=1 STUB_MERGE_ON_APPROVE=1 RELEASE_MERGE_WAIT=5)"
-check "retry: exits 0" "$code" 0
-check "retry: the stamp was already on the branch" "$(grep -c 'release/next already carries this stamp' "$W/out")" 1
-check "retry: approved on the second attempt" "$(calls 'runs/77/approve'):$(grep -c 'approved CI run 77' "$W/out")" "2:1"
-check "retry: tagged in the same run" "$(tag_sha v1.0.4)" "$(git --git-dir="$ORIGIN" rev-parse main)"
-
 # 6. Idempotent: nothing new, nothing re-published.
 code="$(release)"
 check "idle: exits 0" "$code" 0
@@ -418,6 +384,62 @@ git --git-dir="$ORIGIN" update-ref refs/tags/v9.0.0 "$R1"
 code="$(release)"
 check "mis-tag: exits 0" "$code" 0
 check "mis-tag: no release for it" "$(calls 'release create')" 0
+
+
+# 15. A fresh repo: the release head's CI run waits for approval, which the run gives.
+ORIGIN="$W/origin3.git" DEV="$W/dev3" STATE="$W/gh-state3"
+mkdir -p "$STATE/releases" && cp "$W/gh-state/squash-merge" "$STATE/"
+export ORIGIN STATE
+fixture
+mkdir -p "$DEV/.github/workflows" && echo "on: push" > "$DEV/.github/workflows/release.yml"
+merge "ci: add workflows"
+code="$(release)"
+check "approve fixture: seeded v1.0.0" "$code:$(tag_sha v1.0.0)" "0:$(git --git-dir="$ORIGIN" rev-parse main)"
+
+# 15a. A failed run listing warns once with GitHub's reason and the wait goes on.
+echo "v" >> "$DEV/plugins/alpha/README.md"
+merge "fix(alpha): listing refused (#1)"
+code="$(release STUB_PENDING=1 STUB_LIST_FAIL=1 RELEASE_MERGE_WAIT=3)"
+check "list refused: exits 0" "$code" 0
+check "list refused: warns once, with the reason" "$(grep -c '::warning::could not list CI runs awaiting approval on release/next (HTTP 403)' "$W/out")" 1
+check "list refused: no approve call" "$(calls '/approve')" 0
+"$STATE/squash-merge" >/dev/null 2>&1
+code="$(release)"
+check "list refused: the next run tags it" "$(tag_sha v1.0.1)" "$(git --git-dir="$ORIGIN" rev-parse main)"
+
+# 15b. A release head whose CI run waits for approval: the run approves it (only that run), the
+#     auto-merge lands inside the wait, and the tag lands in the same run.
+echo "y" >> "$DEV/plugins/alpha/README.md"
+merge "fix(alpha): approve path (#2b)"
+code="$(release STUB_PENDING=1 STUB_MERGE_ON_APPROVE=1 RELEASE_MERGE_WAIT=5)"
+check "approve: exits 0" "$code" 0
+check "approve: only the release head's own pull_request run" "$(calls 'api -X POST repos/{owner}/{repo}/actions/runs/77/approve'):$(calls 'runs/78/approve'):$(calls 'runs/79/approve'):$(calls 'runs/80/approve'):$(calls 'runs/81/approve')" "1:0:0:0:0"
+check "approve: tagged in the same run" "$(tag_sha v1.0.2)" "$(git --git-dir="$ORIGIN" rev-parse main)"
+
+# 15c. A refused approval warns once with GitHub's reason, is retried on every poll, and the wait
+#     carries on; the next run tags the merge.
+echo "z" >> "$DEV/plugins/alpha/README.md"
+merge "fix(alpha): refused approval (#2c)"
+code="$(release STUB_PENDING=1 STUB_APPROVE_FAIL=1 RELEASE_MERGE_WAIT=5)"
+check "refused: exits 0" "$code" 0
+check "refused: warns once, with the reason" "$(grep -c '::warning::could not approve CI run 77 on release/next (Resource not accessible by integration (HTTP 403)); retrying, else approve it by hand' "$W/out")" 1
+check "refused: retried on later polls" "$(( $(calls 'runs/77/approve') >= 2 ))" 1
+check "refused: not tagged yet" "$(tag_sha v1.0.3)" ""
+"$STATE/squash-merge" >/dev/null 2>&1
+code="$(release)"
+check "refused: the next run tags it" "$(tag_sha v1.0.3)" "$(git --git-dir="$ORIGIN" rev-parse main)"
+
+# 15d. A transient refusal is retried on the next poll, and a re-run whose stamp is already on the
+#     branch approves the run at the branch's existing head.
+echo "w" >> "$DEV/plugins/alpha/README.md"
+merge "fix(alpha): transient refusal (#2d)"
+code="$(release)"
+check "retry: stamp opened" "$code" 0
+code="$(release STUB_PENDING=1 STUB_APPROVE_FAIL_ONCE=1 STUB_MERGE_ON_APPROVE=1 RELEASE_MERGE_WAIT=5)"
+check "retry: exits 0" "$code" 0
+check "retry: the stamp was already on the branch" "$(grep -c 'release/next already carries this stamp' "$W/out")" 1
+check "retry: approved on the second attempt" "$(calls 'runs/77/approve'):$(grep -c 'approved CI run 77' "$W/out")" "2:1"
+check "retry: tagged in the same run" "$(tag_sha v1.0.4)" "$(git --git-dir="$ORIGIN" rev-parse main)"
 
 echo "=============================================="
 echo "$total checks, $fails failed"
