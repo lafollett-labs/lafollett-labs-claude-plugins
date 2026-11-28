@@ -9,6 +9,23 @@ from the `changelog.d/` fragments: the heading is the marketplace version, and
 **Plugins** lists the plugin versions it bumped. Unreleased work lives in
 `changelog.d/`; never edit this file by hand.
 
+## [1.35.4] — 2026-11-28
+
+**Plugins:** sdlc 1.2.0
+
+### Added
+- **sdlc** review runs the built-in `/code-review` by default. The story's acceptance criteria and the prior round's open findings go into its arguments, and its findings feed the same verdict, findings ledger and review doc. `--effort low|medium|high|xhigh|max` (default: from the review tier), `--max-findings <n>|all`, `--fix` and `--comment` (PR reviews) pass through; `--engine pe`, or `review.engine: "pe"`, keeps the PE agents.
+- **sdlc** review runs the native `/code-review` at `xhigh` when a change touches epics, stories or ADRs (`epics/`, `architecture/`, `adr/`, `decisions/`, `adr-*.md`, any case). It checks them against the epic, sibling stories and earlier decisions: contradictions, missing dependencies, criteria that say how or cannot be tested, and criteria without BDD scenarios.
+- **sdlc** review's `review.rulesFiles` setting names repo rules (an ADR rules table, a domain guide) that the native review enforces.
+- **sdlc** plan's `create`, `create-standalone` and `update` take `--no-test-plan`, which publishes each file as it stands without writing a Test Plan into it.
+
+### Changed
+- **sdlc** native review effort follows the tier: TRIVIAL `medium`, STANDARD `high`, DEEP `xhigh`. `--effort` overrides it for every round. From round 2 on it reviews the fix diff in full and reports only important findings outside it, so nits in unchanged code no longer reopen the loop.
+
+### Fixed
+- **sdlc** plan's `update` no longer writes a Test Plan into story files when their checkout is on the default branch or a detached HEAD, so an after-merge sync on main publishes each file as it stands.
+- **sdlc** plan's Test Plan turns a parent criterion with nested bullets into one item per nested leaf, prefixed with its parents, instead of an empty checkbox. Bullets under a numbered item are not harvested.
+
 ## [1.35.3] — 2026-11-28
 
 **Plugins:** sdlc 1.1.2
