@@ -4,8 +4,9 @@ name: CI
 # matches nothing runs no jobs, and a required check that never reports blocks
 # the merge forever.
 #
-# workflow_dispatch: the release workflow opens its PR with GITHUB_TOKEN, which triggers no
-# pull_request run, so it dispatches this workflow on the release branch to report the checks.
+# workflow_dispatch: the release workflow pushes its PR's head with GITHUB_TOKEN, and that head's
+# pull_request run has landed action_required; the release run tries to approve it, and also
+# dispatches this workflow on the release branch so the checks report either way.
 #
 # `manifests • skills` is the one required check. It runs after every other job and fails unless
 # each passed, so every gate here blocks the merge, the release PR's auto-merge included.

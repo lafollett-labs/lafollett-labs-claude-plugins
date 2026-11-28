@@ -6,8 +6,9 @@ name: Release
 #
 # Needs: Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests",
 # and Settings → General → "Allow auto-merge".
-# A release PR the run's wait misses is merged as github-actions[bot], which triggers no workflow,
-# so its tag lands on the next run; dispatch this workflow to tag it sooner.
+# The run approves the release head's CI runs that wait for approval, then waits for the auto-merge and
+# tags it. A release PR the wait misses is merged as github-actions[bot], which triggers no push run
+# on main, so its tag lands on the next run; dispatch this workflow to tag it sooner.
 on:
   push:
     branches: [main]
@@ -29,7 +30,7 @@ jobs:
     permissions:
       contents: write        # push release/next, create tags
       pull-requests: write   # open, edit and auto-merge the release PR
-      actions: write         # dispatch ci.yml on release/next
+      actions: write         # dispatch ci.yml on release/next, approve its pending pull_request runs
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:

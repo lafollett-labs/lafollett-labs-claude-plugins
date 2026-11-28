@@ -7,14 +7,16 @@
 #   2. stamp      plan the bumps for the commits since the newest tag (version-stamp.js plan);
 #                 build ONE stamp commit on the latest main; force-push it to the release branch;
 #                 open or update the release PR; dispatch CI on it; enable squash auto-merge
-#   3. wait       poll the release PR up to RELEASE_MERGE_WAIT seconds; once merged, reconcile
+#   3. wait       poll the release PR up to RELEASE_MERGE_WAIT seconds, approving the release head's
+#                 pull_request CI runs that wait for approval (a bot-pushed head lands action_required);
+#                 once merged, reconcile, so the tag lands in this run
 #
 # A release-titled commit without the Base: trailer is not tagged. While it is in the plan's range the
 # plan may re-bump what it released, so the run leaves the release PR for a human instead of arming
 # auto-merge. Paths are read with -z, so a name git would quote still matches plugins/.
 #
-# The release PR merges as github-actions[bot], and pushes made with GITHUB_TOKEN trigger no
-# workflow, so a merge the wait misses is tagged by step 1 of the next run.
+# The release PR's squash, merged as github-actions[bot], triggers no push run on main, so a merge the
+# wait misses is tagged by step 1 of the next run.
 #
 # Environment (defaults suit CI; the integration suite points them at a local bare repo + stub gh):
 #   RELEASE_REMOTE       git remote (default origin)
@@ -180,6 +182,37 @@ plan() {
 }
 releases() { grep -q '^marketplace ' "$WORK/plan"; }
 
+# reason <file>: gh's error text on one line, for a warning.
+reason() { tr '\n' ' ' < "$1" | sed 's/ *$//' | cut -c1-200; }
+
+# approve_pending <sha>: approve each CI run that waits for approval at the release branch's head <sha>.
+# Only this repo's own release-branch pull_request runs qualify, never a fork's. A failed listing or a
+# refused approval warns once with GitHub's reason, and every later poll of the wait tries again.
+approve_pending() {
+  local id
+  if ! "$GH" api "repos/{owner}/{repo}/actions/runs?head_sha=$1&status=action_required&per_page=20" > "$WORK/pending.json" 2>"$WORK/list.err"; then
+    [ -f "$WORK/list.warned" ] || echo "::warning::could not list CI runs awaiting approval on $BRANCH ($(reason "$WORK/list.err")); retrying, else approve it by hand"
+    : > "$WORK/list.warned"
+    return 0
+  fi
+  node -e 'const [f, br, sha] = process.argv.slice(1); let r = [];
+    try { r = JSON.parse(require("fs").readFileSync(f, "utf8")).workflow_runs || []; } catch {}
+    const own = x => x.head_repository && x.repository && x.head_repository.full_name === x.repository.full_name;
+    for (const x of r) if (x.head_branch === br && x.head_sha === sha && x.event === "pull_request" && own(x) && /^[0-9]+$/.test(String(x.id))) console.log(x.id);' \
+    "$WORK/pending.json" "$BRANCH" "$1" > "$WORK/pending.ids" || return 0
+  while read -r id; do
+    grep -qx "$id" "$WORK/approved.ids" 2>/dev/null && continue
+    if "$GH" api -X POST "repos/{owner}/{repo}/actions/runs/$id/approve" >/dev/null 2>"$WORK/approve.err"; then
+      echo "$id" >> "$WORK/approved.ids"
+      log "approved CI run $id on $BRANCH"
+    else
+      grep -qx "$id" "$WORK/refused.ids" 2>/dev/null \
+        || echo "::warning::could not approve CI run $id on $BRANCH ($(reason "$WORK/approve.err")); retrying, else approve it by hand"
+      echo "$id" >> "$WORK/refused.ids"
+    fi
+  done < "$WORK/pending.ids"
+}
+
 # open_pr <title> <body-file>: prints the open release PR number, creating the PR if needed.
 open_pr() {
   local title="$1" body="$2" num url
@@ -260,11 +293,13 @@ STAMP="$(git rev-parse HEAD)"
 
 # Re-pushing an identical stamp would only give the PR a new head SHA and restart its checks.
 pushed=yes
+HEAD_SHA="$STAMP"
 if git fetch --quiet "$REMOTE" "refs/heads/$BRANCH" 2>/dev/null; then
   remote_sha="$(git rev-parse FETCH_HEAD)"
   if [ "$(git rev-parse "$remote_sha^1" 2>/dev/null)" = "$MAIN_SHA" ] \
     && [ "$(git rev-parse "$remote_sha^{tree}")" = "$(git rev-parse "$STAMP^{tree}")" ]; then
     pushed=no
+    HEAD_SHA="$remote_sha"
     log "$BRANCH already carries this stamp"
   fi
 fi
@@ -287,7 +322,8 @@ fi
 PR="$(open_pr "$TITLE" "$WORK/body.md")" || exit 1
 log "release PR #$PR"
 
-# PRs opened with GITHUB_TOKEN trigger no pull_request run, so the required checks are dispatched.
+# A head pushed with GITHUB_TOKEN gets a pull_request run that waits for approval (approve_pending, in
+# the wait below), so the required checks are also dispatched, which reports them either way.
 # Every run dispatches, pushed or not: a re-run after a failed dispatch must still give the head its checks.
 if [ -n "$CI_WORKFLOW" ]; then
   "$GH" workflow run "$CI_WORKFLOW" --ref "$BRANCH" >/dev/null || die "cannot dispatch $CI_WORKFLOW on $BRANCH"
@@ -319,6 +355,7 @@ while [ "$waited" -lt "$WAIT" ]; do
       ;;
     CLOSED) die "release PR #$PR was closed without merging" ;;
   esac
+  approve_pending "$HEAD_SHA"
   sleep "$POLL"
   waited=$((waited + POLL))
 done
