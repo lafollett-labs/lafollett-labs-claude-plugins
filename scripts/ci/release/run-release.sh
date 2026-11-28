@@ -182,23 +182,29 @@ plan() {
 }
 releases() { grep -q '^marketplace ' "$WORK/plan"; }
 
-# approve_pending <sha>: approve each CI run on $BRANCH at <sha> that waits for approval. Only the release
-# branch's own pull_request runs at the stamp just pushed qualify; a refusal warns and the wait goes on.
+# approve_pending <sha>: approve each CI run that waits for approval at the release branch's head <sha>.
+# Only this repo's own release-branch pull_request runs qualify, never a fork's. A refused approval
+# warns once with GitHub's reason and is retried on later polls, up to APPROVE_TRIES attempts.
+APPROVE_TRIES=3
 approve_pending() {
-  local id
+  local id tries
   "$GH" api "repos/{owner}/{repo}/actions/runs?head_sha=$1&status=action_required&per_page=20" > "$WORK/pending.json" 2>/dev/null \
     || return 0
   node -e 'const [f, br, sha] = process.argv.slice(1); let r = [];
     try { r = JSON.parse(require("fs").readFileSync(f, "utf8")).workflow_runs || []; } catch {}
-    for (const x of r) if (x.head_branch === br && x.head_sha === sha && x.event === "pull_request" && /^[0-9]+$/.test(String(x.id))) console.log(x.id);' \
+    const own = x => x.head_repository && x.repository && x.head_repository.full_name === x.repository.full_name;
+    for (const x of r) if (x.head_branch === br && x.head_sha === sha && x.event === "pull_request" && own(x) && /^[0-9]+$/.test(String(x.id))) console.log(x.id);' \
     "$WORK/pending.json" "$BRANCH" "$1" > "$WORK/pending.ids" || return 0
   while read -r id; do
     grep -qx "$id" "$WORK/approved.ids" 2>/dev/null && continue
-    echo "$id" >> "$WORK/approved.ids"
-    if "$GH" api -X POST "repos/{owner}/{repo}/actions/runs/$id/approve" >/dev/null 2>&1; then
+    tries="$(grep -cx "$id" "$WORK/refused.ids" 2>/dev/null || true)"
+    [ "${tries:-0}" -lt "$APPROVE_TRIES" ] || continue
+    if "$GH" api -X POST "repos/{owner}/{repo}/actions/runs/$id/approve" >/dev/null 2>"$WORK/approve.err"; then
+      echo "$id" >> "$WORK/approved.ids"
       log "approved CI run $id on $BRANCH"
     else
-      echo "::warning::could not approve CI run $id on $BRANCH; approve it by hand"
+      echo "$id" >> "$WORK/refused.ids"
+      [ "${tries:-0}" -gt 0 ] || echo "::warning::could not approve CI run $id on $BRANCH ($(tr '\n' ' ' < "$WORK/approve.err" | sed 's/ *$//' | cut -c1-200)); retrying, else approve it by hand"
     fi
   done < "$WORK/pending.ids"
 }
@@ -312,7 +318,8 @@ fi
 PR="$(open_pr "$TITLE" "$WORK/body.md")" || exit 1
 log "release PR #$PR"
 
-# PRs opened with GITHUB_TOKEN trigger no pull_request run, so the required checks are dispatched.
+# A head pushed with GITHUB_TOKEN gets a pull_request run that waits for approval (approve_pending, in
+# the wait below), so the required checks are also dispatched, which reports them either way.
 # Every run dispatches, pushed or not: a re-run after a failed dispatch must still give the head its checks.
 if [ -n "$CI_WORKFLOW" ]; then
   "$GH" workflow run "$CI_WORKFLOW" --ref "$BRANCH" >/dev/null || die "cannot dispatch $CI_WORKFLOW on $BRANCH"
