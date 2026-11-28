@@ -87,7 +87,8 @@ function isTemplateStub(text) {
 }
 
 // Ordered, deduped test-plan items. Gherkin scenarios take precedence; if the
-// AC section has none, fall back to its top-level checkbox/plain bullets.
+// AC section has none, fall back to its top-level checkbox/plain bullets. A top-level bullet with
+// nested bullets under it yields one item per child, "{parent} {child}", never an empty parent.
 function extractItems(content) {
     const section = acceptanceCriteriaSection(content);
     if (!section) return [];
@@ -99,10 +100,27 @@ function extractItems(content) {
 
     if (items.length === 0) {
         // Unordered bullets only (-, *, +). Numbered lists are intentionally not harvested.
+        const BULLET = /^(\s*)[-*+]\s+(?:\[[ xX]\]\s+)?(\S.*?)\s*$/;
+        let parent = null;
+        let children = 0;
+        const close = () => {
+            if (parent !== null && children === 0) items.push(parent);
+            parent = null;
+        };
         for (const line of section.split('\n')) {
-            const bullet = line.match(/^[-*+]\s+(?:\[[ xX]\]\s+)?(\S.*?)\s*$/);
-            if (bullet) items.push(bullet[1]);
+            const bullet = line.match(BULLET);
+            if (bullet && !bullet[1]) {
+                close();
+                parent = bullet[2];
+                children = 0;
+            } else if (bullet && parent !== null) {
+                items.push(`${parent} ${bullet[2]}`);
+                children++;
+            } else if (!bullet && line.trim() && !/^\s/.test(line)) {
+                close();
+            }
         }
+        close();
     }
 
     const seen = new Set();

@@ -372,6 +372,46 @@ test('create writes the Test Plan into a story that has none before publishing i
     assert.equal(r.code, 0, r.out);
 });
 
+// A checkout with one commit on <branch>; detached when branch is null.
+function onBranch(box, branch) {
+    const git = (...args) => spawnSync('git', ['-C', box.root, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { encoding: 'utf-8' });
+    git('checkout', '-q', '-b', branch || 'scratch');
+    git('add', '-A');
+    git('commit', '-qm', 'base');
+    if (!branch) git('checkout', '-q', '--detach');
+    return box;
+}
+const BARE = '# Story: Search by title\n\n## Acceptance Criteria\n\n- [ ] Search by title works\n';
+const BARE_FILE = `${EPIC_DIR}/01-Story-Search-By-Title.md`;
+
+for (const [where, branch] of [['the default branch main', 'main'], ['a detached HEAD', null]]) {
+    test(`create on ${where} writes no Test Plan into the file and publishes it as it stands`, (t) => {
+        const box = onBranch(createRoutes(sandbox(t, { ...epicFiles(), [BARE_FILE]: BARE })), branch);
+        const r = box.run('create', '--docs-path', EPIC_DIR);
+        assert.equal(r.code, 0, r.out);
+        assert.match(r.out, new RegExp(`ℹ️ Test Plan not added \\(on ${where}, no file is written\\); publishing as-is: ${BARE_FILE.replace(/\//g, '\\/')}`));
+        assert.doesNotMatch(r.out, /Test Plan written into/);
+        assert.equal(box.read(BARE_FILE), BARE);
+        assert.doesNotMatch(box.stdin(), /## Test Plan\n\n- \[ \] Search by title works/);
+    });
+}
+
+test('create on a feature branch still writes the Test Plan into the file', (t) => {
+    const box = onBranch(createRoutes(sandbox(t, { ...epicFiles(), [BARE_FILE]: BARE })), 'docs/lt-02');
+    const r = box.run('create', '--docs-path', EPIC_DIR);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /ℹ️ Test Plan written into: docs\/epics\/001-book-search\/01-Story-Search-By-Title\.md/);
+    assert.equal(box.read(BARE_FILE), SEARCH);
+});
+
+test('--no-test-plan on a feature branch writes nothing and says why', (t) => {
+    const box = onBranch(createRoutes(sandbox(t, { ...epicFiles(), [BARE_FILE]: BARE })), 'docs/lt-02');
+    const r = box.run('create', '--docs-path', EPIC_DIR, '--no-test-plan');
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /ℹ️ Test Plan not added \(--no-test-plan\); publishing as-is: /);
+    assert.equal(box.read(BARE_FILE), BARE);
+});
+
 test('create stops on a failed create with the issues before it tracked; a re-run resumes', (t) => {
     const box = sandbox(t, epicFiles())
         .route('^label list', [[{ name: 'epic' }, { name: 'story' }, { name: 'status:todo' }]])

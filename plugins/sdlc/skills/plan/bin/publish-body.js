@@ -14,8 +14,9 @@
  * prepare — Story/Task/Bug: appends the rendered "## Test Plan" to the file when it has none (atomic
  *   write, the file's own line endings, every existing byte kept); other types report "n/a" and are
  *   never written. A file that ends inside a code fence never closed gets no Test Plan, only the
- *   unclosed-fence warning.
- *   stdout: {"testPlan":"added"|"present"|"none"|"n/a",
+ *   unclosed-fence warning. prepare({ write: false }) (gh-issues.js --no-test-plan) never touches the file: a Test Plan it would add is
+ *   reported "skipped" and the file publishes as it stands.
+ *   stdout: {"testPlan":"added"|"skipped"|"present"|"none"|"n/a",
  *            "warnings":[{"rule":"duplicate-test-plan"|"unclosed-fence","line":N,"section":S,"text":T}]}
  *
  * body — the title and body the file publishes as.
@@ -127,7 +128,7 @@ function writeAtomic(file, content) {
     }
 }
 
-function prepare({ file, type }) {
+function prepare({ file, type, write = true }) {
     if (!file) throw new Error('--file is required');
     if (!type) throw new Error('--type is required');
     let content = readUtf8File(file);
@@ -138,7 +139,7 @@ function prepare({ file, type }) {
     } else if (!hasTestPlan(content)) {
         const tp = renderTestPlan(extractItems(content.replace(/\r/g, '')));
         // Appended inside a fence that never closes, the heading would be code and every re-run would append again.
-        testPlan = tp && !unclosedFence(content) ? 'added' : 'none';
+        testPlan = tp && !unclosedFence(content) ? (write ? 'added' : 'skipped') : 'none';
         if (testPlan === 'added') {
             const eol = /\r\n/.test(content) ? '\r\n' : '\n';
             content = content.replace(/(?:\r?\n)+$/, '') + eol + eol + tp.replace(/\n/g, eol);

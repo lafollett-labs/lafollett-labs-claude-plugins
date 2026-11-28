@@ -28,7 +28,7 @@ create(args):
   state   = read {args.docs_path}/.github-state.json (empty when absent)
   pending = the epic file (when state.epic is null) + each child file not in state.issues
   quality_gate(pending)
-  (out, code) = run_gi("create", "--docs-path " + shq(args.docs_path) + [" --yes" if args.yes])
+  (out, code) = run_gi("create", "--docs-path " + shq(args.docs_path) + [" --yes" if args.yes] + [" --no-test-plan" if args.no_test_plan])
   if code == 1:
     if out has no "re-run create to retry": STOP           # a sub-issue link or the Story Breakdown failed
     (out, code) = run_gi("create", same flags)          # one retry
@@ -49,6 +49,7 @@ reconcile_breakdown(epic_file):                  # create appended "- [ ] #N —
 | - | - | - |
 | `--docs-path <dir>` | yes | the epic folder |
 | `--yes` | no | publish past `prepare` problems and quality findings without asking |
+| `--no-test-plan` | no | write no Test Plan into the files; each publishes as it stands |
 
 ## create-standalone — One Tracked Issue, No Parent
 
@@ -58,7 +59,7 @@ Creates one Story, Task or Bug from `--file`, tracked in `.github-state.json` un
 create_standalone(args):
   if not args.file: ❌ Error — create-standalone requires --file <md>; STOP
   quality_gate([args.file])
-  run_gi("create-standalone", "--file " + shq(args.file) + [" --type " + shq(args.type)] + [" --docs-path " + shq(args.docs_path)] + [" --yes" if args.yes])
+  run_gi("create-standalone", "--file " + shq(args.file) + [" --type " + shq(args.type)] + [" --docs-path " + shq(args.docs_path)] + [" --yes" if args.yes] + [" --no-test-plan" if args.no_test_plan])
 ```
 
 | flag | required | meaning |
@@ -67,5 +68,6 @@ create_standalone(args):
 | `--type <Story\|Task\|Bug>` | no | default: the `NN-<Type>-` file name, else Story |
 | `--docs-path <dir>` | no | the state folder; default: the file's folder |
 | `--yes` | no | as for `create` |
+| `--no-test-plan` | no | as for `create` |
 
 An already tracked file is a no-op warning: use `update`.

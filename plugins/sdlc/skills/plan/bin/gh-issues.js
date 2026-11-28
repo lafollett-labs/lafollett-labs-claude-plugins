@@ -14,14 +14,18 @@
  *
  * Usage:
  *   gh-issues.js init --name <title> [--docs-path <dir>] [--force]
- *   gh-issues.js create --docs-path <dir> [--yes]
- *   gh-issues.js create-standalone --file <md> [--type Story|Task|Bug] [--docs-path <dir>] [--yes]
- *   gh-issues.js update (--docs-path <dir> | --file <md> [--key <N>] [--docs-path <dir>]) [--yes]
+ *   gh-issues.js create --docs-path <dir> [--yes] [--no-test-plan]
+ *   gh-issues.js create-standalone --file <md> [--type Story|Task|Bug] [--docs-path <dir>] [--yes] [--no-test-plan]
+ *   gh-issues.js update (--docs-path <dir> | --file <md> [--key <N>] [--docs-path <dir>]) [--yes] [--no-test-plan]
  *                                       (--key: an untracked file's issue; refused when it differs from the file's
  *                                        tracked number, or another file tracks it)
  *   gh-issues.js import --epic <N> [--docs-path <dir>] [--force]
  *   gh-issues.js status --docs-path <dir>
  *   gh-issues.js reparent --key <N> [--parent <N>]          (no --parent: clear the parent)
+ *
+ * A Story, Task or Bug with no "## Test Plan" gets one written into its file before publishing, unless
+ * --no-test-plan is given or the checkout is on the default branch (origin/HEAD, else main or master) or
+ * a detached HEAD: there no file is written and each publishes as it stands.
  *
  * Env: SDLC_GH (gh binary, default "gh"); SDLC_GH_TIMEOUT_MS (each gh call, default 60000).
  * Exit: 0 done · 1 failed or done with errors · 2 usage · 3 prepare warnings, nothing published
@@ -255,20 +259,40 @@ function ensureLabels(names) {
 // ---------------------------------------------------------------------------------------------
 // publish pipeline: prepare before the first write, read back after each one
 
-function prepareAll(targets, yes) {
+// The default branch (origin/HEAD, else main or master) or a detached HEAD: a sync there never writes files.
+function protectedRef() {
+    const git = (args) => spawnSync('git', ['-C', root(), ...args], { encoding: 'utf-8' });
+    const head = git(['rev-parse', '--abbrev-ref', 'HEAD']);
+    if (head.status !== 0) return null; // not a git checkout
+    const branch = head.stdout.trim();
+    if (branch === 'HEAD') return 'a detached HEAD';
+    const def = git(['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']);
+    const name = def.status === 0 ? def.stdout.trim().replace(/^origin\//, '') : null;
+    return (name ? branch === name : ['main', 'master'].includes(branch)) ? `the default branch ${branch}` : null;
+}
+
+function prepareAll(targets, yes, noTestPlan) {
+    const where = noTestPlan ? null : protectedRef();
+    const write = !noTestPlan && !where;
     const added = [];
+    const skipped = [];
     const warnings = [];
     for (const t of targets) {
         let r;
         try {
-            r = prepare({ file: t.path, type: t.type });
+            r = prepare({ file: t.path, type: t.type, write });
         } catch (err) {
             throw new CliError(`prepare failed for ${rel(t.path)}: ${err.message}; nothing published`);
         }
         if (r.testPlan === 'added') added.push(rel(t.path));
+        if (r.testPlan === 'skipped') skipped.push(rel(t.path));
         for (const w of r.warnings) warnings.push({ file: rel(t.path), ...w });
     }
     if (added.length) out(`ℹ️ Test Plan written into: ${added.join(', ')}`);
+    if (skipped.length) {
+        const why = where ? `on ${where}, no file is written` : '--no-test-plan';
+        out(`ℹ️ Test Plan not added (${why}); publishing as-is: ${skipped.join(', ')}`);
+    }
     if (!warnings.length) return;
     for (const w of warnings) out(`⚠️ ${w.file}:${w.line} [${w.section}] ${WARNING_TEXT[w.rule]}: ${w.text}`);
     if (yes) {
@@ -408,7 +432,7 @@ function cmdCreate(a) {
 
     const targets = children.filter((f) => !state.issues[f]).map((f) => ({ file: f, path: path.join(dir, f), type: typeOf(f) }));
     if (!state.epic) targets.unshift({ file: epicFile, path: path.join(dir, epicFile), type: 'Epic' });
-    prepareAll(targets, a.yes);
+    prepareAll(targets, a.yes, a['no-test-plan']);
     repo();
     if (targets.length) {
         ensureLabels(targets.flatMap((t) => (t.type === 'Epic' ? ['epic'] : [TYPE_LABELS[t.type], TODO_LABEL])));
@@ -479,7 +503,7 @@ function cmdCreateStandalone(a) {
     const type = a.type ? String(a.type).charAt(0).toUpperCase() + String(a.type).slice(1).toLowerCase() : typeOf(file) || 'Story';
     if (!CHILD_TYPES.includes(type)) throw new CliError(`type '${type}' unsupported for create-standalone (use Story | Task | Bug)`);
 
-    prepareAll([{ path: file, type }], a.yes);
+    prepareAll([{ path: file, type }], a.yes, a['no-test-plan']);
     repo();
     ensureLabels([TYPE_LABELS[type], TODO_LABEL]);
     const { title, body } = partsOf(file);
@@ -549,7 +573,7 @@ function cmdUpdate(a) {
         ready.push({ ...t, num, type });
     }
 
-    prepareAll(ready, a.yes);
+    prepareAll(ready, a.yes, a['no-test-plan']);
     const synced = [];
     let findings = 0;
     for (const t of ready) {
@@ -764,14 +788,14 @@ function cmdReparent(a) {
 
 const COMMANDS = {
     init: [cmdInit, ['name', 'docs-path', 'force']],
-    create: [cmdCreate, ['docs-path', 'yes']],
-    'create-standalone': [cmdCreateStandalone, ['file', 'type', 'docs-path', 'yes']],
-    update: [cmdUpdate, ['docs-path', 'file', 'key', 'yes']],
+    create: [cmdCreate, ['docs-path', 'yes', 'no-test-plan']],
+    'create-standalone': [cmdCreateStandalone, ['file', 'type', 'docs-path', 'yes', 'no-test-plan']],
+    update: [cmdUpdate, ['docs-path', 'file', 'key', 'yes', 'no-test-plan']],
     import: [cmdImport, ['epic', 'docs-path', 'force']],
     status: [cmdStatus, ['docs-path']],
     reparent: [cmdReparent, ['key', 'parent']],
 };
-const BOOLEAN_FLAGS = new Set(['force', 'yes']);
+const BOOLEAN_FLAGS = new Set(['force', 'yes', 'no-test-plan']);
 const USAGE = `usage: gh-issues.js <${Object.keys(COMMANDS).join('|')}> [--flags]  (see the header of gh-issues.js)`;
 
 function parseArgs(argv) {
