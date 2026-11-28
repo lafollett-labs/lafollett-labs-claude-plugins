@@ -7,7 +7,9 @@
 #   2. stamp      plan the bumps for the commits since the newest tag (version-stamp.js plan);
 #                 build ONE stamp commit on the latest main; force-push it to the release branch;
 #                 open or update the release PR; dispatch CI on it; enable squash auto-merge
-#   3. wait       poll the release PR up to RELEASE_MERGE_WAIT seconds; once merged, reconcile
+#   3. wait       poll the release PR up to RELEASE_MERGE_WAIT seconds, approving the release head's
+#                 pull_request CI runs that wait for approval (a bot-pushed head lands action_required);
+#                 once merged, reconcile, so the tag lands in this run
 #
 # A release-titled commit without the Base: trailer is not tagged. While it is in the plan's range the
 # plan may re-bump what it released, so the run leaves the release PR for a human instead of arming
@@ -180,6 +182,27 @@ plan() {
 }
 releases() { grep -q '^marketplace ' "$WORK/plan"; }
 
+# approve_pending <sha>: approve each CI run on $BRANCH at <sha> that waits for approval. Only the release
+# branch's own pull_request runs at the stamp just pushed qualify; a refusal warns and the wait goes on.
+approve_pending() {
+  local id
+  "$GH" api "repos/{owner}/{repo}/actions/runs?head_sha=$1&status=action_required&per_page=20" > "$WORK/pending.json" 2>/dev/null \
+    || return 0
+  node -e 'const [f, br, sha] = process.argv.slice(1); let r = [];
+    try { r = JSON.parse(require("fs").readFileSync(f, "utf8")).workflow_runs || []; } catch {}
+    for (const x of r) if (x.head_branch === br && x.head_sha === sha && x.event === "pull_request" && /^[0-9]+$/.test(String(x.id))) console.log(x.id);' \
+    "$WORK/pending.json" "$BRANCH" "$1" > "$WORK/pending.ids" || return 0
+  while read -r id; do
+    grep -qx "$id" "$WORK/approved.ids" 2>/dev/null && continue
+    echo "$id" >> "$WORK/approved.ids"
+    if "$GH" api -X POST "repos/{owner}/{repo}/actions/runs/$id/approve" >/dev/null 2>&1; then
+      log "approved CI run $id on $BRANCH"
+    else
+      echo "::warning::could not approve CI run $id on $BRANCH; approve it by hand"
+    fi
+  done < "$WORK/pending.ids"
+}
+
 # open_pr <title> <body-file>: prints the open release PR number, creating the PR if needed.
 open_pr() {
   local title="$1" body="$2" num url
@@ -260,11 +283,13 @@ STAMP="$(git rev-parse HEAD)"
 
 # Re-pushing an identical stamp would only give the PR a new head SHA and restart its checks.
 pushed=yes
+HEAD_SHA="$STAMP"
 if git fetch --quiet "$REMOTE" "refs/heads/$BRANCH" 2>/dev/null; then
   remote_sha="$(git rev-parse FETCH_HEAD)"
   if [ "$(git rev-parse "$remote_sha^1" 2>/dev/null)" = "$MAIN_SHA" ] \
     && [ "$(git rev-parse "$remote_sha^{tree}")" = "$(git rev-parse "$STAMP^{tree}")" ]; then
     pushed=no
+    HEAD_SHA="$remote_sha"
     log "$BRANCH already carries this stamp"
   fi
 fi
@@ -319,6 +344,7 @@ while [ "$waited" -lt "$WAIT" ]; do
       ;;
     CLOSED) die "release PR #$PR was closed without merging" ;;
   esac
+  approve_pending "$HEAD_SHA"
   sleep "$POLL"
   waited=$((waited + POLL))
 done

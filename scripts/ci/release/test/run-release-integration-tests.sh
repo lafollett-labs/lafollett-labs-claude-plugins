@@ -58,6 +58,15 @@ case "$1 $2" in
     git --git-dir="$ORIGIN" diff --quiet "$sha" main -- .github/workflows \
       || { echo "Resource not accessible by integration (HTTP 403)" >&2; exit 1; }
     git --git-dir="$ORIGIN" update-ref "$ref" "$sha" ;;
+  "api repos/{owner}/{repo}/actions/runs?"*)
+    # One pull_request run at the release head waits for approval; decoys at another branch, SHA and event.
+    [ "${STUB_PENDING:-0}" = 1 ] || { echo '{"workflow_runs":[]}'; exit 0; }
+    head="$(git --git-dir="$ORIGIN" rev-parse release/next)"
+    printf '{"workflow_runs":[{"id":77,"head_branch":"release/next","head_sha":"%s","event":"pull_request"},{"id":78,"head_branch":"feat/x","head_sha":"%s","event":"pull_request"},{"id":79,"head_branch":"release/next","head_sha":"0000000","event":"pull_request"},{"id":80,"head_branch":"release/next","head_sha":"%s","event":"workflow_dispatch"}]}\n' "$head" "$head" "$head" ;;
+  "api -X")
+    [ "${STUB_APPROVE_FAIL:-0}" = 1 ] && { echo "Resource not accessible by integration (HTTP 403)" >&2; exit 1; }
+    case "$4" in */actions/runs/77/approve) [ "${STUB_MERGE_ON_APPROVE:-0}" = 1 ] && "$STATE/squash-merge" >/dev/null 2>&1 ;; esac
+    : ;;
   "pr merge")
     case " $* " in *" --disable-auto "*) exit 0 ;; esac
     arg --subject "$@" > "$STATE/merge-subject"
@@ -212,6 +221,26 @@ check "merge: main is the release commit" "$(git --git-dir="$ORIGIN" log -1 --fo
 check "merge: v1.0.1 tags it" "$(tag_sha v1.0.1)" "$(git --git-dir="$ORIGIN" rev-parse main)"
 check "merge: release published" "$(grep -c '^## \[1.0.1\]' "$STATE/releases/v1.0.1" 2>/dev/null)" 1
 check "merge: notes stop at the entry" "$(grep -c '^## \[1.0.0\]' "$STATE/releases/v1.0.1" 2>/dev/null)" 0
+
+# 5b. A release head whose CI run waits for approval: the run approves it (only that run), the
+#     auto-merge lands inside the wait, and the tag lands in the same run.
+echo "y" >> "$DEV/plugins/alpha/README.md"
+merge "fix(alpha): approve path (#2b)"
+code="$(release STUB_PENDING=1 STUB_MERGE_ON_APPROVE=1 RELEASE_MERGE_WAIT=5)"
+check "approve: exits 0" "$code" 0
+check "approve: only the release head's pull_request run" "$(calls 'api -X POST repos/{owner}/{repo}/actions/runs/77/approve'):$(calls 'runs/78/approve'):$(calls 'runs/79/approve'):$(calls 'runs/80/approve')" "1:0:0:0"
+check "approve: tagged in the same run" "$(tag_sha v1.0.2)" "$(git --git-dir="$ORIGIN" rev-parse main)"
+
+# 5c. A refused approval warns and the wait carries on; the next run tags the merge.
+echo "z" >> "$DEV/plugins/alpha/README.md"
+merge "fix(alpha): refused approval (#2c)"
+code="$(release STUB_PENDING=1 STUB_APPROVE_FAIL=1 RELEASE_MERGE_WAIT=2)"
+check "refused: exits 0" "$code" 0
+check "refused: warns once" "$(grep -c '::warning::could not approve CI run 77 on release/next; approve it by hand' "$W/out")" 1
+check "refused: not tagged yet" "$(tag_sha v1.0.3)" ""
+"$STATE/squash-merge" >/dev/null 2>&1
+code="$(release)"
+check "refused: the next run tags it" "$(tag_sha v1.0.3)" "$(git --git-dir="$ORIGIN" rev-parse main)"
 
 # 6. Idempotent: nothing new, nothing re-published.
 code="$(release)"
