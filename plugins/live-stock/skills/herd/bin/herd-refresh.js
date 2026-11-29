@@ -15,23 +15,19 @@
  *       Status and draft are checked again right before every send. An unconfirmed update may still be running, so no
  *       later pane (or the self run) starts another.
  *       This pane gets a detached `self` run: it waits for this session to settle, then sends the update when no
- *       other pane made or started it, and /reload-plugins; its result lands in the result file.
- *       After an unconfirmed update no pane reloads (it would load the old plugins), the self run included.
+ *       other pane made or started it, and /reload-plugins.
+ *       After an unconfirmed update no pane reloads, that pane and the self run included (it would load the old plugins).
  *       Prints { marketplace, updated_in, panes: [{ pane, name, update, reload, reason? }],
- *                self: { pane, update, status: "pending", result_file } | { pane, status: "skipped", reason } | null,
- *                previous_self: the last self run's result file | null }
+ *                self: { pane, update, status: "pending" } | { pane, status: "skipped", reason } | null }
  *       update ∈ ok | failed | not-needed | skipped; reload ∈ ok | failed | skipped.
- * self  waits for the pane to settle, then sends as run does. Writes and prints { pane, status: ok | failed, reason? }.
+ * self  waits for the pane to settle, then sends as run does. Prints { pane, status: ok | failed, reason? }.
  * Env:  HERD_REFRESH_VERIFY_MS (60000), HERD_REFRESH_POLL_MS (1000), HERD_REFRESH_WAIT_MS (3600000),
- *       HERD_REFRESH_RESULT (~/.claude/herd/refresh-self.json), HERD_REFRESH_SPAWN (1; 0 skips the self run and its
- *       file), HERD_HERDR_TIMEOUT_MS (120000).
+ *       HERD_REFRESH_SPAWN (1; 0 skips the self run), HERD_HERDR_TIMEOUT_MS (120000).
  * Exit codes: 0 — ran (per-pane failures are in the result); 2 — { error }, or self's { status: "failed", reason }.
  */
 'use strict';
 
 const { spawn, spawnSync } = require('child_process');
-const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { HerdError, parseArgs, emit, cli } = require('./lib/common');
 
@@ -99,7 +95,6 @@ function send(pane, text, done) {
   }
 }
 
-const resultFile = () => process.env.HERD_REFRESH_RESULT || path.join(os.homedir(), '.claude', 'herd', 'refresh-self.json');
 const UPDATED = /Updated \d+ marketplace/;
 const RELOADED = /Reloaded:/;
 
@@ -131,34 +126,29 @@ function run(opts) {
       const u = send(a.pane_id, `/plugin marketplace update ${marketplace}`, UPDATED);
       if (u === 'busy' || u === 'draft') { row.reason = u === 'busy' ? 'busy' : 'draft in prompt'; continue; }
       row.update = u === 'ok' ? 'ok' : 'failed';
-      if (u === 'ok') updatedIn = a.pane_id; else updateRunning = true;
+      if (u !== 'ok') { updateRunning = true; row.reason = 'no confirmation in the pane'; continue; }
+      updatedIn = a.pane_id;
     } else if (updatedIn) row.update = 'not-needed';
     else { row.reason = 'marketplace update unconfirmed'; continue; }   // a reload now would load the old plugins
     const r = send(a.pane_id, '/reload-plugins', RELOADED);
     row.reload = r === 'ok' ? 'ok' : r === 'unconfirmed' ? 'failed' : 'skipped';
-    if (row.update === 'failed' || row.reload === 'failed') row.reason = 'no confirmation in the pane';
+    if (row.reload === 'failed') row.reason = 'no confirmation in the pane';
     else if (r === 'busy' || r === 'draft') row.reason = r === 'busy' ? 'busy' : 'draft in prompt';
   }
-  let previousSelf = null;
-  try {
-    previousSelf = JSON.parse(fs.readFileSync(resultFile(), 'utf8'));
-  } catch { /* no earlier self run */ }
   let selfRun = null;
   if (updateRunning) selfRun = { pane: self, status: 'skipped', reason: 'marketplace update unconfirmed' };
   else if (self && agents.some((a) => a.pane_id === self)) {
     const update = !updatedIn && !updateRunning;
-    selfRun = { pane: self, update, status: 'pending', result_file: resultFile() };
+    selfRun = { pane: self, update, status: 'pending' };
     if (process.env.HERD_REFRESH_SPAWN !== '0') {
-      fs.mkdirSync(path.dirname(resultFile()), { recursive: true });
-      fs.writeFileSync(resultFile(), `${JSON.stringify({ pane: self, status: 'pending' })}\n`);
       const args = [__filename, 'self', '--pane', self, '--marketplace', marketplace, ...(update ? ['--update'] : [])];
       spawn(process.execPath, args, { detached: true, stdio: 'ignore' }).unref();
     }
   }
-  emit({ marketplace, updated_in: updatedIn, panes, self: selfRun, previous_self: previousSelf });
+  emit({ marketplace, updated_in: updatedIn, panes, self: selfRun });
 }
 
-// Waits for this session's turn to end, then sends as run does; the result goes to resultFile() for the next turn.
+// Waits for this session's turn to end, then sends as run does; the pane itself shows the reload's output.
 function self(opts) {
   if (!opts.pane) throw new HerdError('--pane is required');
   const marketplace = marketplaceOf(opts);
@@ -176,7 +166,6 @@ function self(opts) {
   } catch (e) {
     out.reason = e.message;
   }
-  if (process.env.HERD_REFRESH_SPAWN !== '0') fs.writeFileSync(resultFile(), `${JSON.stringify(out)}\n`);
   emit(out, out.status === 'ok' ? 0 : 2);
 }
 

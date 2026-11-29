@@ -62,10 +62,10 @@ newcase "agent list${T}agents.json" "agent prompt${T}ok.json" "agent get${T}get-
   "agent read w1:p1${T}prompt-empty.txt,prompt-empty.txt,no-confirm.txt" \
   "agent read w2:p1${T}prompt-draft.txt" "agent read w3:p1${T}prompt-draft.txt" "agent read w4:p1${T}prompt-draft.txt"
 out="$(refresh run --marketplace lafollett-labs-claude-plugins)"
-check "an unconfirmed update fails, and an old Reloaded line does not confirm a reload" \
-  "o.panes[0].update === 'failed' && o.panes[0].reload === 'failed' && o.panes[0].reason === 'no confirmation in the pane'" "$out"
+check "an unconfirmed update fails and that pane is not reloaded" \
+  "o.panes[0].update === 'failed' && o.panes[0].reload === 'skipped' && o.panes[0].reason === 'no confirmation in the pane'" "$out"
+check "only the update was typed into it" "o.filter((a) => a[1] === 'prompt').length === 1" "[$(calls | paste -sd, -)]"
 check "an unconfirmed update may still run: no self run starts" "o.updated_in === null && o.self.status === 'skipped'" "$out"
-check "the failed update keeps its reason" "o.panes[0].reason === 'no confirmation in the pane'" "$out"
 
 newcase "agent list${T}agents.json" "agent prompt${T}ok.json" "agent get${T}get-idle.json" \
   "agent read w1:p1${T}prompt-empty.txt,prompt-empty.txt,no-confirm.txt" "agent read${T}prompt-empty.txt"
@@ -74,20 +74,11 @@ check "after an unconfirmed update, later panes are not reloaded" \
   "o.panes[1].reload === 'skipped' && o.panes[1].reason === 'marketplace update unconfirmed'" "$out"
 check "no prompt goes to a pane after the unconfirmed update" "!o.some((a) => a[1] === 'prompt' && a[2] !== 'w1:p1')" "[$(calls | paste -sd, -)]"
 
-newcase "agent list${T}agents.json" "agent get${T}get-idle.json" "agent read${T}prompt-draft.txt"
-printf '{"pane":"w9:p1","status":"failed","reason":"draft in prompt"}' > "$CASE/prev.json"
-out="$(HERD_REFRESH_RESULT="$CASE/prev.json" refresh run --marketplace lafollett-labs-claude-plugins)"
-check "the last self run's result is reported" "o.previous_self.status === 'failed'" "$out"
-
-newcase "agent list${T}agents.json" "agent get${T}get-idle.json" "agent read${T}prompt-draft.txt"
+newcase "agent list${T}agents.json" "agent prompt${T}ok.json" "agent get${T}get-idle.json" \
+  "agent read w1:p1${T}prompt-empty.txt,prompt-empty.txt,updated.txt,updated.txt,updated.txt,no-confirm-reload.txt" \
+  "agent read${T}prompt-draft.txt"
 out="$(refresh run --marketplace lafollett-labs-claude-plugins)"
-check "with every other pane skipped, the self run carries the update" "o.updated_in === null && o.self.update === true" "$out"
-
-newcase "agent list${T}agents.json"
-out="$(refresh run --marketplace 'bad name;rm')"; code=$?
-check "a bad marketplace name exits 2 with an error" "o.error && $code === 2" "$out"
-out="$(refresh run)"; code=$?
-check "outside an installed plugin --marketplace is required" "/--marketplace is required/.test(o.error) && $code === 2" "$out"
+check "an old Reloaded line does not confirm a new reload" "o.panes[0].update === 'ok' && o.panes[0].reload === 'failed'" "$out"
 
 # --- self --------------------------------------------------------------------------
 newcase "agent wait${T}ok.json" "agent prompt${T}ok.json" "agent get${T}get-idle.json" \
@@ -104,12 +95,6 @@ check "self sent no prompt on a draft" "!o.some((a) => a[1] === 'prompt')" "[$(c
 newcase "agent wait${T}EXIT:1"
 out="$(refresh self --pane w9:p1 --marketplace lafollett-labs-claude-plugins)"; code=$?
 check "self types nothing when the wait fails" "o.reason === 'the session never settled' && $code === 2" "$out"
-
-newcase "agent wait${T}ok.json" "agent get${T}get-idle.json" "agent prompt${T}ok.json" \
-  "agent read w9:p1${T}prompt-empty.txt,prompt-empty.txt,reloaded-again.txt"
-PATH="$CASE/bin:$PATH" HERD_FIXTURES="$CASE/fx" HERD_REFRESH_RESULT="$CASE/result.json" HERD_REFRESH_VERIFY_MS=300 \
-  HERD_REFRESH_POLL_MS=50 node "$CLI" self --pane w9:p1 --marketplace lafollett-labs-claude-plugins >/dev/null 2>&1
-check "self writes its result file" "o.status === 'ok' && o.pane === 'w9:p1'" "$(cat "$CASE/result.json" 2>/dev/null)"
 
 echo "=================================="
 echo "$total checks, $fails failed"

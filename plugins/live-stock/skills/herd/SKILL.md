@@ -37,7 +37,7 @@ Run a work plan's stories as lanes until the run file's Done-when holds. herd de
 | - | - |
 | `/live-stock:herd <run-file>` | Preflight, reconcile, then loop until Done-when |
 | `/live-stock:herd <run-file> --once` | Preflight, reconcile, handle one batch of events (it acts on them: merges, finishes, lane prompts), report the rows it would start, stop. Starts no lane |
-| `/live-stock:herd refresh [<marketplace>]` | Run `herd-refresh.js run` (with `--marketplace` when given), print each pane's update and reload result, `previous_self` when its status is not ok (the last refresh of this pane failed or never finished), and that this pane's reload is pending, end the turn. Needs `HERDR_ENV=1`; reads no run file |
+| `/live-stock:herd refresh [<marketplace>]` | Run `herd-refresh.js run` (with `--marketplace` when given), print each pane's update and reload result, then `self.reason` when `self.status` is skipped, or that this pane reloads once the turn ends when it is pending, end the turn. Needs `HERDR_ENV=1`; reads no run file |
 | `/live-stock:herd new <work-plan>` | Draft a run file from the template next to the plan's run files (`~/.claude/plans/herd-<plan-name>.md` by default) and stop for the engineer to review it |
 
 ## Scripts
