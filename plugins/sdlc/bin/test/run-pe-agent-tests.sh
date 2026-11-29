@@ -283,7 +283,9 @@ check_build_output() {
   grep -qF "session.base_pr if session.base_pr else" "$root/skills/review/SKILL.md" || echo "review: --branch-diff ignores the open PR's base"
   grep -qF 'session.branch_diff = ("--branch-diff" in tokenize(user_request)); session.base_pr = null' "$root/skills/review/SKILL.md" || echo "review: a stale base_pr outlives its review"
   grep -qF 'if exit != 0 and session.base_pr:' "$root/skills/review/SKILL.md" || echo "review: an unreadable PR base stops the review"
-  grep -qF 'followed by " Given" | " When" | " Then" | " And" | " But"' "$root/assets/pr-description-template.md" || echo "pull-request: a scenario title matches a longer title's AC row"
+  grep -qF 'takes the row whose AC cell starts with `#{i} `' "$root/assets/pr-description-template.md" || echo "pull-request: a checklist item is not matched to its AC row by number"
+  grep -qF '#{r.index} {one-line r.ac}' "$root/skills/review/references/review-store.md" || echo "review: AC rows lose the #N the PR checklist matches on"
+  grep -qF 'once per session for each `labels` value' "$root/references/github-preflight.md" || echo "preflight: a labels caller reuses a labels = false run"
   grep -qF "that m.issues maps to session.issue_number" "$root/skills/pull-request/SKILL.md" || echo "pull-request: an issue-keyed branch never finds its story file"
   grep -qF 'acceptance-criteria.md` and run it' "$root/skills/review/SKILL.md" || echo "review: Phase 1 does not load acceptance-criteria.md"
   grep -qF 'if labels or session.status_labels_ok is unbound: session.status_labels_ok = false' "$root/references/github-preflight.md" || echo "preflight: labels = false resets status_labels_ok"
@@ -998,8 +1000,10 @@ mutant base-pr-stale \
   'sedall "s/; session.base_pr = null   # deliver/   # deliver/"' 'review: a stale base_pr outlives its review'
 mutant base-pr-no-fallback \
   'grepvall "if exit != 0 and session.base_pr:"' 'review: an unreadable PR base stops the review'
-mutant ac-row-prefix \
-  'sed "s/ alone or followed by \" Given\" | \" When\" | \" Then\" | \" And\" | \" But\"/ or starts with it/" assets/pr-description-template.md > t && mv t assets/pr-description-template.md' 'pull-request: a scenario title matches a longer title'"'"'s AC row'
+mutant ac-row-by-number \
+  'sed "s/takes the row whose AC cell starts with \`#{i} \`/takes the row at its position/" assets/pr-description-template.md > t && mv t assets/pr-description-template.md' 'pull-request: a checklist item is not matched to its AC row by number'
+mutant preflight-once-per-session \
+  'grep -vF "once per session for each" references/github-preflight.md > t && mv t references/github-preflight.md' 'preflight: a labels caller reuses a labels = false run'
 mutant branch-diff-base \
   'grepvall "session.base_pr if session.base_pr else"' "review: --branch-diff ignores the open PR's base"
 mutant pr-issue-story-file \

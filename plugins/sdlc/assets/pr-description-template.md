@@ -53,13 +53,7 @@ The pull-request description `sdlc:pull-request` renders (and `sdlc:deliver` thr
 | `not-verifiable` | `- [ ] {ac} — ⚠️ not verifiable: {evidence}` |
 | no review, or the AC is absent from its table | `- [ ] {ac}` |
 
-`{ac}` is the criterion on one line (a scenario's title); `{evidence}` is the table's `file:line` evidence. The table row for the item at position i:
-
-```text
-KW = "Scenario:" | "Scenario Outline:" | "Scenario Template:" | "Example:"   # optional before the title
-row = the first row whose AC, whitespace collapsed, is "[KW ]{ac}" alone or followed by " Given" | " When" | " Then" | " And" | " But"
-if none: row = rows[i] if i < len(rows) else null
-```
+`{ac}` is the criterion on one line (a scenario's title); `{evidence}` is the table's `file:line` evidence. The item at 1-based position i takes the row whose AC cell starts with `#{i} `; no such row → "the AC is absent from its table".
 
 ## Rules
 
