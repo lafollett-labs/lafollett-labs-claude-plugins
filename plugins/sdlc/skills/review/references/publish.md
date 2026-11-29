@@ -66,7 +66,7 @@ if session.ticket_key is null OR session.ac_results is empty OR not session.revi
 if prior_same is non-empty:
   skip Step 3.5                 # this code was already handled in an earlier round (a declined preview included)
 
-glyph(status): "satisfied" → ✅ | "not-satisfied" → ❌ | "not-verifiable" → ⚠️
+glyph(status): "satisfied" → ✅ | "not-satisfied" → ❌ | "not-verifiable" → ⚠️ | "deferred" → ⏭️
 md_cell(x):    re.sub(r"[\r\n]+", " ", x).replace("|", "\|")   # AC text and evidence are untrusted free text
 
 body = "### Acceptance-Criteria Conformance — `{session.head_sha}`\n"

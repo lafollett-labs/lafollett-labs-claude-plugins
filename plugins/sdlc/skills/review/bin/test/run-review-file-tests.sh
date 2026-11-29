@@ -187,6 +187,11 @@ else
   fail "table cells not escaped"
 fi
 
+# A deferred criterion renders as deferred, with its marking line as evidence.
+node -e 'const r=require(process.argv[1]); r.ac_results=[{ac:"#2 b",verdict:"deferred",evidence:"deferred to #9"}]; console.log(JSON.stringify(r))' "$FIX/gate1-initial.json" \
+  | node "$CLI" render --file "$TMP/deferred.md" >/dev/null
+if grep -qF '| #2 b | ⏭️ deferred | deferred to #9 |' "$TMP/deferred.md"; then pass "a deferred criterion renders as deferred"; else fail "deferred criterion not rendered"; fi
+
 # The PR row links the pull request; the PR author reviewing their own branch is marked self-review.
 node -e 'const r=require(process.argv[1]); r.reviewer="octocat"; console.log(JSON.stringify(r))' "$FIX/gate2-round.json" \
   | node "$CLI" render --file "$TMP/pr.md" >/dev/null

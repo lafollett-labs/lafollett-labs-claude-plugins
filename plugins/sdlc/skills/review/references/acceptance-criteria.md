@@ -3,7 +3,7 @@
 Loaded by SKILL.md Phase 1 § Ticket + acceptance criteria, after § Name. Resolves the criteria Phase 5.5 checks from the branch's story file in `docs/epics/`, else the GitHub issue. All reads run from `{session.review_root}`.
 
 ```text
-session.story = null; session.ticket_type = null; session.ticket_acs = []; session.ac_source = null
+session.story = null; session.ticket_type = null; session.ticket_acs = []; session.ac_source = null; session.deferred_acs = {}
 code = session.ticket_key if session.ticket_key and not session.ticket_key.startswith("#") else null
 story_file = null
 if code:
@@ -33,5 +33,14 @@ elif done_at_target:              session.ac_conformance = "skipped — {session
 elif session.story is null:       session.ac_conformance = "skipped — no issue or story file found for {session.ticket_key}"
 else:
   session.ticket_acs = story_acs if story_acs else criteria(text)
-  session.ac_conformance = "pending" if session.ticket_acs else "skipped — {session.ticket_key} states no acceptance criteria"
+  pr_body = stdout of `gh pr view {session.pr.number if session.pr else ""} --json body --jq .body` run from {session.review_root} if session.gh_ok, else ""   # no PR or an error → ""
+  for i, ac in enumerate(session.ticket_acs, start=1):
+    if a line of text or pr_body marks criterion i deferred to another issue, story or PR (`- [ ] AC-N — <text> — deferred to <#issue or CODE>`, or a note naming its number or text as deferred):
+      session.deferred_acs[i] = "deferred to {that target} — \"{the marking line, verbatim}\""
+  if session.ticket_acs and len(session.deferred_acs) == len(session.ticket_acs):
+    session.ac_conformance = "skipped — every criterion of {session.ticket_key} is deferred"
+  else:
+    session.ac_conformance = "pending" if session.ticket_acs else "skipped — {session.ticket_key} states no acceptance criteria"
+
+deferred_rows() = [{index: i, ac: session.ticket_acs[i - 1], status: "deferred", evidence: why} for i, why in session.deferred_acs]   # never judged, never gating
 ```
