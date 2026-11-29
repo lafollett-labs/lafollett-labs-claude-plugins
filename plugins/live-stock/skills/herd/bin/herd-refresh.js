@@ -16,14 +16,16 @@
  *       later pane (or the self run) starts another.
  *       This pane gets a detached `self` run: it waits for this session to settle, then sends the update when no
  *       other pane made or started it, and /reload-plugins; its result lands in the result file.
+ *       After an unconfirmed update no pane reloads (it would load the old plugins), the self run included.
  *       Prints { marketplace, updated_in, panes: [{ pane, name, update, reload, reason? }],
- *                self: { pane, update, status: "pending", result_file } | null }
+ *                self: { pane, update, status: "pending", result_file } | { pane, status: "skipped", reason } | null,
+ *                previous_self: the last self run's result file | null }
  *       update ∈ ok | failed | not-needed | skipped; reload ∈ ok | failed | skipped.
  * self  waits for the pane to settle, then sends as run does. Writes and prints { pane, status: ok | failed, reason? }.
  * Env:  HERD_REFRESH_VERIFY_MS (60000), HERD_REFRESH_POLL_MS (1000), HERD_REFRESH_WAIT_MS (3600000),
  *       HERD_REFRESH_RESULT (~/.claude/herd/refresh-self.json), HERD_REFRESH_SPAWN (1; 0 skips the self run and its
  *       file), HERD_HERDR_TIMEOUT_MS (120000).
- * Exit codes: 0 — ran (per-pane failures are in the result); 2 — { error }.
+ * Exit codes: 0 — ran (per-pane failures are in the result); 2 — { error }, or self's { status: "failed", reason }.
  */
 'use strict';
 
@@ -131,13 +133,19 @@ function run(opts) {
       row.update = u === 'ok' ? 'ok' : 'failed';
       if (u === 'ok') updatedIn = a.pane_id; else updateRunning = true;
     } else if (updatedIn) row.update = 'not-needed';
+    else { row.reason = 'marketplace update unconfirmed'; continue; }   // a reload now would load the old plugins
     const r = send(a.pane_id, '/reload-plugins', RELOADED);
     row.reload = r === 'ok' ? 'ok' : r === 'unconfirmed' ? 'failed' : 'skipped';
-    if (r === 'busy' || r === 'draft') row.reason = r === 'busy' ? 'busy' : 'draft in prompt';
-    else if (row.update === 'failed' || row.reload === 'failed') row.reason = 'no confirmation in the pane';
+    if (row.update === 'failed' || row.reload === 'failed') row.reason = 'no confirmation in the pane';
+    else if (r === 'busy' || r === 'draft') row.reason = r === 'busy' ? 'busy' : 'draft in prompt';
   }
+  let previousSelf = null;
+  try {
+    previousSelf = JSON.parse(fs.readFileSync(resultFile(), 'utf8'));
+  } catch { /* no earlier self run */ }
   let selfRun = null;
-  if (self && agents.some((a) => a.pane_id === self)) {
+  if (updateRunning) selfRun = { pane: self, status: 'skipped', reason: 'marketplace update unconfirmed' };
+  else if (self && agents.some((a) => a.pane_id === self)) {
     const update = !updatedIn && !updateRunning;
     selfRun = { pane: self, update, status: 'pending', result_file: resultFile() };
     if (process.env.HERD_REFRESH_SPAWN !== '0') {
@@ -147,7 +155,7 @@ function run(opts) {
       spawn(process.execPath, args, { detached: true, stdio: 'ignore' }).unref();
     }
   }
-  emit({ marketplace, updated_in: updatedIn, panes, self: selfRun });
+  emit({ marketplace, updated_in: updatedIn, panes, self: selfRun, previous_self: previousSelf });
 }
 
 // Waits for this session's turn to end, then sends as run does; the result goes to resultFile() for the next turn.
