@@ -11,7 +11,6 @@
  *         | ERR:<file>     print the file on stderr, exit 1 (herdr's JSON error shape)
  *         | EXIT:<n>       exit n with nothing printed
  *         | SLEEP:<s>      hang s seconds, then print {"result":{}}
- *         | RUN:<file>     run the shell file (relative to $HERD_FIXTURES), then print {"result":{}}
  * Every call is appended to $HERD_FIXTURES/herdr-calls.log as one JSON line (the argv array).
  * A call with no route exits 1 with "stub herdr: no route for <key>" on stderr.
  */
@@ -41,11 +40,6 @@ const n = fs.existsSync(counter) ? Number(fs.readFileSync(counter, 'utf8')) : 0;
 fs.writeFileSync(counter, String(n + 1));
 const reply = replies[Math.min(n, replies.length - 1)];
 
-if (reply.startsWith('RUN:')) {
-  require('child_process').execFileSync('sh', [path.join(DIR, reply.slice(4))], { cwd: DIR, stdio: 'ignore' });
-  process.stdout.write('{"result":{}}');
-  return;
-}
 if (reply.startsWith('EXIT:')) process.exit(Number(reply.slice(5)));
 if (reply.startsWith('SLEEP:')) {
   setTimeout(() => process.stdout.write('{"result":{}}'), Number(reply.slice(6)) * 1000);

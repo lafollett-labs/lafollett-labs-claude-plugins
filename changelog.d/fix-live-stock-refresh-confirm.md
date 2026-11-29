@@ -1,2 +1,2 @@
 ### Fixed
-- **live-stock** `herd refresh` confirms a marketplace update by its `lastUpdated` stamp on disk and a reload by new pane output, so a scrolled read, a labeled input-box border or another command landing after it no longer reports a working refresh as failed.
+- **live-stock** `herd refresh` updates the marketplace with `claude plugin marketplace update` instead of typing it into a pane, so a working refresh is no longer reported as failed; reloads are sent only to idle panes with an empty prompt.
