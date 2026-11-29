@@ -276,7 +276,13 @@ check_build_output() {
   grep -qF -- '--builds worktree|checkout|off' "$root/skills/review/SKILL.md" || echo "review: argument-hint missing --builds"
   grep -qF 'case "review my branch" | "review this PR" | "/sdlc:review" if session.branch_diff:  review_type = "Branch Diff"' "$root/skills/review/SKILL.md" || echo "review: --branch-diff does not force a Branch Diff"
   grep -qF -- '[--branch-diff]' "$root/skills/review/SKILL.md" || echo "review: argument-hint missing --branch-diff"
-  grep -qF 'text  = contents(story_file) if story_file else issue.body' "$root/skills/review/SKILL.md" || echo "review: acceptance criteria not read from the branch's story file first"
+  ac="$root/skills/review/references/acceptance-criteria.md"
+  grep -qF 'if story_acs:      text = contents(story_file)' "$ac" || echo "review: acceptance criteria not read from the branch's story file first"
+  grep -qF 'elif issue:        text = issue.body' "$ac" || echo "review: no fallback to the issue when the story file states no criteria"
+  grep -qF 'session.ac_dropped = [c for c in criteria(base_text)' "$ac" || echo "review: criteria the branch dropped are not reported"
+  grep -qF 'acceptance-criteria.md` and run it' "$root/skills/review/SKILL.md" || echo "review: Phase 1 does not load acceptance-criteria.md"
+  grep -qF 'if labels or session.status_labels_ok is unbound: session.status_labels_ok = false' "$root/references/github-preflight.md" || echo "preflight: labels = false resets status_labels_ok"
+  grep -qF 'if session.branch_diff and review_type != "Branch Diff": ⚠️ Warning' "$root/skills/review/SKILL.md" || echo "review: an ignored --branch-diff is silent"
   grep -qF 'github-preflight.md and run it with labels = false' "$root/skills/review/SKILL.md" || echo "review: preflight creates status labels"
   grep -qF 'if not labels: return' "$root/references/github-preflight.md" || echo "preflight: labels = false still creates labels"
   docs_section '^## Collect' "$dc" | grep -qF 'name in awaiting_direction' \
@@ -973,7 +979,13 @@ mutant builds-choice-dropped \
 mutant branch-diff-dropped \
   'grepvall "if session.branch_diff:"' 'review: --branch-diff does not force a Branch Diff'
 mutant ac-issue-first \
-  'sedall "s/text  = contents(story_file) if story_file else issue.body if issue else null/text  = issue.body if issue else contents(story_file) if story_file else null/"' "review: acceptance criteria not read from the branch's story file first"
+  'sedall "s/^if story_acs:      text = contents(story_file)/if issue:      text = issue.body/"' "review: acceptance criteria not read from the branch's story file first"
+mutant ac-no-issue-fallback \
+  'grepvall "elif issue:        text = issue.body"' 'review: no fallback to the issue when the story file states no criteria'
+mutant ac-drop-silent \
+  'grepvall "session.ac_dropped = [c for c in criteria(base_text)"' 'review: criteria the branch dropped are not reported'
+mutant preflight-resets-labels \
+  'sed "s/^if labels or session.status_labels_ok is unbound: session.status_labels_ok = false/session.status_labels_ok = false/" references/github-preflight.md > t && mv t references/github-preflight.md' 'preflight: labels = false resets status_labels_ok'
 mutant preflight-labels \
   'grep -vF "if not labels: return" references/github-preflight.md > t && mv t references/github-preflight.md' 'preflight: labels = false still creates labels'
 mutant builds-flag-dropped \

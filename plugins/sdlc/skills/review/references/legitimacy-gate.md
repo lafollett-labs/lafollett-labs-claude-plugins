@@ -164,9 +164,9 @@ for r in session.ac_results where r.status == "not-satisfied":
     in_scope:       true
     domains:        ["Acceptance Criteria"]
     category:       "correctness"
-    title:          "Unmet acceptance criterion #{r.index}"          # fixed per AC index — ledger fingerprint stays stable across rounds
+    title:          "Unmet acceptance criterion: {r.ac on one line, cut at 100 chars}"   # the criterion's text, not its index: a reordered criterion keeps its ledger identity
     location:       "(acceptance-criteria)"                          # fixed sentinel, same reason
-    description:    "{one-line ac} — targets {the file / area the ac targets, or "not implemented"}; proof: {r.evidence}"
+    description:    "AC #{r.index}: {one-line ac} — targets {the file / area the ac targets, or "not implemented"}; proof: {r.evidence}"
     recommendation: "Implement to satisfy AC #{r.index}, or record an engineer override (Phase 6)."
     verification_receipt: r.evidence
 

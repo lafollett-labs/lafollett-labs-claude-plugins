@@ -262,15 +262,21 @@ function categoryOf(it, file, severity) {
   return TEST_FILE.test(file) ? 'test-coverage' : severity === 'LOW' ? 'general' : 'correctness';
 }
 
+// The criterion's own text names the finding, so a reordered or inserted criterion keeps its ledger identity.
+function acKey(ac) {
+  const s = oneLine(ac);
+  return s.length > 100 ? s.slice(0, 99) + '…' : s;
+}
+
 function acFinding(r) {
   return {
     severity: 'HIGH',
     in_scope: true,
-    title: `Unmet acceptance criterion #${r.index}`,
+    title: `Unmet acceptance criterion: ${acKey(r.ac)}`,
     category: 'correctness',
     location: '(acceptance-criteria)',
     domains: ['Acceptance Criteria'],
-    description: `${r.ac} — proof: ${r.evidence}`,
+    description: `AC #${r.index}: ${r.ac} — proof: ${r.evidence}`,
     recommendation: `Implement to satisfy AC #${r.index}, or record an engineer override (Phase 6).`,
     verification_receipt: r.evidence,
   };

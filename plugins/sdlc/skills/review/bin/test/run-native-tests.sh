@@ -210,7 +210,7 @@ check "a satisfied verdict without a citation is not-verifiable" "$out" \
 check "an Unmet AC-N finding marks that criterion not-satisfied" "$out" \
   'o.ac_results[2].status === "not-satisfied" && o.ac_results[2].evidence === "discount.js:3 — Unmet AC-4: negative totals return 0"'
 check "an unmet criterion becomes the fixed-identity Phase 5.5 finding, not a code finding" "$out" \
-  '((f) => f.length === 1 && f[0].title === "Unmet acceptance criterion #4" && f[0].severity === "HIGH" && f[0].in_scope === true
+  '((f) => f.length === 1 && f[0].title === "Unmet acceptance criterion: a negative total throws a RangeError" && f[0].severity === "HIGH" && f[0].in_scope === true
    && f[0].domains.join() === "Acceptance Criteria" && f[0].category === "correctness")(o.findings.filter((x) => x.location === "(acceptance-criteria)"))
    && !o.findings.some((x) => x.title.startsWith("Unmet AC"))'
 check "a secrets finding reported as a nit is floored to MEDIUM" "$out" \
@@ -219,8 +219,20 @@ out="$(parse '```json
 {"findings": [], "acs": [{"ac":1,"status":"not-satisfied","evidence":"discount.js:3 has no branch for it"}]}
 ```' --acs "$TMP/acs.json")"
 check "a cited not-satisfied verdict alone also yields the AC finding; missing verdicts are not-verifiable" "$out" \
-  'o.findings.length === 1 && o.findings[0].title === "Unmet acceptance criterion #1" && o.ac_results[2].status === "not-verifiable"'
+  'o.findings.length === 1 && o.findings[0].title === "Unmet acceptance criterion: orders over $100 get 10% off" && o.findings[0].description.startsWith("AC #1: ") && o.ac_results[2].status === "not-verifiable"'
 check "without --acs there is no ac_results" "$(parse '[]')" '!("ac_results" in o)'
+printf '%s' '["the discount never exceeds $50","orders over $100 get 10% off"]' > "$TMP/acs-reordered.json"
+out="$(parse '```json
+{"findings": [], "acs": [{"ac":2,"status":"not-satisfied","evidence":"discount.js:3 has no branch for it"}]}
+```' --acs "$TMP/acs-reordered.json")"
+check "a reordered criterion keeps its finding title (the text, not the index)" "$out" \
+  'o.findings.length === 1 && o.findings[0].title === "Unmet acceptance criterion: orders over $100 get 10% off" && o.findings[0].description.startsWith("AC #2: ")'
+printf '%s' '["'"$(printf 'x%.0s' $(seq 1 130))"'"]' > "$TMP/acs-long.json"
+out="$(parse '```json
+{"findings": [], "acs": [{"ac":1,"status":"not-satisfied","evidence":"a.js:1 missing"}]}
+```' --acs "$TMP/acs-long.json")"
+check "a long criterion is cut to 100 characters in the title" "$out" \
+  '((t) => t.length === "Unmet acceptance criterion: ".length + 100 && t.endsWith("…"))(o.findings[0].title)'
 out="$(parse '[]' --acs "$TMP/nope.json")"; code=$?
 exits "an unreadable --acs file exits 2" 2 "$code"
 check "prior skips acceptance-criteria findings (their identity is fixed)" "$(

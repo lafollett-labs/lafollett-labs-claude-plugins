@@ -1,12 +1,12 @@
 # GitHub Preflight
 
-Binds the GitHub state every sdlc skill reads. Run it once per session, before the first `gh` call; later steps read these bindings instead of probing again. Input: `labels` (default true); a caller that sets no status label passes false, and the label steps are skipped.
+Binds the GitHub state every sdlc skill reads. Run it once per session, before the first `gh` call; later steps read these bindings instead of probing again. Input: `labels` (default true); a caller that sets no status label passes false, and the label steps are skipped and leave `session.status_labels_ok` as an earlier run bound it.
 
 ```text
 session.gh_ok            = (`gh api user --jq .login` exits 0 and prints a login)
                            or `gh api rate_limit --jq .resources.core.limit` exits 0   # an app or Actions token has no user, but can call GitHub
 session.repo             = null                                 # "octo-org/octo-repo"
-session.status_labels_ok = false
+if labels or session.status_labels_ok is unbound: session.status_labels_ok = false
 if not session.gh_ok:
   ⚠️ Warning — gh cannot call GitHub (check `gh auth status`); GitHub steps are skipped this session
   return
