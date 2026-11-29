@@ -284,7 +284,8 @@ check_build_output() {
   grep -qF 'session.branch_diff = ("--branch-diff" in tokenize(user_request)); session.base_pr = null' "$root/skills/review/SKILL.md" || echo "review: a stale base_pr outlives its review"
   grep -qF 'if exit != 0 and session.base_pr:' "$root/skills/review/SKILL.md" || echo "review: an unreadable PR base stops the review"
   grep -qF 'one item per row, in row order, marked per § AC checklist' "$root/assets/pr-description-template.md" || echo "pull-request: the PR checklist is not built from the review's AC rows"
-  grep -qF 'Each skill runs it at its start' "$root/references/github-preflight.md" || echo "preflight: a skill reuses another skill's bindings"
+  grep -qF 'Each skill runs it before its first step that reads these bindings' "$root/references/github-preflight.md" || echo "preflight: a skill reuses another skill's bindings"
+  grep -qF '#{r.index} {one-line r.ac}' "$root/skills/review/references/review-store.md" || echo "review: AC rows lose the #N prefix the PR checklist strips"
   grep -qF "that m.issues maps to session.issue_number" "$root/skills/pull-request/SKILL.md" || echo "pull-request: an issue-keyed branch never finds its story file"
   grep -qF 'acceptance-criteria.md` and run it' "$root/skills/review/SKILL.md" || echo "review: Phase 1 does not load acceptance-criteria.md"
   grep -qF 'if session.branch_diff and review_type != "Branch Diff": ⚠️ Warning' "$root/skills/review/SKILL.md" || echo "review: an ignored --branch-diff is silent"
@@ -999,7 +1000,7 @@ mutant base-pr-stale \
 mutant base-pr-no-fallback \
   'grepvall "if exit != 0 and session.base_pr:"' 'review: an unreadable PR base stops the review'
 mutant preflight-per-skill \
-  'grep -vF "Each skill runs it at its start" references/github-preflight.md > t && mv t references/github-preflight.md' "preflight: a skill reuses another skill's bindings"
+  'grep -vF "Each skill runs it before its first step" references/github-preflight.md > t && mv t references/github-preflight.md' "preflight: a skill reuses another skill's bindings"
 mutant ac-checklist-from-ticket \
   'sed "s/one item per row, in row order, marked per § AC checklist/one item per ticket criterion/" assets/pr-description-template.md > t && mv t assets/pr-description-template.md' "pull-request: the PR checklist is not built from the review's AC rows"
 mutant branch-diff-base \
