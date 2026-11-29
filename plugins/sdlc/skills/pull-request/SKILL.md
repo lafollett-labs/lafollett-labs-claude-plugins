@@ -316,7 +316,7 @@ if not session.gate1_closed:
   🟡 Waiting on you — no Gate 1 lock in {session.review_file}
   restate: {"no recorded review" if session.gate1.state == "none"
             else "the latest Gate 1 round (round {session.gate1.round}) is not LOCKED (verdict {session.review_verdict})"}
-           — a PR presupposes a Gate 1 lock (2 consecutive clean self-review rounds)
+           — a PR presupposes a Gate 1 lock (a clean self-review round; 2 consecutive with --engine pe)
 
   if session.auto:                     # unattended: never open a PR without a lock
     🤖 Auto-resolved — no Gate 1 lock; not opening a PR unattended (auto) — exit
