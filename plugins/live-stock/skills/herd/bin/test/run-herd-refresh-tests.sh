@@ -23,13 +23,12 @@ check() {
 }
 
 # newcase <routes...> — fresh fixtures dir with stub herdr and claude on PATH; each arg is one "key<TAB>replies" route.
-# The claude stub logs its argv to claude-calls.log and exits $STUB_CLAUDE_EXIT (default 0).
+# The claude stub is fixtures/herd-refresh/claude-stub.sh.
 newcase() {
   CASE="$TMP/case$RANDOM$RANDOM"
   mkdir -p "$CASE/bin" "$CASE/fx"
   ln -s "$HERE/stub-herdr.js" "$CASE/bin/herdr"
-  # shellcheck disable=SC2016 # $* and $STUB_CLAUDE_EXIT belong to the stub
-  printf '#!/bin/sh\necho "$*" >> "$HERD_FIXTURES/claude-calls.log"\necho "update output"\nexit "${STUB_CLAUDE_EXIT:-0}"\n' > "$CASE/bin/claude"
+  cp "$HERE/fixtures/herd-refresh/claude-stub.sh" "$CASE/bin/claude"
   chmod +x "$CASE/bin/claude"
   cp "$HERE"/fixtures/herd-refresh/* "$CASE/fx/"
   : > "$CASE/fx/herdr-routes"
@@ -46,8 +45,10 @@ newcase "agent list${T}agents.json" "agent prompt${T}ok.json" "agent get w4:p1${
   "agent read w3:p1${T}prompt-draft.txt" "agent read${T}prompt-empty.txt"
 out="$(refresh run --marketplace lafollett-labs-claude-plugins)"
 check "the marketplace is updated through the claude CLI" "o.update.ok === true && o.update.output === 'update output'" "$out"
-check "the CLI ran once with the marketplace name" \
-  "$(yes_if [ "$(cat "$CASE/fx/claude-calls.log")" = 'plugin marketplace update lafollett-labs-claude-plugins' ])" "{}"
+check "the CLI updates the marketplace, then each of its installed plugins at its scope" \
+  "$(yes_if [ "$(paste -sd'|' - < "$CASE/fx/claude-calls.log")" = 'plugin marketplace update lafollett-labs-claude-plugins|plugin list --json|plugin update sdlc@lafollett-labs-claude-plugins --scope user --json|plugin update live-stock@lafollett-labs-claude-plugins --scope project --json' ])" "{}"
+check "each plugin update is reported, other marketplaces' plugins untouched" \
+  "o.plugins.length === 2 && o.plugins[0].id === 'sdlc@lafollett-labs-claude-plugins' && o.plugins[0].to === '2.0' && o.plugins.every((p) => p.ok)" "$out"
 check "idle, done and working panes with an empty prompt are reloaded (working queues it)" "o.panes[0].reload === 'sent' && o.panes[1].reload === 'sent'" "$out"
 check "a pane with a draft is skipped" "o.panes[2].reload === 'skipped' && o.panes[2].reason === 'draft in prompt'" "$out"
 check "a blocked pane is skipped: its dialog would take the keys" "o.panes[3].reload === 'skipped' && o.panes[3].reason === 'not ready (blocked)'" "$out"
@@ -57,6 +58,11 @@ check "only /reload-plugins is typed, and never into the draft or blocked panes"
   "o.filter((a) => a[1] === 'prompt').map((a) => a[2] + ' ' + a[3]).join() === 'w1:p1 /reload-plugins,w2:p1 /reload-plugins,w9:p1 /reload-plugins'" "$(calls)"
 check "status and the prompt line are read right before each send" \
   "o.findIndex((a) => a[1] === 'prompt' && a[2] === 'w2:p1') - o.findIndex((a) => a[1] === 'get' && a[2] === 'w2:p1') === 2" "$(calls)"
+
+newcase "agent list${T}agents.json" "agent get${T}get-idle.json" "agent read${T}prompt-empty.txt" "agent prompt${T}ok.json"
+out="$(STUB_UPDATE_EXIT=1 refresh run --marketplace lafollett-labs-claude-plugins)"
+check "a failed plugin update is reported and the reloads still go out" \
+  "o.plugins.every((p) => !p.ok && p.output === 'update failed') && o.panes[0].reload === 'sent'" "$out"
 
 newcase "agent list${T}agents.json" "agent get${T}get-idle.json" "agent read${T}prompt-empty.txt" "agent prompt${T}EXIT:1"
 out="$(refresh run --marketplace lafollett-labs-claude-plugins)"

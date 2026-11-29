@@ -37,7 +37,7 @@ Run a work plan's stories as lanes until the run file's Done-when holds. herd de
 | - | - |
 | `/live-stock:herd <run-file>` | Preflight, reconcile, then loop until Done-when |
 | `/live-stock:herd <run-file> --once` | Preflight, reconcile, handle one batch of events (it acts on them: merges, finishes, lane prompts), report the rows it would start, stop. Starts no lane |
-| `/live-stock:herd refresh [<marketplace>]` | Run `herd-refresh.js run` (with `--marketplace` when given), print the update's `output` and each pane's reload result (and reason), end the turn; this pane's reload runs once the turn ends. Needs `HERDR_ENV=1`; reads no run file |
+| `/live-stock:herd refresh [<marketplace>]` | Run `herd-refresh.js run` (with `--marketplace` when given), print the update's `output`, each plugin's `from` → `to` (and any failed one's `output`) and each pane's reload result (and reason), end the turn; this pane's reload runs once the turn ends. Needs `HERDR_ENV=1`; reads no run file |
 | `/live-stock:herd new <work-plan>` | Draft a run file from the template next to the plan's run files (`~/.claude/plans/herd-<plan-name>.md` by default) and stop for the engineer to review it |
 
 ## Scripts
@@ -53,7 +53,7 @@ Run a work plan's stories as lanes until the run file's Done-when holds. herd de
 | `node <skill-dir>/bin/herd-lane.js start --lane <n> --project <p> --key <KEY> --branch <b> [--base <ref>] [--model m] [--effort e] < prompt` | Worktree (new, or the story's existing branch or worktree adopted), session, first prompt. Without `--base` it cuts a new branch from origin/HEAD's branch and records `branch.<b>.sdlc-base`; `base` is the ref it cut from, or null when it adopted the branch |
 | `node <skill-dir>/bin/herd-lane.js restart --lane <n> [--pane <id>] [--resume <uuid>] [--model m] [--effort e] < prompt` | Fresh or resumed session in the lane's pane |
 | `node <skill-dir>/bin/herd-lane.js close --lane <n> --project <p> --key <KEY> --pr <n>` | Exit and remove the worktree, only when worktree-cleanup classifies it `safe` |
-| `node <skill-dir>/bin/herd-refresh.js run [--marketplace <name>]` | `claude plugin marketplace update`, then `/reload-plugins` sent to each idle or working herdr Claude pane with an empty prompt (a working one queues it; blocked panes and drafts skipped), this session's pane last; `panes[]` gives each result |
+| `node <skill-dir>/bin/herd-refresh.js run [--marketplace <name>]` | `claude plugin marketplace update` and `claude plugin update` for each of its installed plugins, then `/reload-plugins` sent to each idle or working herdr Claude pane with an empty prompt (a working one queues it; blocked panes and drafts skipped), this session's pane last; `panes[]` gives each result |
 | `node <skill-dir>/bin/herd-usage.js --session <uuid> [--session <uuid>]...` | A lane's tokens (input, cache write, cache read, output) and assistant turns, in total and by model, subagents included |
 
 Projects are the short names in `~/.claude/herd/config.json`; `<repo>` below is the project's `owner/name`; `main_ci` is the project's config flag (default true). Prompts go on stdin through a quoted heredoc.
