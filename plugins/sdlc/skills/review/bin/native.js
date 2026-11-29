@@ -24,7 +24,8 @@
  *        fence, else the first JSON value in the text, else "file:line — severity — summary" lines; "(none)" or
  *        an empty reply is zero findings. HTML entities are decoded in string values. Prints { findings, format }
  *        (plus ac_results with --acs). A reply none of these read exits 3 with { error }.
- *        A finding whose prior_id names a --prior entry keeps that entry's title and category (ledger identity).
+ *        A finding whose prior_id names a --prior entry keeps that entry's title and category (ledger identity),
+ *        and never drops below its severity.
  *        --acs <path>: a JSON array of the criteria sent to args. ac_results is [{ index, ac, status, evidence }];
  *        a verdict without a path:line citation is not-verifiable. Each not-satisfied criterion, or an
  *        "Unmet AC-N:" finding, becomes the fixed-identity HIGH finding legitimacy-gate.md § Phase 5.5 defines.
@@ -144,13 +145,15 @@ function buildArgs(input) {
   if (input.fix_diff !== undefined && input.fix_diff !== null && input.fix_diff !== '') {
     if (!FIX_DIFF.test(String(input.fix_diff))) throw new CliError(`fix_diff must be "git diff <sha>..<sha>", got "${input.fix_diff}"`);
     parts.push(`THIS IS A FIX ROUND: review \`${input.fix_diff}\` in full; elsewhere report only important new findings. Re-report every prior finding below that is still present, whatever its severity.`
-      + ' Important means reachable in normal use and failing open: a wrong pass, a skipped check, lost or corrupted data, a security hole.'
-      + ' An edge that only leaves today\'s behavior in place is a nit. Outside the fix diff, report a new important finding only if it is'
-      + ' reachable without contrived input. If the fix adds no new way to fail open, say so; never invent one.');
+      + ' Important means reachable in normal use and either breaking it (a crash, a wrong result, valid input refused) or failing open'
+      + ' (a wrong pass, a skipped check, lost or corrupted data, a security hole). An edge that only leaves today\'s behavior in place is a nit.'
+      + ' Outside the fix diff, report a new important finding only if it is reachable without contrived input. Never invent one.');
   }
-  const accepted = (Array.isArray(input.accepted) ? input.accepted : []).map(oneLine).filter(Boolean);
+  // "--" is neutralized so a trade-off's text can never read as a /code-review flag.
+  const accepted = (Array.isArray(input.accepted) ? input.accepted : [])
+    .map((a) => oneLine(a).replace(/--/g, '‑‑').replace(/[.;\s]+$/, '')).filter(Boolean);
   if (accepted.length) {
-    parts.push(`ACCEPTED TRADE-OFFS, chosen by the author; never report them: ${accepted.join(' · ')}.`);
+    parts.push(`ACCEPTED TRADE-OFFS, chosen by the author; never report them, even as a prior finding: ${accepted.join(' · ')}.`);
   }
   const prior = (input.prior || []).filter((p) => p && p.id && p.file && p.title);
   if (prior.length) {
@@ -309,12 +312,14 @@ function parseReply(raw, opts) {
     const reported = SEVERITY[sev.toLowerCase()] || (SDLC_SEVERITIES.includes(sev.toUpperCase()) ? sev.toUpperCase() : 'HIGH');
     const p = it.prior_id ? prior.get(String(it.prior_id)) : null;
     const category = p ? p.category : categoryOf(it, file, reported);
-    const floored = FLOOR_CATEGORIES.includes(category) && ['LOW', 'INFO'].includes(reported);
+    // A re-reported prior finding never drops below its ledger severity: fixing it is the only way out.
+    const kept = p && SDLC_SEVERITIES.indexOf(p.severity) >= 0 && SDLC_SEVERITIES.indexOf(p.severity) < SDLC_SEVERITIES.indexOf(reported) ? p.severity : reported;
+    const floored = FLOOR_CATEGORIES.includes(category) && ['LOW', 'INFO'].includes(kept);
     const scenario = oneLine(it.failure_scenario);
     const fix = summary.match(FIX)?.[1] || scenario.match(FIX)?.[1] || scenario || summary;
     findings.push({
-      severity: floored ? 'MEDIUM' : reported,
-      ...(floored ? { severity_reported: reported } : {}),
+      severity: floored ? 'MEDIUM' : kept,
+      ...(floored || kept !== reported ? { severity_reported: reported } : {}),
       in_scope: sev.toLowerCase() !== 'pre_existing',
       title: p ? p.title : titleOf(summary),
       category,
