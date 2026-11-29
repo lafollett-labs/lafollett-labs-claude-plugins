@@ -8,12 +8,13 @@
  * and a pure termination policy over that ledger decides the Gate 1 outcome.
  *
  * Usage:
- *   node convergence.js record --ledger <path> --target <branch> --round <n> --sha <sha> [--gate "Gate 1"|"Gate 2"] [--skip <n,n>]  < findings.json
+ *   node convergence.js record --ledger <path> --target <branch> --round <n> --sha <sha> [--gate "Gate 1"|"Gate 2"] [--skip <n,n>] [--lock-at 1|2]  < findings.json
  *   node convergence.js status --ledger <path> [--target <branch>] [--round <n>] [--skip <n,n>]
  *     --target: only that branch's rounds count toward locked / streak
  *     --round:  the round about to run — a round missing before it (errored, never recorded) breaks the lock
  *     --skip:   review-file round numbers that are not branch rounds (Staged / Files / Folder / Ad-hoc); missing from
  *               the ledger by design, so never a gap (may be empty)
+ *     --lock-at: consecutive clean rounds that lock Gate 1 (default 2); recorded on the round, and status reads it there
  *
  *   findings.json = [{ location: "path:line", severity, title, category?, in_scope? }, ...]
  *
@@ -68,7 +69,7 @@ function fingerprint(file, category, summary) {
 
 // Options each command accepts — anything else (a typo like --gat) fails closed, never defaults.
 const COMMAND_OPTS = {
-  record: new Set(['ledger', 'target', 'round', 'sha', 'gate', 'skip']),
+  record: new Set(['ledger', 'target', 'round', 'sha', 'gate', 'skip', 'lock-at']),
   status: new Set(['ledger', 'target', 'round', 'skip']),
 };
 
@@ -250,7 +251,7 @@ function cycleRoundCount(rounds, target) {
 }
 
 // Pure termination policy: lock → guards → round cap → continue. Never waives a finding.
-function decide({ gate, cycleRound, findings, priorClean, gap = false }) {
+function decide({ gate, cycleRound, findings, priorClean, gap = false, lockAt = LOCK_AT }) {
   const gating = findings.filter((f) => f.status === 'OPEN' && isGating(f));
   const clean = gating.length === 0; // LOW/INFO are advisory and never break the streak
   const reasons = [];
@@ -267,7 +268,7 @@ function decide({ gate, cycleRound, findings, priorClean, gap = false }) {
 
   const consecutive = clean ? priorClean + 1 : 0;
 
-  if (clean && consecutive >= LOCK_AT) {
+  if (clean && consecutive >= lockAt) {
     return { decision: 'LOCKED', gate_status: LOCKED_STATUS, clean, consecutive, reasons };
   }
 
@@ -292,7 +293,7 @@ function decide({ gate, cycleRound, findings, priorClean, gap = false }) {
 
   return {
     decision: 'CONTINUE',
-    gate_status: `OPEN — need ${LOCK_AT - consecutive} more consecutive clean round(s)`,
+    gate_status: `OPEN — need ${lockAt - consecutive} more consecutive clean round(s)`,
     clean, consecutive, reasons,
   };
 }
@@ -303,6 +304,8 @@ function record(opts, stdin) {
   const skip = parseSkip(opts.skip);
   const gate = opts.gate ?? 'Gate 1';
   if (!GATES.has(gate)) throw new ControllerError(`--gate must be "Gate 1" or "Gate 2", got "${gate}"`);
+  const lockAt = opts['lock-at'] === undefined ? LOCK_AT : Number(opts['lock-at']);
+  if (lockAt !== 1 && lockAt !== 2) throw new ControllerError(`--lock-at must be 1 or 2, got "${opts['lock-at']}"`);
   const { findings: incoming, notes } = parseFindings(stdin);
   const ledger = loadLedger(opts.ledger) ?? { schema_version: 1, target: opts.target, rounds: [] };
 
@@ -354,7 +357,7 @@ function record(opts, stdin) {
   const missing = previous ? missingBetween(previous.round, roundNumber, skip) : [];
   const gap = missing.length > 0;
   const result = decide({
-    gate, findings, gap,
+    gate, findings, gap, lockAt,
     cycleRound: cycleRoundCount(prior, opts.target),
     priorClean: trailingCleanCount(prior, roundNumber, opts.target, skip),
   });
@@ -374,6 +377,7 @@ function record(opts, stdin) {
       sha: opts.sha,
       decision: result.decision,
       clean: result.clean,
+      lock_at: lockAt,
       reopen_events: roundReopens,
       findings,
     },
@@ -410,7 +414,7 @@ function status(opts) {
   return {
     rounds: rounds.length,
     // A lock holds only while its clean streak is unbroken (no gap since, no later dirty round).
-    locked: Boolean(latest && latest.decision === 'LOCKED' && streak >= LOCK_AT),
+    locked: Boolean(latest && latest.decision === 'LOCKED' && streak >= (latest.lock_at ?? LOCK_AT)),
     consecutive_clean_rounds: streak,
     last_clean: lastClean ? { round: lastClean.round, sha: lastClean.sha } : null,
   };

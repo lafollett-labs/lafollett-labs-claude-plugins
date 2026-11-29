@@ -1,7 +1,7 @@
 ---
 name: deliver
 description: >-
-  Thin SDLC orchestrator that chains sdlc:implement -> sdlc:review -> sdlc:pull-request for one ticket, a GitHub issue (#42) or a local story code (LT-02). On invocation it detects prior progress and offers an explicit resume menu, runs an automated fix loop that drives sdlc:review's Gate 1 to a locked state (2 consecutive clean rounds; bounded by review's deterministic round cap) by remediating every in-scope MEDIUM+ finding (LOW/INFO are advisory and carried to the PR) — an engineer override requires mandatory agent pushback — enforces a human verification gate before any PR, and short-circuits cleanly on spike outcomes. Owns only cross-skill orchestration — delegates all real work to the three peer skills and never dispatches PE agents itself. This skill should be used when the engineer says "Deliver this issue", "Take #42 end-to-end", "Deliver LT-02", or invokes "/sdlc:deliver".
+  Thin SDLC orchestrator that chains sdlc:implement -> sdlc:review -> sdlc:pull-request for one ticket, a GitHub issue (#42) or a local story code (LT-02). On invocation it detects prior progress and offers an explicit resume menu, runs an automated fix loop that drives sdlc:review's Gate 1 to a locked state (a clean round, or 2 consecutive with --engine pe; bounded by review's deterministic round cap) by remediating every in-scope MEDIUM+ finding (LOW/INFO are advisory and carried to the PR) — an engineer override requires mandatory agent pushback — enforces a human verification gate before any PR, and short-circuits cleanly on spike outcomes. Owns only cross-skill orchestration — delegates all real work to the three peer skills and never dispatches PE agents itself. This skill should be used when the engineer says "Deliver this issue", "Take #42 end-to-end", "Deliver LT-02", or invokes "/sdlc:deliver".
 argument-hint: "[#ISSUE | STORY-CODE] [--auto] [--incident] [--no-slack] [--model-by-review-tier | --no-model-by-review-tier] [--builds worktree|checkout|off]"
 ---
 
@@ -18,7 +18,7 @@ phases:
   1   — Implement               invoke sdlc:implement (commits code OR writes a spike doc); --auto keeps its plan gate; --incident: a reviewer answers it
   S   — Spike short-circuit     spike outcome → skip review + PR, summarize (deliver-owned)
   2   — Review                  invoke sdlc:review (records the round in docs/code-reviews/)
-  3   — Fix loop                drive review's Gate 1 to LOCKED (2 consecutive clean); HUMAN_GATE hands back (deliver-owned); --auto: remediate, halts on the conditions below
+  3   — Fix loop                drive review's Gate 1 to LOCKED (1 clean round; 2 with --engine pe); HUMAN_GATE hands back (deliver-owned); --auto: remediate, halts on the conditions below
   6.5 — Verification gate       HARD STOP — human approves before any PR (deliver-owned); --auto: auto-approved + recorded
   7   — Pull request            invoke sdlc:pull-request (push, PR, Copilot, status:in-review, optional Slack)
   End — Completion summary
@@ -106,7 +106,7 @@ parse_latest_round():
           r.version_advisories.findings)
 ```
 
-The fix loop advances only when `r.gate1.state` is `locked` (two consecutive clean rounds) or `overridden` (a recorded override). Use counts and findings in the round prompt and gate summary. Remediate in-scope MEDIUM+ findings. `sdlc:pull-request` lists LOW/INFO as advisories.
+The fix loop advances only when `r.gate1.state` is `locked` (a clean round; two consecutive with --engine pe) or `overridden` (a recorded override). Use counts and findings in the round prompt and gate summary. Remediate in-scope MEDIUM+ findings. `sdlc:pull-request` lists LOW/INFO as advisories.
 
 ---
 
@@ -296,7 +296,7 @@ loop:
   (verdict, gate_status, gate1, counts, findings, version_advisory) = parse_latest_round()
 
   if gate1 in ("locked", "overridden"):
-    goto Phase 6.5                                  # Gate 1 closed: 2 consecutive clean, or recorded override
+    goto Phase 6.5                                  # Gate 1 closed: the lock's clean round(s), or recorded override
 
   if gate_status starts with "HUMAN_GATE — convergence controller error":   # a controller fault — the errored round never reached the ledger
     finish("🛑 Hard stop — {gate_status}; see {session.review_file}; fix the ledger / input, remediate that round's findings, then re-run sdlc:deliver {session.ticket_key}")
@@ -308,7 +308,7 @@ loop:
     🛑 Hard stop — handing back to interactive fix loop; open findings in {session.review_file}
 
   if verdict == "✅ APPROVED" and not gate_status starts with "HUMAN_GATE":
-    # Clean round, gate still OPEN (1 of 2 consecutive clean). Earn the 2nd: re-run review at the
+    # Clean round, gate still OPEN (--engine pe: 1 of 2 consecutive clean). Earn the 2nd: re-run review at the
     # SAME SHA with a fresh PE dispatch. Two clean in a row → LOCKED; a finding here → back to fixing.
     notice "Round clean — running the confirmation round (fresh dispatch) to lock Gate 1 ..."
     invoke skill sdlc:review with $ARGUMENTS = session.review_args   # confirmation round; no code change

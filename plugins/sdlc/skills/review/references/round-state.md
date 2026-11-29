@@ -110,7 +110,7 @@ if session.gate == "Gate 2":
       (b) "Proceed anyway — record that Gate 1 was skipped"
       (c) "Abort"
     match user_response:
-      case (a): restore_stash(); 🛑 exit — the author runs sdlc:review and locks Gate 1 (2 consecutive clean rounds) on this code
+      case (a): restore_stash(); 🛑 exit — the author runs sdlc:review and locks Gate 1 (a clean round; 2 consecutive with --engine pe) on this code
       case (b): session.gate1_skip_note = "⚠️ Gate 1 not closed for this code at review start ({why}) — peer review proceeded by @{session.reviewer_username}"
       case (c): restore_stash(); exit
 ```

@@ -94,9 +94,13 @@ check "a long planning list is capped at 10 paths" \
   'o.args.includes("e/10.md and 2 more in the diff") && !o.args.includes("e/11.md")'
 check "rules files ride in the args" "$(A '"tier":"STANDARD","rules_files":["docs/adr/0004-audio-thread.md"]')" \
   'o.args.includes("REPO RULES: read docs/adr/0004-audio-thread.md and report each rule the change breaks")'
-check "a fix round reviews its fix diff in full and only important findings outside it" \
-  "$(A '"tier":"STANDARD","fix_diff":"git diff abc1234..def5678"')" \
-  'o.args.includes("THIS IS A FIX ROUND: review `git diff abc1234..def5678` in full; outside it, report only important findings.")'
+check "a fix round runs at medium, reviews its fix diff in full and reports important findings only" \
+  "$(A '"tier":"DEEP","fix_diff":"git diff abc1234..def5678"')" \
+  'o.effort === "medium" && o.args.startsWith("medium ") && o.args.includes("THIS IS A FIX ROUND: review `git diff abc1234..def5678` in full and the rest of the change only for important findings; report important findings only, no nits.")'
+check "a fix round on planning docs stays xhigh" \
+  "$(A '"tier":"STANDARD","fix_diff":"git diff abc1234..def5678","planning_files":["docs/epics/EP-01/LT-02.md"]')" 'o.effort === "xhigh"'
+check "an explicit effort wins over the fix-round medium" \
+  "$(A '"tier":"STANDARD","fix_diff":"git diff abc1234..def5678","effort":"high"')" 'o.effort === "high"'
 check "round 1 (no fix diff) has no fix-round line" "$(A '"tier":"STANDARD","fix_diff":null')" '!o.args.includes("FIX ROUND")'
 for bad in '"git diff HEAD~1..HEAD"' '"git diff abc1234..def5678; rm -rf x"' '"main"'; do
   out="$(A "\"tier\":\"STANDARD\",\"fix_diff\":$bad")"; code=$?

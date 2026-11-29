@@ -16,7 +16,7 @@ The one-command path from a GitHub issue (or a local story code) to an open pull
 
 1. **Resume detection**: inspects prior progress (branch, commits, review rounds, the issue's `status:*` label) and offers a resume menu rather than restarting.
 2. **Implement**: delegates to `sdlc:implement`, which reads the issue, plans behind a hard-stop approval gate, then implements test-first on a properly named branch.
-3. **Review + fix loop**: delegates to `sdlc:review` and remediates every in-scope MEDIUM+ finding until Gate 1 locks (two consecutive clean rounds). LOW/INFO findings are advisory and listed in the PR; a `HUMAN_GATE` escalation hands back to you. An override requires the agent to push back first.
+3. **Review + fix loop**: delegates to `sdlc:review` and remediates every in-scope MEDIUM+ finding until Gate 1 locks (a clean round; two in a row with `--engine pe`). LOW/INFO findings are advisory and listed in the PR; a `HUMAN_GATE` escalation hands back to you. An override requires the agent to push back first.
 4. **Verification gate**: a mandatory human checkpoint before anything ships.
 5. **Pull request**: delegates to `sdlc:pull-request`: push, PR, Copilot review, `status:in-review`, and the Slack announcement when enabled.
 
