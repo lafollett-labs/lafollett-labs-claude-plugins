@@ -33,15 +33,16 @@ newcase() {
 }
 T="$(printf '\t')"
 refresh() {
-  PATH="$CASE/bin:$PATH" HERD_FIXTURES="$CASE/fx" HERDR_PANE_ID=w9:p1 HERD_REFRESH_SPAWN=0 \
+  PATH="$CASE/bin:$PATH" HERD_FIXTURES="$CASE/fx" HERD_KNOWN_MARKETPLACES="$CASE/fx/known.json" HERDR_PANE_ID=w9:p1 HERD_REFRESH_SPAWN=0 \
     HERD_REFRESH_VERIFY_MS=300 HERD_REFRESH_POLL_MS=50 node "$CLI" "$@" 2>/dev/null
 }
 calls() { cat "$CASE/fx/herdr-calls.log"; }
 
 # --- run ---------------------------------------------------------------------------
-# Each send reads the pane three times: the draft check (visible), the baseline and the confirmation (recent).
-newcase "agent list${T}agents.json" "agent prompt${T}ok.json" "agent get w4:p1${T}get-working.json" "agent get${T}get-idle.json" \
-  "agent read w1:p1${T}prompt-empty.txt,prompt-empty.txt,updated.txt,updated.txt,updated.txt,reloaded.txt" \
+# A send reads the pane for the draft check (visible) and the baseline (recent); a reload then reads it until confirmed.
+# An update is confirmed by known.json's stamp changing: the prompt reply RUN:bump.sh changes it.
+newcase "agent list${T}agents.json" "agent prompt${T}RUN:bump.sh" "agent get w4:p1${T}get-working.json" "agent get${T}get-idle.json" \
+  "agent read w1:p1${T}prompt-empty.txt,prompt-empty.txt,prompt-empty.txt,prompt-empty.txt,reloaded.txt" \
   "agent read w2:p1${T}prompt-empty.txt,prompt-empty.txt,reloaded-again.txt" \
   "agent read w3:p1${T}prompt-draft.txt"
 out="$(refresh run --marketplace lafollett-labs-claude-plugins)"
@@ -58,27 +59,34 @@ check "exactly one marketplace update is sent" \
 check "status is read again right before each send" \
   "o.filter((a) => a[1] === 'get' && a[2] === 'w1:p1').length === 2" "[$(calls | paste -sd, -)]"
 
-newcase "agent list${T}agents.json" "agent prompt${T}ok.json" "agent get${T}get-idle.json" \
-  "agent read w1:p1${T}prompt-empty.txt,prompt-empty.txt,no-confirm.txt" \
-  "agent read w2:p1${T}prompt-draft.txt" "agent read w3:p1${T}prompt-draft.txt" "agent read w4:p1${T}prompt-draft.txt"
+newcase "agent list${T}agents.json" "agent prompt${T}ok.json" "agent get${T}get-idle.json" "agent read${T}prompt-empty.txt"
 out="$(refresh run --marketplace lafollett-labs-claude-plugins)"
-check "an unconfirmed update fails and that pane is not reloaded" \
+check "an update whose stamp never changes fails, and that pane is not reloaded" \
   "o.panes[0].update === 'failed' && o.panes[0].reload === 'skipped' && o.panes[0].reason === 'no confirmation in the pane'" "$out"
-check "only the update was typed into it" "o.filter((a) => a[1] === 'prompt').length === 1" "[$(calls | paste -sd, -)]"
-check "an unconfirmed update may still run: no self run starts" "o.updated_in === null && o.self.status === 'skipped'" "$out"
-
-newcase "agent list${T}agents.json" "agent prompt${T}ok.json" "agent get${T}get-idle.json" \
-  "agent read w1:p1${T}prompt-empty.txt,prompt-empty.txt,no-confirm.txt" "agent read${T}prompt-empty.txt"
-out="$(refresh run --marketplace lafollett-labs-claude-plugins)"
 check "after an unconfirmed update, later panes are not reloaded" \
   "o.panes[1].reload === 'skipped' && o.panes[1].reason === 'marketplace update unconfirmed'" "$out"
-check "no prompt goes to a pane after the unconfirmed update" "!o.some((a) => a[1] === 'prompt' && a[2] !== 'w1:p1')" "[$(calls | paste -sd, -)]"
+check "an unconfirmed update may still run: no self run starts" "o.updated_in === null && o.self.status === 'skipped'" "$out"
+check "only the update was typed, into one pane" "o.filter((a) => a[1] === 'prompt').length === 1" "[$(calls | paste -sd, -)]"
 
-newcase "agent list${T}agents.json" "agent prompt${T}ok.json" "agent get${T}get-idle.json" \
-  "agent read w1:p1${T}prompt-empty.txt,prompt-empty.txt,updated.txt,updated.txt,updated.txt,no-confirm-reload.txt" \
-  "agent read${T}prompt-draft.txt"
+newcase "agent list${T}agents.json" "agent prompt${T}RUN:bump.sh" "agent get${T}get-idle.json" \
+  "agent read w1:p1${T}reloaded.txt" "agent read${T}prompt-draft.txt"
 out="$(refresh run --marketplace lafollett-labs-claude-plugins)"
-check "an old Reloaded line does not confirm a new reload" "o.panes[0].update === 'ok' && o.panes[0].reload === 'failed'" "$out"
+check "an unchanged pane never confirms a reload, even one already showing Reloaded" "o.panes[0].update === 'ok' && o.panes[0].reload === 'failed'" "$out"
+
+newcase "agent list${T}agents.json" "agent prompt${T}RUN:bump.sh" "agent get${T}get-idle.json" \
+  "agent read w1:p1${T}prompt-empty.txt,prompt-empty.txt,prompt-empty.txt,prompt-empty.txt,scrolled.txt" "agent read${T}prompt-draft.txt"
+out="$(refresh run --marketplace lafollett-labs-claude-plugins)"
+check "a reload counts when the read scrolled past the baseline" "o.panes[0].reload === 'ok'" "$out"
+
+newcase "agent list${T}agents.json" "agent prompt${T}RUN:bump.sh" "agent get${T}get-idle.json" \
+  "agent read w1:p1${T}prompt-empty.txt,prompt-empty.txt,prompt-empty.txt,reloaded-pre.txt,reload-then-other.txt" "agent read${T}prompt-draft.txt"
+out="$(refresh run --marketplace lafollett-labs-claude-plugins)"
+check "a reload counts when another command lands after it, even with identical old output" "o.panes[0].reload === 'ok'" "$out"
+
+newcase "agent list${T}agents.json" "agent prompt${T}RUN:bump.sh" "agent get${T}get-idle.json" \
+  "agent read w1:p1${T}prompt-empty.txt,prompt-empty.txt,boxed-before.txt,boxed-before.txt,boxed-after.txt" "agent read${T}prompt-draft.txt"
+out="$(refresh run --marketplace lafollett-labs-claude-plugins)"
+check "the input box's labeled border is not history: a repeat reload is confirmed" "o.panes[0].reload === 'ok'" "$out"
 
 newcase "agent list${T}agents.json" "agent get${T}get-idle.json" "agent read${T}prompt-draft.txt"
 out="$(refresh run --marketplace lafollett-labs-claude-plugins)"
@@ -91,8 +99,8 @@ out="$(refresh run)"; code=$?
 check "outside an installed plugin --marketplace is required" "/--marketplace is required/.test(o.error) && $code === 2" "$out"
 
 # --- self --------------------------------------------------------------------------
-newcase "agent wait${T}ok.json" "agent prompt${T}ok.json" "agent get${T}get-idle.json" \
-  "agent read w9:p1${T}prompt-empty.txt,prompt-empty.txt,updated.txt,updated.txt,updated.txt,reloaded.txt"
+newcase "agent wait${T}ok.json" "agent prompt${T}RUN:bump.sh" "agent get${T}get-idle.json" \
+  "agent read w9:p1${T}prompt-empty.txt,prompt-empty.txt,prompt-empty.txt,prompt-empty.txt,reloaded.txt"
 out="$(refresh self --pane w9:p1 --marketplace lafollett-labs-claude-plugins --update)"
 check "self waits, updates and reloads" "o.pane === 'w9:p1' && o.status === 'ok'" "$out"
 check "self waits for the pane before typing" "o[0][1] === 'wait' && o[0][2] === 'w9:p1'" "[$(calls | paste -sd, -)]"
@@ -103,7 +111,7 @@ check "self refuses a draft and types nothing" "o.status === 'failed' && o.reaso
 check "self sent no prompt on a draft" "!o.some((a) => a[1] === 'prompt')" "[$(calls | paste -sd, -)]"
 check "a failed self run posts a herdr notification" "o.some((a) => a[0] === 'notification' && a[1] === 'show')" "[$(calls | paste -sd, -)]"
 
-newcase "agent wait${T}EXIT:1"
+newcase "agent wait${T}EXIT:1" "notification show${T}ok.json"
 out="$(refresh self --pane w9:p1 --marketplace lafollett-labs-claude-plugins)"; code=$?
 check "self types nothing when the wait fails" "o.reason === 'the session never settled' && $code === 2" "$out"
 

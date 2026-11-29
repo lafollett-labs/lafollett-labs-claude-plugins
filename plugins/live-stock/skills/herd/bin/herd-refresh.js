@@ -10,8 +10,9 @@
  * marketplace defaults to the one this script was installed from (~/.claude/plugins/cache/<name>/live-stock/...).
  * run   lists herdr's claude agents. Each one but this pane ($HERDR_PANE_ID) that is idle or done, with an empty prompt
  *       line (the last visible line starting with ❯), gets `/plugin marketplace update <name>` (only until one
- *       succeeds) and then `/reload-plugins`; each is confirmed when the newest submitted ❯ line is that command and
- *       "Updated" / "Reloaded:" follows it. A busy pane or one holding draft text is skipped, never typed into.
+ *       succeeds) and then `/reload-plugins`. An update is confirmed by the marketplace's lastUpdated in
+ *       known_marketplaces.json changing; a reload by a new `❯ /reload-plugins` line in the pane with "Reloaded:" below
+ *       it, before the next submitted line. A busy pane or one holding draft text is skipped, never typed into.
  *       Status and draft are checked again right before every send. An unconfirmed update may still be running, so no
  *       later pane (or the self run) starts another.
  *       This pane gets a detached `self` run: it waits for this session to settle, then sends the update when no
@@ -22,7 +23,7 @@
  *       update ∈ ok | failed | not-needed | skipped; reload ∈ ok | failed | skipped.
  * self  waits for the pane to settle, then sends as run does. Prints { pane, status: ok | failed, reason? }; a failure
  *       also posts a herdr notification.
- * Env:  HERD_REFRESH_VERIFY_MS (60000), HERD_REFRESH_POLL_MS (1000), HERD_REFRESH_WAIT_MS (3600000),
+ * Env:  HERD_KNOWN_MARKETPLACES (~/.claude/plugins/known_marketplaces.json), HERD_REFRESH_VERIFY_MS (60000), HERD_REFRESH_POLL_MS (1000), HERD_REFRESH_WAIT_MS (3600000),
  *       HERD_REFRESH_SPAWN (1; 0 skips the self run), HERD_HERDR_TIMEOUT_MS (120000).
  * Exit codes: 0 — ran (per-pane failures are in the result); 2 — { error }, or self's { status: "failed", reason }.
  */
@@ -30,6 +31,8 @@
 
 const { spawn, spawnSync } = require('child_process');
 const path = require('path');
+const fs = require('fs');
+const os = require('os');
 const { HerdError, parseArgs, emit, cli } = require('./lib/common');
 
 const MARKETPLACE = /^[A-Za-z0-9._-]{1,100}$/;
@@ -74,30 +77,71 @@ const status = (pane) => {
     return 'unknown';
   }
 };
-const submitted = (lines, text) => lines.filter((l) => l.trim() === `❯ ${text}`).length;
+// Lines above the input box: before the last ❯ line, minus the box's top border (a ─ rule, maybe labeled) and blanks,
+// so neither the border nor the footer's clock counts as output.
+const history = (lines) => {
+  let box = -1;
+  lines.forEach((l, i) => { if (l.trim().startsWith('❯')) box = i; });
+  const h = lines.slice(0, Math.max(box, 0));
+  while (h.length && (h[h.length - 1].trim() === '' || h[h.length - 1].trim().startsWith('─'))) h.pop();
+  return h;
+};
 
-// Typed only into an idle or done pane with an empty prompt, checked right before each send. Confirmed when a new
-// submitted line equal to the command is the newest one (the last ❯ line is the input box) and done follows it.
-// → ok | busy | draft | unconfirmed. A stalled or timed-out prompt may still have landed, so the pane is read either way.
-function send(pane, text, done) {
+// The lines after the send: everything past the first place the history's final lines (as one block) reappear —
+// the first, since a new reload prints the same lines as the old one. A block that scrolled away entirely leaves the
+// whole read as new.
+function newLines(before, after) {
+  const k = Math.min(5, before.length);
+  if (!k) return after;
+  const block = before.slice(-k).join('\n');
+  for (let i = 0; i + k <= after.length; i++) {
+    if (after.slice(i, i + k).join('\n') === block) return after.slice(i + k);
+  }
+  return after;
+}
+
+// The marketplace's lastUpdated stamp: Claude Code rewrites it on every successful update.
+function stamp(marketplace) {
+  const file = process.env.HERD_KNOWN_MARKETPLACES || path.join(os.homedir(), '.claude', 'plugins', 'known_marketplaces.json');
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'))[marketplace]?.lastUpdated ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// Typed only into an idle or done pane with an empty prompt, checked right before each send.
+// confirmed() reads what changed since the send. → ok | busy | draft | unconfirmed.
+// A stalled or timed-out prompt may still have landed, so the confirmation is polled either way.
+function send(pane, text, confirmed) {
   const s = status(pane);
   if (!READY.has(s)) return 'busy';
   if (hasDraft(pane)) return 'draft';
-  const before = submitted(read(pane, 'recent-unwrapped', 200).split('\n'), text);
+  const before = { history: history(read(pane, 'recent-unwrapped', 200).split('\n')), stamp: confirmed.stamp?.() };
   herdrRaw(['agent', 'prompt', pane, text, '--wait', '--timeout', String(num('HERD_REFRESH_VERIFY_MS', 60000))]);
   const deadline = Date.now() + num('HERD_REFRESH_VERIFY_MS', 60000);
   for (;;) {
-    const lines = read(pane, 'recent-unwrapped', 200).split('\n');
-    const prompts = lines.map((l, i) => [l.trim(), i]).filter(([l]) => l.startsWith('❯'));
-    const last = prompts.length > 1 ? prompts[prompts.length - 2] : null;
-    if (submitted(lines, text) > before && last && last[0] === `❯ ${text}` && lines.slice(last[1] + 1).some((l) => done.test(l))) return 'ok';
+    if (confirmed(pane, before)) return 'ok';
     if (Date.now() >= deadline) return 'unconfirmed';
     sleep(num('HERD_REFRESH_POLL_MS', 1000));
   }
 }
 
-const UPDATED = /Updated \d+ marketplace/;
-const RELOADED = /Reloaded:/;
+// An update is confirmed by its stamp changing, never by the screen.
+const updated = (marketplace) => {
+  const c = (_pane, before) => { const now = stamp(marketplace); return now !== null && now !== before.stamp; };
+  c.stamp = () => stamp(marketplace);
+  return c;
+};
+
+// A reload is confirmed by a new `❯ /reload-plugins` line with `Reloaded:` below it, before the next submitted line.
+const reloaded = (pane, before) => {
+  const fresh = newLines(before.history, read(pane, 'recent-unwrapped', 200).split('\n'));
+  const at = fresh.findIndex((l) => l.trim() === '❯ /reload-plugins');
+  if (at < 0) return false;
+  const next = fresh.findIndex((l, i) => i > at && l.trim().startsWith('❯'));
+  return fresh.slice(at + 1, next < 0 ? undefined : next).some((l) => /Reloaded:/.test(l));
+};
 
 function defaultMarketplace() {
   const parts = path.resolve(__dirname).split(path.sep);
@@ -124,14 +168,14 @@ function run(opts) {
     const row = { pane: a.pane_id, name: a.name ?? null, update: 'skipped', reload: 'skipped' };
     panes.push(row);
     if (!updatedIn && !updateRunning) {
-      const u = send(a.pane_id, `/plugin marketplace update ${marketplace}`, UPDATED);
+      const u = send(a.pane_id, `/plugin marketplace update ${marketplace}`, updated(marketplace));
       if (u === 'busy' || u === 'draft') { row.reason = u === 'busy' ? 'busy' : 'draft in prompt'; continue; }
       row.update = u === 'ok' ? 'ok' : 'failed';
       if (u !== 'ok') { updateRunning = true; row.reason = 'no confirmation in the pane'; continue; }
       updatedIn = a.pane_id;
     } else if (updatedIn) row.update = 'not-needed';
     else { row.reason = 'marketplace update unconfirmed'; continue; }   // a reload now would load the old plugins
-    const r = send(a.pane_id, '/reload-plugins', RELOADED);
+    const r = send(a.pane_id, '/reload-plugins', reloaded);
     row.reload = r === 'ok' ? 'ok' : r === 'unconfirmed' ? 'failed' : 'skipped';
     if (row.reload === 'failed') row.reason = 'no confirmation in the pane';
     else if (r === 'busy' || r === 'draft') row.reason = r === 'busy' ? 'busy' : 'draft in prompt';
@@ -159,8 +203,8 @@ function self(opts) {
     const w = herdrRaw(['agent', 'wait', opts.pane, '--timeout', String(waitMs)], waitMs + 30000);
     if (w.status !== 0) out.reason = 'the session never settled';
     else {
-      const u = opts.update ? send(opts.pane, `/plugin marketplace update ${marketplace}`, UPDATED) : 'ok';
-      const r = u === 'ok' ? send(opts.pane, '/reload-plugins', RELOADED) : u;
+      const u = opts.update ? send(opts.pane, `/plugin marketplace update ${marketplace}`, updated(marketplace)) : 'ok';
+      const r = u === 'ok' ? send(opts.pane, '/reload-plugins', reloaded) : u;
       if (r === 'ok') out.status = 'ok';
       else out.reason = { busy: 'busy', draft: 'draft in prompt', unconfirmed: 'no confirmation in the pane' }[r];
     }

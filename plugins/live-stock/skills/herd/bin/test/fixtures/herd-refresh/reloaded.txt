@@ -1,5 +1,17 @@
-❯ /plugin marketplace update lafollett-labs-claude-plugins
-  ⎿  ✔ Updated 1 marketplace
+✻ Brewed for 5s · done 11:20 PM
+❯ what next
+  ⎿  working on it
+
 ❯ /reload-plugins
   ⎿  Reloaded: 15 plugins
+
+❯ /plugin marketplace update lafollett-labs-claude-plugins
+  ⎿  ✔ Updated 1 marketplace
+
+❯ /reload-plugins
+  ⎿  Reloaded: 15 plugins
+
+──────── lane ─
 ❯ 
+────────
+  footer

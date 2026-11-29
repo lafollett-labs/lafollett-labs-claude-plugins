@@ -1,5 +1,14 @@
+✻ Brewed for 5s · done 11:20 PM
+❯ what next
+  ⎿  working on it
+
 ❯ /reload-plugins
   ⎿  Reloaded: 15 plugins
+
 ❯ /reload-plugins
   ⎿  Reloaded: 15 plugins
+
+──────── lane ─
 ❯ 
+────────
+  footer

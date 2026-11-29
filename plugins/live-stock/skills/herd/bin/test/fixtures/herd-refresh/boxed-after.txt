@@ -1,0 +1,13 @@
+❯ /plugin marketplace update lafollett-labs-claude-plugins
+  ⎿  ✔ Updated 1 marketplace
+
+❯ /reload-plugins
+  ⎿  Reloaded: 15 plugins
+
+❯ /reload-plugins
+  ⎿  Reloaded: 15 plugins
+
+──────────── ToneGeek ─
+❯ 
+────────────
+  footer 11:30
