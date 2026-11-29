@@ -359,7 +359,7 @@ round_input = [{location, severity: f.severity_reported or f.severity, title, ca
 if session.ledger:
   write round_input as JSON to "{session.ledger_path}.round.json"
   session.convergence = stdout of
-    `node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/convergence.js" record --ledger "{session.ledger_path}" --target "$(git -C "{session.review_root}" rev-parse --abbrev-ref HEAD)" --round {session.round_n} --sha {session.head_sha} --gate "{session.gate}" --skip "{session.skip_rounds}" < "{session.ledger_path}.round.json"`
+    `node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/convergence.js" record --ledger "{session.ledger_path}" --target "$(git -C "{session.review_root}" rev-parse --abbrev-ref HEAD)" --round {session.round_n} --sha {session.head_sha} --gate "{session.gate}" --skip "{session.skip_rounds}" --lock-at {1 if session.engine == "native" else 2} < "{session.ledger_path}.round.json"`
   delete "{session.ledger_path}.round.json"
 
 if session.gate == "Gate 1" and not session.ledger:
@@ -415,7 +415,7 @@ elif d != "HUMAN_GATE" and session.verdict != "✅ APPROVED" and session.auto:
 elif d == "HUMAN_GATE" or session.verdict != "✅ APPROVED":
   q = "🛑 {session.gate_status}" if d == "HUMAN_GATE" else "🟡 {len(v.gating)} gating finding(s) open (listed above)"
   AskUserQuestion → "Round {session.round_n}: {q}. How to proceed?"; options:
-    (a) "remediate + re-review (recommended) — two consecutive clean rounds lock Gate 1"
+    (a) "remediate + re-review (recommended) — a clean round locks Gate 1 (two in a row with --engine pe)"
     if session.ledger: (b) "engineer override — proceed with findings open"   # a Staged / Files / Folder / Ad-hoc round is never part of Gate 1
     (c) "abort — the round is persisted; the gate stays OPEN"
   match user_response:
@@ -467,7 +467,7 @@ This table is the one gating definition; PE severity definitions supply rating c
 - **Gate 1 convergence is code** — `convergence.js` records every branch round and decides LOCKED / HUMAN_GATE / CONTINUE (round cap 8 per cycle, reopen-guard 2, MEDIUM floor for data-integrity/migration/auth/secrets); it never waives a finding, and controller errors fail closed to HUMAN_GATE. Staged Diff / Specific Files / Folder / Ad-hoc rounds never write the branch ledger.
 - **Gate 1 reviews live in the repo** — `docs/code-reviews/{key_slug}-code-review.md` and `-findings-ledger.json`, committed (those paths only) on the author's branch with an ordinary commit that CI runs on; never on the default branch, a detached HEAD, or for pasted code. **A Gate 2 round never commits or pushes**: it is the PR comment plus `gh pr review`, with the reviewer's own continuity in a local doc (review-store.md).
 - **A SHA gates by code** — two SHAs are one review target when `same_code` holds, so a review-doc commit never invalidates a lock, an approval, or a once-per-SHA comment.
-- **Gate 1 locks at 2 consecutive clean rounds**; **Gate 2 is MERGEABLE when every Gate 2 reviewer's latest GitHub review is APPROVED on code identical to the PR head and HEAD's checks passed or none reported**; an override needs mandatory pushback and is recorded by `review-file.js override`.
+- **Gate 1 locks at 1 clean round on the native engine, 2 consecutive with `--engine pe`**; **Gate 2 is MERGEABLE when every Gate 2 reviewer's latest GitHub review is APPROVED on code identical to the PR head and HEAD's checks passed or none reported**; an override needs mandatory pushback and is recorded by `review-file.js override`.
 - **Verdicts on GitHub** — every PR Review posts a summary comment; `gh pr review --approve | --request-changes` runs only when the reviewer is not the PR author.
 - **Standalone** — works without `deliver` and without GitHub for a branch review with a local story; deliver invokes review, review never requires deliver.
 - **Automated author review-loop replies are brief pointers** — use `assets/slack-templates.md` → **Author Review-Loop Reply**, only when a PR Announcement thread already exists and Slack is enabled.
