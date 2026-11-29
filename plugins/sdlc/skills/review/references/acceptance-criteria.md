@@ -34,7 +34,8 @@ elif session.story is null:       session.ac_conformance = "skipped — no issue
 else:
   session.ticket_acs = story_acs if story_acs else criteria(text)
   outside = issue.body if session.ac_source starts with "issue" else `git -C "{session.review_root}" show "origin/{target_branch}:{story_file}"`   # the ticket outside the diff; a missing file → null
-  marked(t, ac) = t marks ac "deferred to <#N | CODE | PR …>": a suffix on its own item, or a note naming it by AC number (alone, in a list or in a range; AC-n is criteria(t)[n], never the branch's n-th) or quoting it   # judged as the same criterion, never by position or exact wording
+  marked(t, ac) = t marks ac "deferred to <target>": a suffix on its own item, or a note naming it by AC number (alone, in a list or in a range; AC-n is the n-th item of criteria(t), counting from 1) or quoting it   # across text and outside, the same criterion is judged, never matched by position or exact wording
+  target = #N, a story code, PR #N or a PR URL; one naming this ticket (session.ticket_key, #{session.issue_number}, code) counts only with a later PR of it named ("PR 2", "second PR"), and never the PR under review
   for i, ac in enumerate(session.ticket_acs, start=1):
     if marked(text, ac) and marked(outside, ac):   # a deferral the diff adds, or one the delivering PR removes, does not count
       session.deferred_acs[i] = "deferred to {outside's target} — \"{outside's marking line, verbatim}\""
