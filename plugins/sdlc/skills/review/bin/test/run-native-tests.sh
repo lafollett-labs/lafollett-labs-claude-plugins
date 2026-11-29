@@ -134,6 +134,7 @@ printf '%s' "$out" > "$TMP/prior.json"
 check "--target keeps prior to that branch's rounds" "$(node "$CLI" prior --ledger "$LEDGER" --target feat/x)" 'o.prior.length === 1 && o.prior[0].title === "Unmet AC-3: no RangeError"'
 printf '%s' '{"target":"feat/old","rounds":[{"round":1,"findings":[{"file":"a.js","title":"Old bug","category":"correctness","severity":"HIGH","status":"OPEN"}]}]}' > "$TMP/legacy.json"
 check "a round with no target of its own counts under the ledger's target" "$(node "$CLI" prior --ledger "$TMP/legacy.json" --target feat/old)" 'o.prior.length === 1 && o.prior[0].title === "Old bug"'
+check "a round with no target of its own never counts under another branch" "$(node "$CLI" prior --ledger "$TMP/legacy.json" --target feat/new)" 'o.prior.length === 0'
 check "a branch with no rounds in the ledger inherits no prior findings" "$(node "$CLI" prior --ledger "$LEDGER" --target feat/x-part-2)" 'o.prior.length === 0'
 
 # --- parse ------------------------------------------------------------------------
