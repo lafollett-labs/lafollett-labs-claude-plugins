@@ -12,8 +12,8 @@
  *        prior?: [{ id, file, title }], planning_files?: [string], fix_diff?: string, rules_files?: [string] }.
  *        effort (low|medium|high|xhigh|max) wins over the tier map TRIVIAL→medium, STANDARD→high, DEEP→xhigh, and
  *        planning_files (epics, stories, ADRs) raise the mapped level to xhigh and add the planning rubric; ultra is
- *        refused. fix_diff (round 2+, "git diff <a>..<b>") makes a fix round: medium unless planning_files or effort say
- *        otherwise, the fix reviewed in full, important findings only; rules_files are repo rules to enforce. max_findings is a positive integer or
+ *        refused. fix_diff (round 2+, "git diff <a>..<b>") makes a fix round: medium unless DEEP, planning_files or effort
+ *        say otherwise; the fix is reviewed in full, elsewhere only important new findings; rules_files are repo rules to enforce. max_findings is a positive integer or
  *        "all" (default) and is always sent, because /code-review keeps the last choice. target is a branch,
  *        path or PR number. Prints { args, effort }.
  * prior  Reads the findings ledger's latest round and prints { prior: [{ id: "P<n>", file, title, category,
@@ -95,7 +95,7 @@ function buildArgs(input) {
   if (!(tier in TIER_EFFORT)) throw new CliError(`tier must be TRIVIAL, STANDARD or DEEP, got "${tier}"`);
   const planning = (Array.isArray(input.planning_files) ? input.planning_files : []).map(oneLine).filter(Boolean);
   const fixRound = input.fix_diff !== undefined && input.fix_diff !== null && input.fix_diff !== '';
-  let effort = planning.length ? 'xhigh' : fixRound ? 'medium' : TIER_EFFORT[tier];
+  let effort = planning.length || tier === 'DEEP' ? TIER_EFFORT.DEEP : fixRound ? 'medium' : TIER_EFFORT[tier];
   if (input.effort !== undefined && input.effort !== null && input.effort !== '') {
     const e = String(input.effort).toLowerCase();
     if (e === 'ultra') throw new CliError('ultra is the billed cloud review — run /code-review ultra yourself');
@@ -143,7 +143,7 @@ function buildArgs(input) {
   }
   if (input.fix_diff !== undefined && input.fix_diff !== null && input.fix_diff !== '') {
     if (!FIX_DIFF.test(String(input.fix_diff))) throw new CliError(`fix_diff must be "git diff <sha>..<sha>", got "${input.fix_diff}"`);
-    parts.push(`THIS IS A FIX ROUND: review \`${input.fix_diff}\` in full and the rest of the change only for important findings; report important findings only, no nits.`);
+    parts.push(`THIS IS A FIX ROUND: review \`${input.fix_diff}\` in full; elsewhere report only important new findings. Re-report every prior finding below that is still present, whatever its severity.`);
   }
   const prior = (input.prior || []).filter((p) => p && p.id && p.file && p.title);
   if (prior.length) {
