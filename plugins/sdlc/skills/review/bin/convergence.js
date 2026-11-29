@@ -8,13 +8,14 @@
  * and a pure termination policy over that ledger decides the Gate 1 outcome.
  *
  * Usage:
- *   node convergence.js record --ledger <path> --target <branch> --round <n> --sha <sha> [--gate "Gate 1"|"Gate 2"] [--skip <n,n>] [--lock-at 1|2]  < findings.json
+ *   node convergence.js record --ledger <path> --target <branch> --round <n> --sha <sha> [--gate "Gate 1"|"Gate 2"] [--skip <n,n>] [--engine native|pe]  < findings.json
  *   node convergence.js status --ledger <path> [--target <branch>] [--round <n>] [--skip <n,n>]
  *     --target: only that branch's rounds count toward locked / streak
  *     --round:  the round about to run — a round missing before it (errored, never recorded) breaks the lock
  *     --skip:   review-file round numbers that are not branch rounds (Staged / Files / Folder / Ad-hoc); missing from
  *               the ledger by design, so never a gap (may be empty)
- *     --lock-at: consecutive clean rounds that lock Gate 1 (default 2); recorded on the round, and status reads it there
+ *     --engine:  the review engine that produced the round; it picks the lock (LOCK_BY_ENGINE: native 1 clean round, pe 2
+ *               consecutive; omitted 2). The lock is recorded on the round, and status reads it there
  *
  *   findings.json = [{ location: "path:line", severity, title, category?, in_scope? }, ...]
  *
@@ -37,7 +38,8 @@ const path = require('path');
 
 const ROUND_CAP = 8; // Gate 1 rounds per cycle (a cycle restarts after each lock)
 const REOPEN_CAP = 2;
-const LOCK_AT = 2; // consecutive clean rounds that lock Gate 1
+const LOCK_AT = 2; // consecutive clean rounds that lock Gate 1 when the engine is not named
+const LOCK_BY_ENGINE = { native: 1, pe: 2 }; // the native /code-review round is the whole review; PE rounds confirm
 
 const SEVERITIES = ['INFO', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
 // Findings at or above MEDIUM gate the lock; the category floor lifts high-blast-radius findings to it.
@@ -69,7 +71,7 @@ function fingerprint(file, category, summary) {
 
 // Options each command accepts — anything else (a typo like --gat) fails closed, never defaults.
 const COMMAND_OPTS = {
-  record: new Set(['ledger', 'target', 'round', 'sha', 'gate', 'skip', 'lock-at']),
+  record: new Set(['ledger', 'target', 'round', 'sha', 'gate', 'skip', 'engine']),
   status: new Set(['ledger', 'target', 'round', 'skip']),
 };
 
@@ -304,8 +306,8 @@ function record(opts, stdin) {
   const skip = parseSkip(opts.skip);
   const gate = opts.gate ?? 'Gate 1';
   if (!GATES.has(gate)) throw new ControllerError(`--gate must be "Gate 1" or "Gate 2", got "${gate}"`);
-  const lockAt = opts['lock-at'] === undefined ? LOCK_AT : Number(opts['lock-at']);
-  if (lockAt !== 1 && lockAt !== 2) throw new ControllerError(`--lock-at must be 1 or 2, got "${opts['lock-at']}"`);
+  if (opts.engine !== undefined && !(opts.engine in LOCK_BY_ENGINE)) throw new ControllerError(`--engine must be native or pe, got "${opts.engine}"`);
+  const lockAt = opts.engine === undefined ? LOCK_AT : LOCK_BY_ENGINE[opts.engine];
   const { findings: incoming, notes } = parseFindings(stdin);
   const ledger = loadLedger(opts.ledger) ?? { schema_version: 1, target: opts.target, rounds: [] };
 
