@@ -5,7 +5,7 @@
  *
  * Usage:
  *   node native.js args                                < args.json
- *   node native.js prior --ledger <path>
+ *   node native.js prior --ledger <path> [--target <branch>]
  *   node native.js parse [--prior <path>] [--acs <path>] < reply.txt
  *
  * args   stdin: { tier, effort?, max_findings?, target?, root, scope, fix?, comment?, acs?: [string],
@@ -19,7 +19,8 @@
  *        path or PR number. Prints { args, effort }.
  * prior  Reads the findings ledger's latest round and prints { prior: [{ id: "P<n>", file, title, category,
  *        severity }] } for its OPEN code findings (acceptance-criteria findings keep a fixed identity);
- *        an absent ledger prints { prior: [] }.
+ *        an absent ledger prints { prior: [] }. --target: only that branch's rounds count, so a ledger an earlier
+ *        branch of the same ticket left never hands its findings on.
  * parse  stdin: the /code-review reply — a { findings, acs } object or a findings array, in the last ```json
  *        fence, else the first JSON value in the text, else "file:line — severity — summary" lines; "(none)" or
  *        an empty reply is zero findings. HTML entities are decoded in string values. Prints { findings, format }
@@ -174,7 +175,8 @@ function priorFromLedger(opts) {
   if (!opts.ledger) throw new CliError('prior needs --ledger <path>');
   if (!fs.existsSync(opts.ledger)) return { prior: [] };
   const ledger = readFile(opts.ledger, 'ledger');
-  const rounds = Array.isArray(ledger.rounds) ? ledger.rounds : [];
+  const rounds = (Array.isArray(ledger.rounds) ? ledger.rounds : [])
+    .filter((r) => opts.target === undefined || r.target === opts.target);
   const latest = rounds.reduce((a, r) => (!a || r.round > a.round ? r : a), null);
   const open = (latest?.findings || []).filter((f) => f.status === 'OPEN' && !String(f.file).startsWith('('));
   return {

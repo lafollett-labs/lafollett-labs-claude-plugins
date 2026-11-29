@@ -35,7 +35,7 @@ if session.native.comment and review_type != "PR Review":
 # every native.js call: exit 0 → its JSON; exit 3 (parse only) → retry below; any other exit → ❌ Error — {its error}; delete tmp; restore_stash(); STOP
 tmp = `mktemp -d`; prior_file = "{tmp}/prior.json"; acs_file = "{tmp}/acs.json"
 if session.ledger and session.round_n > 1:
-  `node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/native.js" prior --ledger "{session.ledger_path}"` > prior_file
+  `node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/native.js" prior --ledger "{session.ledger_path}" --target "$(git -C "{session.review_root}" rev-parse --abbrev-ref HEAD)"` > prior_file
 else:
   write {"prior": []} to prior_file
 acs = [("" if i in session.deferred_acs else ac) for i, ac in enumerate(session.ticket_acs, start=1)] if session.ac_conformance == "pending" else []   # a blank keeps the others' numbers
