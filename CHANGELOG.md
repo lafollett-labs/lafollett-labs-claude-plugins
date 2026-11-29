@@ -9,6 +9,13 @@ from the `changelog.d/` fragments: the heading is the marketplace version, and
 **Plugins** lists the plugin versions it bumped. Unreleased work lives in
 `changelog.d/`; never edit this file by hand.
 
+## [1.35.12] — 2026-11-29
+
+**Plugins:** sdlc 1.3.3
+
+### Fixed
+- **sdlc** review skips acceptance criteria marked deferred to another ticket both in the branch's ticket and outside the diff (the issue, or the target branch's story file). It lists them as ⏭️ deferred and keeps them open as advisory findings, so a split story's later criteria no longer block Gate 1.
+
 ## [1.35.11] — 2026-11-29
 
 **Plugins:** live-stock 0.2.4
