@@ -8,7 +8,7 @@ render its Template per its Variable Reference, § AC checklist and § Rules, bi
 
   {summary_bullets}   ← clustered from `git log --no-merges 'origin/{session.base_branch}..HEAD' --format=%s`;
                         also session.summary_bullets (Phase 8 reuses it)
-  {ac_checklist}      ← ac_md's acceptance criteria (its "Acceptance Criteria" / "Expected Behavior" section's items, else its Gherkin scenario titles), marked from {session.review_file}'s latest AC conformance table
+  {ac_checklist}      ← ac_md's acceptance criteria (its Gherkin scenario titles if it has any, else its "Acceptance Criteria" / "Expected Behavior" section's items), marked from {session.review_file}'s latest AC conformance table
   {review_line}       ← session.review_present, session.review_round_n, session.review_verdict;
                         review_url = https://github.com/{session.repo}/blob/{session.branch}/{session.review_file}
   {advisory_findings} ← session.review_advisory, one "- [{f.severity}] {f.id}: {f.title} — `{f.location}`" line each

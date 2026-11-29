@@ -279,10 +279,8 @@ check_build_output() {
   ac="$root/skills/review/references/acceptance-criteria.md"
   grep -qF 'if story_acs:      text = contents(story_file)' "$ac" || echo "review: acceptance criteria not read from the branch's story file first"
   grep -qF 'elif issue:        text = issue.body' "$ac" || echo "review: no fallback to the issue when the story file states no criteria"
-  grep -qF 'session.ac_dropped = [base_acs[i] for i, t in enumerate(base_texts) if t not in branch_texts]' "$ac" || echo "review: criteria the branch dropped are not reported"
   grep -qF '(each whole scenario, its steps included)' "$ac" || echo "review: a Gherkin criterion is judged by its title alone"
-  grep -qF 'target_branch = session.pr_base or b.base' "$root/skills/review/SKILL.md" || echo "review: --branch-diff ignores the open PR's base"
-  grep -qF 'native.js" ac-key` < session.ticket_acs' "$root/skills/review/references/legitimacy-gate.md" || echo "review: the PE path does not name unmet criteria with native.js ac-key"
+  grep -qF "session.base_pr if session.base_pr else" "$root/skills/review/SKILL.md" || echo "review: --branch-diff ignores the open PR's base"
   grep -qF "that m.issues maps to session.issue_number" "$root/skills/pull-request/SKILL.md" || echo "pull-request: an issue-keyed branch never finds its story file"
   grep -qF 'acceptance-criteria.md` and run it' "$root/skills/review/SKILL.md" || echo "review: Phase 1 does not load acceptance-criteria.md"
   grep -qF 'if labels or session.status_labels_ok is unbound: session.status_labels_ok = false' "$root/references/github-preflight.md" || echo "preflight: labels = false resets status_labels_ok"
@@ -990,14 +988,10 @@ mutant ac-file-not-loaded \
   'grepvall "acceptance-criteria.md\` and run it"' 'review: Phase 1 does not load acceptance-criteria.md'
 mutant branch-diff-silent \
   'grepvall "if session.branch_diff and review_type != \"Branch Diff\": ⚠️ Warning"' 'review: an ignored --branch-diff is silent'
-mutant ac-drop-silent \
-  'grepvall "session.ac_dropped = [base_acs[i] for i, t in enumerate(base_texts) if t not in branch_texts]"' 'review: criteria the branch dropped are not reported'
 mutant ac-title-only \
   'sedall "s/(each whole scenario, its steps included)/(each scenario title line)/"' 'review: a Gherkin criterion is judged by its title alone'
 mutant branch-diff-base \
-  'sedall "s/target_branch = session.pr_base or b.base/target_branch = b.base/"' "review: --branch-diff ignores the open PR's base"
-mutant pe-ac-key-dropped \
-  'grepvall "native.js\" ac-key\` < session.ticket_acs"' 'review: the PE path does not name unmet criteria with native.js ac-key'
+  'grepvall "session.base_pr if session.base_pr else"' "review: --branch-diff ignores the open PR's base"
 mutant pr-issue-story-file \
   'grep -vF "that m.issues maps to session.issue_number" skills/pull-request/SKILL.md > t && mv t skills/pull-request/SKILL.md' 'pull-request: an issue-keyed branch never finds its story file'
 mutant preflight-resets-labels \

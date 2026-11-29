@@ -210,7 +210,7 @@ check "a satisfied verdict without a citation is not-verifiable" "$out" \
 check "an Unmet AC-N finding marks that criterion not-satisfied" "$out" \
   'o.ac_results[2].status === "not-satisfied" && o.ac_results[2].evidence === "discount.js:3 — Unmet AC-4: negative totals return 0"'
 check "an unmet criterion becomes the fixed-identity Phase 5.5 finding, not a code finding" "$out" \
-  '((f) => f.length === 1 && f[0].title === "Unmet acceptance criterion: a negative total throws a RangeError" && f[0].severity === "HIGH" && f[0].in_scope === true
+  '((f) => f.length === 1 && f[0].title === "Unmet acceptance criterion #4" && f[0].severity === "HIGH" && f[0].in_scope === true
    && f[0].domains.join() === "Acceptance Criteria" && f[0].category === "correctness")(o.findings.filter((x) => x.location === "(acceptance-criteria)"))
    && !o.findings.some((x) => x.title.startsWith("Unmet AC"))'
 check "a secrets finding reported as a nit is floored to MEDIUM" "$out" \
@@ -219,40 +219,8 @@ out="$(parse '```json
 {"findings": [], "acs": [{"ac":1,"status":"not-satisfied","evidence":"discount.js:3 has no branch for it"}]}
 ```' --acs "$TMP/acs.json")"
 check "a cited not-satisfied verdict alone also yields the AC finding; missing verdicts are not-verifiable" "$out" \
-  'o.findings.length === 1 && o.findings[0].title === "Unmet acceptance criterion: orders over $100 get 10% off" && o.findings[0].description.startsWith("AC #1: ") && o.ac_results[2].status === "not-verifiable"'
+  'o.findings.length === 1 && o.findings[0].title === "Unmet acceptance criterion #1" && o.ac_results[2].status === "not-verifiable"'
 check "without --acs there is no ac_results" "$(parse '[]')" '!("ac_results" in o)'
-out="$(printf '%s' '["### Scenario: totals never negative","Scenario Outline: totals never negative","1. [x] totals never negative","**Scenario:** totals never negative","Example: totals never negative","Scenario Template: totals never negative\nGiven x\nThen y"]' | node "$CLI" ac-key)"
-check "ac-key strips headings, bold, Gherkin keywords, numbers and boxes, and keys on the first line" "$out" \
-  'o.keys.length === 6 && o.keys.every((k) => k === "totals never negative")'
-out="$(printf '%s' '["### Scenario: save\nThen a message shows and nothing is saved","- [x] Scenario: SAVE\nThen a message shows and nothing is saved","Scenario: save\nThen a message shows and the old email is kept"]' | node "$CLI" ac-text)"
-check "ac-text compares whole criteria: a box or case edit matches, a changed step does not" "$out" \
-  'o.texts[0] === o.texts[1] && o.texts[0] !== o.texts[2]'
-Z="$(printf 'z%.0s' $(seq 1 110))"
-check "ac-key hashes a long criterion's case-folded, NFKC text" \
-  "$(printf '%s' "[\"$Z Users caf\u00e9\",\"$Z users cafe\u0301\"]" | node "$CLI" ac-key)" 'o.keys[0] === o.keys[1] && /… #[0-9a-f]{8}$/.test(o.keys[0])'
-out="$(printf '%s' '{"a":1}' | node "$CLI" ac-key)"; code=$?
-exits "ac-key on a non-array exits 2" 2 "$code"
-printf '%s' '["the discount never exceeds $50","orders over $100 get 10% off"]' > "$TMP/acs-reordered.json"
-out="$(parse '```json
-{"findings": [], "acs": [{"ac":2,"status":"not-satisfied","evidence":"discount.js:3 has no branch for it"}]}
-```' --acs "$TMP/acs-reordered.json")"
-check "a reordered criterion keeps its finding title (the text, not the index)" "$out" \
-  'o.findings.length === 1 && o.findings[0].title === "Unmet acceptance criterion: orders over $100 get 10% off" && o.findings[0].description.startsWith("AC #2: ")'
-printf '%s' '["'"$(printf 'x%.0s' $(seq 1 130))"'"]' > "$TMP/acs-long.json"
-out="$(parse '```json
-{"findings": [], "acs": [{"ac":1,"status":"not-satisfied","evidence":"a.js:1 missing"}]}
-```' --acs "$TMP/acs-long.json")"
-check "a long criterion keeps 90 characters and a hash of the full text" "$out" \
-  '/^Unmet acceptance criterion: x{90}… #[0-9a-f]{8}$/.test(o.findings[0].title)'
-long_title() { printf '%s' "[\"$1\"]" > "$TMP/acs-one.json"
-  parse '```json
-{"findings": [], "acs": [{"ac":1,"status":"not-satisfied","evidence":"a.js:1 missing"}]}
-```' --acs "$TMP/acs-one.json" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).findings[0].title))'; }
-X90="$(printf 'y%.0s' $(seq 1 95))"
-check "two long criteria sharing a prefix keep apart" "{\"a\":\"$(long_title "${X90} then A happens")\",\"b\":\"$(long_title "${X90} then B happens")\"}" 'o.a !== o.b'
-check "a ticked box, list marker and Scenario: prefix do not change the title" \
-  "{\"a\":\"$(long_title '- [ ] totals never negative')\",\"b\":\"$(long_title '- [x] totals never negative')\",\"c\":\"$(long_title 'Scenario: totals never negative')\"}" \
-  'o.a === "Unmet acceptance criterion: totals never negative" && o.a === o.b && o.b === o.c'
 out="$(parse '[]' --acs "$TMP/nope.json")"; code=$?
 exits "an unreadable --acs file exits 2" 2 "$code"
 check "prior skips acceptance-criteria findings (their identity is fixed)" "$(

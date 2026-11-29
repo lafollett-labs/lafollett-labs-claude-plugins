@@ -7,8 +7,6 @@
  *   node native.js args                                < args.json
  *   node native.js prior --ledger <path>
  *   node native.js parse [--prior <path>] [--acs <path>] < reply.txt
- *   node native.js ac-key                              < criteria.json
- *   node native.js ac-text                             < criteria.json
  *
  * args   stdin: { tier, effort?, max_findings?, target?, root, scope, fix?, comment?, acs?: [string],
  *        prior?: [{ id, file, title }], planning_files?: [string], fix_diff?: string, rules_files?: [string] }.
@@ -20,12 +18,6 @@
  * prior  Reads the findings ledger's latest round and prints { prior: [{ id: "P<n>", file, title, category,
  *        severity }] } for its OPEN code findings (acceptance-criteria findings keep a fixed identity);
  *        an absent ledger prints { prior: [] }.
- * ac-key stdin: a JSON array of criteria. Prints { keys: [string] }, each criterion's finding key: its first line,
- *        NFKC, a leading heading, list marker, checkbox, bold and Scenario / Scenario Outline / Scenario Template /
- *        Example keyword stripped; over 100 characters, its first 90 and "… #" plus 8 hex of the sha1 of its
- *        case-folded text. Both engines name an unmet criterion "Unmet acceptance criterion: <key>".
- * ac-text stdin: a JSON array of criteria. Prints { texts: [string] }: each whole criterion, steps included, with
- *        the same marker stripping, case-folded and whitespace-collapsed, for comparing criteria across branches.
  * parse  stdin: the /code-review reply — a { findings, acs } object or a findings array, in the last ```json
  *        fence, else the first JSON value in the text, else "file:line — severity — summary" lines; "(none)" or
  *        an empty reply is zero findings. HTML entities are decoded in string values. Prints { findings, format }
@@ -270,32 +262,15 @@ function categoryOf(it, file, severity) {
   return TEST_FILE.test(file) ? 'test-coverage' : severity === 'LOW' ? 'general' : 'correctness';
 }
 
-const AC_MARKERS = /^(?:#{1,6}\s+)?(?:[-*+]\s+|\d+[.)]\s+)?(?:\[[ xX]\]\s*)?(?:\*\*)?(?:(?:Scenario(?: Outline| Template)?|Example):\s*(?:\*\*)?\s*)?/i;
-const acStrip = (s) => oneLine(String(s ?? '').normalize('NFKC')).replace(AC_MARKERS, '');
-
-function acKey(ac) {
-  const first = String(ac ?? '').split('\n').find((l) => l.trim()) ?? '';
-  const s = acStrip(first);
-  const cp = Array.from(s);
-  if (cp.length <= 100) return s;
-  const h = require('crypto').createHash('sha1').update(s.toLowerCase()).digest('hex').slice(0, 8);
-  return cp.slice(0, 90).join('') + '… #' + h;
-}
-
-function acList(list, command) {
-  if (!Array.isArray(list)) throw new CliError(`${command} stdin must be a JSON array of criteria`);
-  return list;
-}
-
 function acFinding(r) {
   return {
     severity: 'HIGH',
     in_scope: true,
-    title: `Unmet acceptance criterion: ${acKey(r.ac)}`,
+    title: `Unmet acceptance criterion #${r.index}`,
     category: 'correctness',
     location: '(acceptance-criteria)',
     domains: ['Acceptance Criteria'],
-    description: `AC #${r.index}: ${r.ac} — proof: ${r.evidence}`,
+    description: `${r.ac} — proof: ${r.evidence}`,
     recommendation: `Implement to satisfy AC #${r.index}, or record an engineer override (Phase 6).`,
     verification_receipt: r.evidence,
   };
@@ -368,9 +343,7 @@ function main() {
     if (command === 'args') out = buildArgs(readJson(readStdin(), 'stdin'));
     else if (command === 'prior') out = priorFromLedger(opts);
     else if (command === 'parse') out = parseReply(readStdin(), opts);
-    else if (command === 'ac-key') out = { keys: acList(readJson(readStdin(), 'stdin'), command).map(acKey) };
-    else if (command === 'ac-text') out = { texts: acList(readJson(readStdin(), 'stdin'), command).map((a) => acStrip(a).toLowerCase()) };
-    else throw new CliError(`unknown command "${command ?? ''}" (expected args | prior | parse | ac-key | ac-text)`);
+    else throw new CliError(`unknown command "${command ?? ''}" (expected args | prior | parse)`);
     process.stdout.write(JSON.stringify(out) + '\n');
   } catch (e) {
     const message = e instanceof CliError || e instanceof Unreadable ? e.message : `unexpected failure: ${e.message}`;

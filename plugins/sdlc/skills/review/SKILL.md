@@ -91,7 +91,7 @@ match user_request:
     read ${CLAUDE_PLUGIN_ROOT}/skills/review/references/worktree-cleanup.md and run its Cleanup procedure
     exit                                        # no review runs
   case "review my branch" | "review this PR" | "/sdlc:review" if session.branch_diff:
-    review_type = "Branch Diff"; session.pr_base = open PR's baseRefName from `gh pr list --head "{current_branch}" --state open --json baseRefName --jq '.[0].baseRefName // empty'` if session.gh_ok and safe_branch, else null
+    review_type = "Branch Diff"; session.base_pr = `gh pr list --head "{current_branch}" --state open --json number --jq '.[0].number // empty'` if session.gh_ok and safe_branch, else null   # empty or an error → null
   case "review my branch" | "review this PR" | "/sdlc:review":
     open_prs = `gh pr list --head "{current_branch}" --state open --json number,title,baseRefName` parsed as an array if session.gh_ok and safe_branch (error or bad JSON → []), else []
     {number, title, baseRefName} = open_prs[0]
@@ -101,7 +101,7 @@ match user_request:
       AskUserQuestion → "Branch {current_branch} has open PR #{number} '{title}' → {baseRefName} — review which?"; options:
         (a) "PR Review — review PR #{number} (gate per Gate detection; Gate 2 if you are not the author)"
         (b) "Branch Diff — local diff vs its base (Gate 1)"
-      review_type = "PR Review" (pr_number = number) if (a) else "Branch Diff"
+      review_type = "PR Review" (pr_number = number) if (a) else "Branch Diff"; session.base_pr = number if (b) else null
     else:
       review_type = "Branch Diff"
   case "review PR #N" | <GitHub pull-request URL>:  review_type = "PR Review"; pr_number = parse(N)
@@ -140,9 +140,9 @@ if review_type == "PR Review":
   if session.isolation == "in-place":
     run checkout.md § In-place checkout
 else:
-  b = node "${CLAUDE_PLUGIN_ROOT}/bin/git-conventions.js" base --branch "{current_branch}"   # {base, source}: sdlc-base config, origin/HEAD, main
+  b = node "${CLAUDE_PLUGIN_ROOT}/bin/git-conventions.js" base {'--pr ' + session.base_pr if session.base_pr else '--branch "' + current_branch + '"'}   # {base, source}: the open PR's base, else sdlc-base config, origin/HEAD, main
   if exit != 0: ❌ Error — {b.error}; STOP
-  target_branch = session.pr_base or b.base
+  target_branch = b.base
   if review_type == "Branch Diff" and current_branch == target_branch:
     🛑 {current_branch} is the base branch — ask which branch to review; do NOT proceed
   if review_type in ["Branch Diff", "Staged Diff"] and `git fetch origin "{target_branch}"` fails:
@@ -168,7 +168,7 @@ session.name = kb.key_slug if kb.key_slug   # file and worktree names
 
 ### Ticket + acceptance criteria
 
-Read `${CLAUDE_PLUGIN_ROOT}/skills/review/references/acceptance-criteria.md` and run it: it binds `session.story`, `session.ticket_type`, `session.ticket_acs`, `session.ac_source`, `session.ac_dropped` and `session.ac_conformance`.
+Read `${CLAUDE_PLUGIN_ROOT}/skills/review/references/acceptance-criteria.md` and run it: it binds `session.story`, `session.ticket_type`, `session.ticket_acs`, `session.ac_source` and `session.ac_conformance`.
 
 ### Scope classification
 
@@ -230,7 +230,7 @@ else:
 
 ### Banner
 
-Display before any review work. The PR / Source / Target / Merge-base rows render only for PR Review, Isolation only in worktree mode, Routing only when judgment re-routed a file. `ac_check_row` is `"{len(session.ticket_acs)} criteria from {session.ticket_key} ({session.ac_source}){'; ' + len(session.ac_dropped) + ' changed from ' + target_branch if session.ac_dropped}"` when `session.ac_conformance == "pending"`, else the skip-reason verbatim.
+Display before any review work. The PR / Source / Target / Merge-base rows render only for PR Review, Isolation only in worktree mode, Routing only when judgment re-routed a file. `ac_check_row` is `"{len(session.ticket_acs)} criteria from {session.ticket_key} ({session.ac_source})"` when `session.ac_conformance == "pending"`, else the skip-reason verbatim.
 
 ```text
 ┌─ REVIEW SCOPE ──────────────────────────
