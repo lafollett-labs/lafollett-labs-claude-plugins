@@ -64,6 +64,8 @@ function reload(pane) {
   const s = status(pane);
   if (!READY.has(s)) return { reload: 'skipped', reason: `not ready (${s})` };
   if (hasDraft(pane)) return { reload: 'skipped', reason: 'draft in prompt' };
+  // herdr itself refuses (agent_blocked) a pane at an approval or question dialog before sending any input, so a
+  // dialog that opens after the status read still gets no keys; that refusal reports as failed.
   const r = herdrRaw(['agent', 'prompt', pane, '/reload-plugins']);
   return r.status === 0 ? { reload: 'sent' } : { reload: 'failed', reason: (r.stderr || '').trim().split('\n')[0] || `herdr exit ${r.status}` };
 }
