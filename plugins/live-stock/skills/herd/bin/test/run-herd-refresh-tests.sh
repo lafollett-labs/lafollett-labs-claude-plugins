@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Fixture tests for herd-refresh.js run | self: the CLI marketplace update, which panes get /reload-plugins, and the
-# self run. herdr and claude are stubs; no live session is touched.
+# Fixture tests for herd-refresh.js run: the CLI marketplace update and which panes get /reload-plugins.
+# herdr and claude are stubs; no live session is touched.
 # No network. No npm packages — bash + node only. Exit 0 = all cases pass, 1 = any fail.
 set -u
 
@@ -37,24 +37,24 @@ newcase() {
   for r in "$@"; do printf '%s\n' "$r" >> "$CASE/fx/herdr-routes"; done
 }
 T="$(printf '\t')"
-refresh() { PATH="$CASE/bin:$PATH" HERD_FIXTURES="$CASE/fx" HERDR_PANE_ID=w9:p1 HERD_REFRESH_SPAWN=0 node "$CLI" "$@" 2>/dev/null; }
+refresh() { PATH="$CASE/bin:$PATH" HERD_FIXTURES="$CASE/fx" HERDR_PANE_ID=w9:p1 node "$CLI" "$@" 2>/dev/null; }
 calls() { printf '[%s]' "$(paste -sd, - < "$CASE/fx/herdr-calls.log")"; }
 yes_if() { if "$@"; then echo true; else echo false; fi; }
 
 # --- run ---------------------------------------------------------------------------
-newcase "agent list${T}agents.json" "agent prompt${T}ok.json" "agent get w4:p1${T}get-working.json" "agent get${T}get-idle.json" \
+newcase "agent list${T}agents.json" "agent prompt${T}ok.json" "agent get w4:p1${T}get-blocked.json" "agent get w2:p1${T}get-working.json" "agent get${T}get-idle.json" \
   "agent read w3:p1${T}prompt-draft.txt" "agent read${T}prompt-empty.txt"
 out="$(refresh run --marketplace lafollett-labs-claude-plugins)"
 check "the marketplace is updated through the claude CLI" "o.update.ok === true && o.update.output === 'update output'" "$out"
 check "the CLI ran once with the marketplace name" \
   "$(yes_if [ "$(cat "$CASE/fx/claude-calls.log")" = 'plugin marketplace update lafollett-labs-claude-plugins' ])" "{}"
-check "idle and done panes with an empty prompt are reloaded" "o.panes[0].reload === 'sent' && o.panes[1].reload === 'sent'" "$out"
+check "idle, done and working panes with an empty prompt are reloaded (working queues it)" "o.panes[0].reload === 'sent' && o.panes[1].reload === 'sent'" "$out"
 check "a pane with a draft is skipped" "o.panes[2].reload === 'skipped' && o.panes[2].reason === 'draft in prompt'" "$out"
-check "a busy pane is skipped" "o.panes[3].reload === 'skipped' && o.panes[3].reason === 'busy (working)'" "$out"
-check "non-claude agents and this pane are not listed" "o.panes.length === 4 && !o.panes.some((p) => p.pane === 'w5:p1' || p.pane === 'w9:p1')" "$out"
-check "this pane gets a self run" "o.self.pane === 'w9:p1'" "$out"
-check "only /reload-plugins is typed, and only into the ready panes" \
-  "o.filter((a) => a[1] === 'prompt').map((a) => a[2] + ' ' + a[3]).join() === 'w1:p1 /reload-plugins,w2:p1 /reload-plugins'" "$(calls)"
+check "a blocked pane is skipped: its dialog would take the keys" "o.panes[3].reload === 'skipped' && o.panes[3].reason === 'not ready (blocked)'" "$out"
+check "non-claude agents are not listed" "o.panes.length === 5 && !o.panes.some((p) => p.pane === 'w5:p1')" "$out"
+check "this pane is reloaded last" "o.panes[4].pane === 'w9:p1' && o.panes[4].self === true && o.panes[4].reload === 'sent'" "$out"
+check "only /reload-plugins is typed, and never into the draft or blocked panes" \
+  "o.filter((a) => a[1] === 'prompt').map((a) => a[2] + ' ' + a[3]).join() === 'w1:p1 /reload-plugins,w2:p1 /reload-plugins,w9:p1 /reload-plugins'" "$(calls)"
 check "status and the prompt line are read right before each send" \
   "o.findIndex((a) => a[1] === 'prompt' && a[2] === 'w2:p1') - o.findIndex((a) => a[1] === 'get' && a[2] === 'w2:p1') === 2" "$(calls)"
 
@@ -71,22 +71,6 @@ out="$(refresh run --marketplace 'bad name;rm')"; code=$?
 check "a bad marketplace name exits 2 with an error" "o.error && $code === 2" "$out"
 out="$(refresh run)"; code=$?
 check "outside an installed plugin --marketplace is required" "/--marketplace is required/.test(o.error) && $code === 2" "$out"
-
-# --- self --------------------------------------------------------------------------
-newcase "agent wait${T}ok.json" "agent get${T}get-idle.json" "agent read${T}prompt-empty.txt" "agent prompt${T}ok.json"
-out="$(refresh self --pane w9:p1)"
-check "self waits, then reloads" "o.pane === 'w9:p1' && o.reload === 'sent'" "$out"
-check "self waits for the pane before typing" "o[0][1] === 'wait' && o[0][2] === 'w9:p1'" "$(calls)"
-
-newcase "agent wait${T}ok.json" "agent get${T}get-idle.json" "agent read${T}prompt-draft.txt" "notification show${T}ok.json"
-out="$(refresh self --pane w9:p1)"; code=$?
-check "self refuses a draft and types nothing" "o.reload === 'skipped' && o.reason === 'draft in prompt' && $code === 2" "$out"
-check "self sent no prompt on a draft, and posted a notification" \
-  "!o.some((a) => a[1] === 'prompt') && o.some((a) => a[0] === 'notification' && a[1] === 'show')" "$(calls)"
-
-newcase "agent wait${T}EXIT:1" "notification show${T}ok.json"
-out="$(refresh self --pane w9:p1)"; code=$?
-check "self types nothing when the wait fails" "o.reason === 'the session never settled' && $code === 2" "$out"
 
 echo "=================================="
 echo "$total checks, $fails failed"
