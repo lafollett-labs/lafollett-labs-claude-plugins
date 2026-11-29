@@ -359,7 +359,7 @@ round_input = [{location, severity: f.severity_reported or f.severity, title, ca
 if session.ledger:
   write round_input as JSON to "{session.ledger_path}.round.json"
   session.convergence = stdout of
-    `node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/convergence.js" record --ledger "{session.ledger_path}" --target "$(git -C "{session.review_root}" rev-parse --abbrev-ref HEAD)" --round {session.round_n} --sha {session.head_sha} --gate "{session.gate}" --skip "{session.skip_rounds}" --lock-at {1 if session.engine == "native" else 2} < "{session.ledger_path}.round.json"`
+    `node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/convergence.js" record --ledger "{session.ledger_path}" --target "$(git -C "{session.review_root}" rev-parse --abbrev-ref HEAD)" --round {session.round_n} --sha {session.head_sha} --gate "{session.gate}" --skip "{session.skip_rounds}" --engine {session.engine} < "{session.ledger_path}.round.json"`
   delete "{session.ledger_path}.round.json"
 
 if session.gate == "Gate 1" and not session.ledger:

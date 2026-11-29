@@ -9,6 +9,26 @@ from the `changelog.d/` fragments: the heading is the marketplace version, and
 **Plugins** lists the plugin versions it bumped. Unreleased work lives in
 `changelog.d/`; never edit this file by hand.
 
+## [1.35.9] — 2026-11-29
+
+**Plugins:** live-stock 0.2.2, sdlc 1.3.2
+
+### Changed
+- **live-stock** lane prompts re-review an open PR's branch with `/sdlc:review --auto --branch-diff`, so a restarted lane and a findings fix run unattended instead of stopping at review's interactive branch-or-PR question.
+
+### Deprecated
+- **sdlc** `sdlc:review`'s PE engine (`--engine pe`, or `review.engine: "pe"`) prints a deprecation warning and will be removed in a future release; the default native `/code-review` engine replaces it. Ad-hoc pasted-code reviews still use the PE agents until native has a path for them.
+
+### Fixed
+- **sdlc** the Gate 1 lock rule lives in `convergence.js`: `record --engine native|pe` names the engine that produced the round and the script picks its lock (native one clean round, pe two; unnamed two). The `--lock-at` flag is removed. Auto mode's safety check blocked it as an agent loosening its own gate.
+
+## [1.35.8] — 2026-11-29
+
+**Plugins:** live-stock 0.2.1
+
+### Fixed
+- **live-stock** `herd refresh` updates the marketplace with `claude plugin marketplace update` instead of typing it into a pane, so a working refresh is no longer reported as failed; reloads are sent only to idle panes with an empty prompt.
+
 ## [1.35.7] — 2026-11-29
 
 **Plugins:** live-stock 0.2.0

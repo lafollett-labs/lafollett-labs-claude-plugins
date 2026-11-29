@@ -524,23 +524,29 @@ check "skip: an unskipped missing round is still a gap" "$(jget "$OUT" 'j.decisi
 printf '[]' | node "$CTL" record --ledger "$L" --target feat/42-t --round 5 --sha sha5 --skip 'x' >/dev/null 2>&1
 check "skip: a malformed list fails closed (exit 2)" "$?" "2"
 
-# --- --lock-at: the native engine locks on one clean round ---
+# --- --engine: the native engine locks on one clean round, pe and an unnamed engine on two ---
 L="$WORK/lock1.json"
-OUT="$(printf '%s' "[$(f a.js:1 MEDIUM 'Real defect')]" | node "$CTL" record --ledger "$L" --target feat/42-t --round 1 --sha sha1 --lock-at 1 2>/dev/null)"
-check "lock-at 1: a dirty round continues" "$(jget "$OUT" 'j.decision')" "CONTINUE"
-OUT="$(printf '[]' | node "$CTL" record --ledger "$L" --target feat/42-t --round 2 --sha sha2 --lock-at 1 2>/dev/null)"
-check "lock-at 1: the first clean round locks" "$(jget "$OUT" 'j.decision')" "LOCKED"
-check "lock-at 1: the round records its lock_at" "$(jget "$(cat "$L")" 'j.rounds[1].lock_at')" "1"
-check "lock-at 1: status reads the lock from the round" "$(jget "$(node "$CTL" status --ledger "$L" 2>/dev/null)" 'j.locked')" "true"
+OUT="$(printf '%s' "[$(f a.js:1 MEDIUM 'Real defect')]" | node "$CTL" record --ledger "$L" --target feat/42-t --round 1 --sha sha1 --engine native 2>/dev/null)"
+check "engine native: a dirty round continues" "$(jget "$OUT" 'j.decision')" "CONTINUE"
+OUT="$(printf '[]' | node "$CTL" record --ledger "$L" --target feat/42-t --round 2 --sha sha2 --engine native 2>/dev/null)"
+check "engine native: the first clean round locks" "$(jget "$OUT" 'j.decision')" "LOCKED"
+check "engine native: the round records its lock_at" "$(jget "$(cat "$L")" 'j.rounds[1].lock_at')" "1"
+check "engine native: status reads the lock from the round" "$(jget "$(node "$CTL" status --ledger "$L" 2>/dev/null)" 'j.locked')" "true"
 L="$WORK/lock2.json"
 rec "$L" 1 "[]"
-check "default lock-at 2: one clean round does not lock" "$(jget "$OUT" 'j.decision')" "CONTINUE"
-check "default lock-at 2: the round records lock_at 2" "$(jget "$(cat "$L")" 'j.rounds[0].lock_at')" "2"
-for bad in 0 3 x; do
-  printf '[]' | node "$CTL" record --ledger "$WORK/lockbad.json" --target t --round 1 --sha s --lock-at "$bad" >/dev/null 2>&1
-  check "lock-at $bad fails closed (exit 2)" "$?" "2"
+check "no engine named: one clean round does not lock" "$(jget "$OUT" 'j.decision')" "CONTINUE"
+check "no engine named: the round records lock_at 2" "$(jget "$(cat "$L")" 'j.rounds[0].lock_at')" "2"
+L="$WORK/lockpe.json"
+printf '[]' | node "$CTL" record --ledger "$L" --target feat/42-t --round 1 --sha sha1 --engine pe >/dev/null 2>&1
+OUT="$(printf '[]' | node "$CTL" record --ledger "$L" --target feat/42-t --round 2 --sha sha2 --engine pe 2>/dev/null)"
+check "engine pe: two clean rounds lock, recorded as lock_at 2" "$(jget "$OUT" 'j.decision'):$(jget "$(cat "$L")" 'j.rounds[0].lock_at')" "LOCKED:2"
+for bad in x 1 NATIVE toString __proto__ constructor; do
+  printf '[]' | node "$CTL" record --ledger "$WORK/lockbad.json" --target t --round 1 --sha s --engine "$bad" >/dev/null 2>&1
+  check "engine $bad fails closed (exit 2)" "$?" "2"
 done
-check "a bad lock-at writes no ledger" "$([ -e "$WORK/lockbad.json" ] && echo yes || echo no)" "no"
+printf '[]' | node "$CTL" record --ledger "$WORK/lockbad.json" --target t --round 1 --sha s --lock-at 1 >/dev/null 2>&1
+check "the old --lock-at flag is refused (exit 2)" "$?" "2"
+check "a bad engine writes no ledger" "$([ -e "$WORK/lockbad.json" ] && echo yes || echo no)" "no"
 
 echo "=================================="
 echo "$total checks, $fails failed"
