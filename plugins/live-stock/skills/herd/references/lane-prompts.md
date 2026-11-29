@@ -26,7 +26,7 @@ You are <lane>. You are already on branch <branch> in a dedicated worktree. Impl
 Sent to a new session in the lane's pane. The session has no memory; it rebuilds from git state, the story and the PR.
 
 ```text
-You are <lane>, restarted in a fresh session. Work on <KEY> in this worktree, on branch <branch>; never check out the base branch or cut another branch. Rebuild your position before acting: read the story in full, run git status and git log origin/<base>..HEAD, and read the PR if one exists (<PR>). Continue from the first step of /sdlc:implement, /sdlc:review --auto <reviewers-flag> (to a Gate 1 lock, remediating every in-scope MEDIUM+; once the PR is open, re-lock with /sdlc:review <reviewers-flag> as Branch Diff, without --auto) and /sdlc:pull-request (reviewer <reviewer>, through its Copilot review and, when Slack is enabled, its Slack PR announcement) that is not yet done; report the PR and the announcement's Slack link. Stay inside the story's scope. Stop and report at each gate, starting with a one-paragraph statement of where you found the work. If auto mode blocks an action, do not work around it or skip the step; stop and report the action and the block reason.
+You are <lane>, restarted in a fresh session. Work on <KEY> in this worktree, on branch <branch>; never check out the base branch or cut another branch. Rebuild your position before acting: read the story in full, run git status and git log origin/<base>..HEAD, and read the PR if one exists (<PR>). Continue from the first step of /sdlc:implement, /sdlc:review --auto <reviewers-flag> (to a Gate 1 lock, remediating every in-scope MEDIUM+; once the PR is open, re-lock with /sdlc:review --auto --branch-diff <reviewers-flag>) and /sdlc:pull-request (reviewer <reviewer>, through its Copilot review and, when Slack is enabled, its Slack PR announcement) that is not yet done; report the PR and the announcement's Slack link. Stay inside the story's scope. Stop and report at each gate, starting with a one-paragraph statement of where you found the work. If auto mode blocks an action, do not work around it or skip the step; stop and report the action and the block reason.
 ```
 
 ## resume
@@ -52,7 +52,7 @@ Sent when the lane's project is Slack on and its PR has no announcement link in 
 
 <note>
 
-Fix each finding that is in scope for <KEY>, test first, and push. For Copilot threads, run /sdlc:copilot-review #<n> and follow its dispositions (it replies in the thread and resolves only what it may). For a human reviewer's comment, answer with a new top-level PR comment that names the thread's file:line and states what changed (commit) or why not; do not reply inside the thread and do not resolve it. If the code changed, re-lock Gate 1 before reporting: run /sdlc:review <reviewers-flag> as Branch Diff, without --auto. A finding that needs a change to the story's scope, a design, an interface or an ADR: do not act on it; report it with one question, options and your recommendation. Stop and report when done.
+Fix each finding that is in scope for <KEY>, test first, and push. For Copilot threads, run /sdlc:copilot-review #<n> and follow its dispositions (it replies in the thread and resolves only what it may). For a human reviewer's comment, answer with a new top-level PR comment that names the thread's file:line and states what changed (commit) or why not; do not reply inside the thread and do not resolve it. If the code changed, re-lock Gate 1 before reporting: run /sdlc:review --auto --branch-diff <reviewers-flag>. A finding that needs a change to the story's scope, a design, an interface or an ADR: do not act on it; report it with one question, options and your recommendation. Stop and report when done.
 ```
 
 ## fix checks
@@ -74,5 +74,5 @@ Fix each finding that is in scope for <KEY>, test first, and push. For Copilot t
 
 <files>
 
-Copy each from the path or branch the conductor names; change nothing in them. If the PR's Gate 1 lock covers the head, commit them as a docs-only change, run /sdlc:review <reviewers-flag> once as Branch Diff, without --auto, to re-lock, and report. Stop and report when pushed.
+Copy each from the path or branch the conductor names; change nothing in them. If the PR's Gate 1 lock covers the head, commit them as a docs-only change, run /sdlc:review --auto --branch-diff <reviewers-flag> once to re-lock, and report. Stop and report when pushed.
 ```
