@@ -221,12 +221,15 @@ out="$(parse '```json
 check "a cited not-satisfied verdict alone also yields the AC finding; missing verdicts are not-verifiable" "$out" \
   'o.findings.length === 1 && o.findings[0].title === "Unmet acceptance criterion: orders over $100 get 10% off" && o.findings[0].description.startsWith("AC #1: ") && o.ac_results[2].status === "not-verifiable"'
 check "without --acs there is no ac_results" "$(parse '[]')" '!("ac_results" in o)'
-out="$(printf '%s' '["### Scenario: totals never negative","Scenario Outline: totals never negative","1. [x] totals never negative"]' | node "$CLI" ac-key)"
-check "ac-key strips a heading, Scenario Outline:, a number and a ticked box alike" "$out" \
-  'o.keys.length === 3 && o.keys.every((k) => k === "totals never negative")'
+out="$(printf '%s' '["### Scenario: totals never negative","Scenario Outline: totals never negative","1. [x] totals never negative","**Scenario:** totals never negative","Example: totals never negative","Scenario Template: totals never negative\nGiven x\nThen y"]' | node "$CLI" ac-key)"
+check "ac-key strips headings, bold, Gherkin keywords, numbers and boxes, and keys on the first line" "$out" \
+  'o.keys.length === 6 && o.keys.every((k) => k === "totals never negative")'
+out="$(printf '%s' '["### Scenario: save\nThen a message shows and nothing is saved","- [x] Scenario: SAVE\nThen a message shows and nothing is saved","Scenario: save\nThen a message shows and the old email is kept"]' | node "$CLI" ac-text)"
+check "ac-text compares whole criteria: a box or case edit matches, a changed step does not" "$out" \
+  'o.texts[0] === o.texts[1] && o.texts[0] !== o.texts[2]'
 Z="$(printf 'z%.0s' $(seq 1 110))"
-check "ac-key hashes a long criterion's case-folded text" \
-  "$(printf '%s' "[\"$Z Users\",\"$Z users\"]" | node "$CLI" ac-key)" 'o.keys[0] === o.keys[1] && /… #[0-9a-f]{8}$/.test(o.keys[0])'
+check "ac-key hashes a long criterion's case-folded, NFKC text" \
+  "$(printf '%s' "[\"$Z Users caf\u00e9\",\"$Z users cafe\u0301\"]" | node "$CLI" ac-key)" 'o.keys[0] === o.keys[1] && /… #[0-9a-f]{8}$/.test(o.keys[0])'
 out="$(printf '%s' '{"a":1}' | node "$CLI" ac-key)"; code=$?
 exits "ac-key on a non-array exits 2" 2 "$code"
 printf '%s' '["the discount never exceeds $50","orders over $100 get 10% off"]' > "$TMP/acs-reordered.json"

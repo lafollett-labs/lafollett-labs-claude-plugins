@@ -90,7 +90,8 @@ match user_request:
   case "cleanup" | "/sdlc:review cleanup" | "clean up review worktrees":
     read ${CLAUDE_PLUGIN_ROOT}/skills/review/references/worktree-cleanup.md and run its Cleanup procedure
     exit                                        # no review runs
-  case "review my branch" | "review this PR" | "/sdlc:review" if session.branch_diff:  review_type = "Branch Diff"
+  case "review my branch" | "review this PR" | "/sdlc:review" if session.branch_diff:
+    review_type = "Branch Diff"; session.pr_base = open PR's baseRefName from `gh pr list --head "{current_branch}" --state open --json baseRefName --jq '.[0].baseRefName // empty'` if session.gh_ok and safe_branch, else null
   case "review my branch" | "review this PR" | "/sdlc:review":
     open_prs = `gh pr list --head "{current_branch}" --state open --json number,title,baseRefName` parsed as an array if session.gh_ok and safe_branch (error or bad JSON → []), else []
     {number, title, baseRefName} = open_prs[0]
@@ -141,7 +142,7 @@ if review_type == "PR Review":
 else:
   b = node "${CLAUDE_PLUGIN_ROOT}/bin/git-conventions.js" base --branch "{current_branch}"   # {base, source}: sdlc-base config, origin/HEAD, main
   if exit != 0: ❌ Error — {b.error}; STOP
-  target_branch = b.base
+  target_branch = session.pr_base or b.base
   if review_type == "Branch Diff" and current_branch == target_branch:
     🛑 {current_branch} is the base branch — ask which branch to review; do NOT proceed
   if review_type in ["Branch Diff", "Staged Diff"] and `git fetch origin "{target_branch}"` fails:

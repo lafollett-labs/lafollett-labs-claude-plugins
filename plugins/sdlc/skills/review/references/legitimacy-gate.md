@@ -156,7 +156,7 @@ for i, ac in enumerate(session.ticket_acs, start=1):
 # surviving in-scope set Phase 6's verdict reads (Phase 5 → Phase 7 data flow). Phase 5.5 runs
 # AFTER Phase 5, so apply the same per-finding receipt check before appending each AC finding.
 # Missing proof makes the criterion not-verifiable; its `domains` controls rendering.
-keys = (stdout of `node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/native.js" ac-key` < session.ticket_acs as JSON).keys   # keys[i - 1] names criterion i
+keys = (stdout of `node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/native.js" ac-key` < session.ticket_acs as JSON).keys   # keys[i - 1] names criterion i; exit != 0 → ❌ Error — {its error}; restore_stash(); STOP
 for r in session.ac_results where r.status == "not-satisfied":
   if r.evidence fails the per-finding receipt check:
     r.status = "not-verifiable"; continue
