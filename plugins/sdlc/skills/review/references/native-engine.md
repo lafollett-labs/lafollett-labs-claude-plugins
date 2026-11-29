@@ -14,6 +14,7 @@ session.native = {
   comment:      "--comment" in tokens,
 }
 strip --engine, --effort, --max-findings (each with its value), --fix and --comment from user_request
+if session.engine == "pe": ⚠️ Deprecated — the PE engine (--engine pe, or review.engine "pe") will be removed in a future release; the default native engine replaces it
 if session.engine == "pe" and any of those native flags was given: ⚠️ Warning — {flags} apply to the native engine only; ignored
 ```
 
