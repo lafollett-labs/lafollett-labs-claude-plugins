@@ -176,7 +176,7 @@ function priorFromLedger(opts) {
   if (!fs.existsSync(opts.ledger)) return { prior: [] };
   const ledger = readFile(opts.ledger, 'ledger');
   const rounds = (Array.isArray(ledger.rounds) ? ledger.rounds : [])
-    .filter((r) => opts.target === undefined || r.target === opts.target);
+    .filter((r) => opts.target === undefined || (r.target ?? ledger.target) === opts.target); // older rounds carry only the ledger's target
   const latest = rounds.reduce((a, r) => (!a || r.round > a.round ? r : a), null);
   const open = (latest?.findings || []).filter((f) => f.status === 'OPEN' && !String(f.file).startsWith('('));
   return {
