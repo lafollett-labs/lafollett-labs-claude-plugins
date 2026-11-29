@@ -221,6 +221,14 @@ out="$(parse '```json
 check "a cited not-satisfied verdict alone also yields the AC finding; missing verdicts are not-verifiable" "$out" \
   'o.findings.length === 1 && o.findings[0].title === "Unmet acceptance criterion: orders over $100 get 10% off" && o.findings[0].description.startsWith("AC #1: ") && o.ac_results[2].status === "not-verifiable"'
 check "without --acs there is no ac_results" "$(parse '[]')" '!("ac_results" in o)'
+out="$(printf '%s' '["### Scenario: totals never negative","Scenario Outline: totals never negative","1. [x] totals never negative"]' | node "$CLI" ac-key)"
+check "ac-key strips a heading, Scenario Outline:, a number and a ticked box alike" "$out" \
+  'o.keys.length === 3 && o.keys.every((k) => k === "totals never negative")'
+Z="$(printf 'z%.0s' $(seq 1 110))"
+check "ac-key hashes a long criterion's case-folded text" \
+  "$(printf '%s' "[\"$Z Users\",\"$Z users\"]" | node "$CLI" ac-key)" 'o.keys[0] === o.keys[1] && /… #[0-9a-f]{8}$/.test(o.keys[0])'
+out="$(printf '%s' '{"a":1}' | node "$CLI" ac-key)"; code=$?
+exits "ac-key on a non-array exits 2" 2 "$code"
 printf '%s' '["the discount never exceeds $50","orders over $100 get 10% off"]' > "$TMP/acs-reordered.json"
 out="$(parse '```json
 {"findings": [], "acs": [{"ac":2,"status":"not-satisfied","evidence":"discount.js:3 has no branch for it"}]}

@@ -187,6 +187,8 @@ if b.ok:
     session.story_file = the one file under docs/epics/ with a line matching ^\*\*Code:\*\* +{session.ticket_key} *$ (null when none)
     n = `.issues["{basename(session.story_file)}"]` in "{dirname(session.story_file)}/.github-state.json"   # sdlc:plan's file → issue map
     session.issue_number = n if n is a number else null
+  else:
+    session.story_file = the file in dirname(m) that m.issues maps to session.issue_number, for the first `docs/epics/*/.github-state.json` m that maps it (null when none)
 else:
   ⚠️ Warning — {b.error}
   🟡 Waiting on you — branch name non-conformant on `{session.branch}`

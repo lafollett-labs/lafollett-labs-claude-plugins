@@ -7,6 +7,7 @@
  *   node native.js args                                < args.json
  *   node native.js prior --ledger <path>
  *   node native.js parse [--prior <path>] [--acs <path>] < reply.txt
+ *   node native.js ac-key                              < criteria.json
  *
  * args   stdin: { tier, effort?, max_findings?, target?, root, scope, fix?, comment?, acs?: [string],
  *        prior?: [{ id, file, title }], planning_files?: [string], fix_diff?: string, rules_files?: [string] }.
@@ -18,6 +19,10 @@
  * prior  Reads the findings ledger's latest round and prints { prior: [{ id: "P<n>", file, title, category,
  *        severity }] } for its OPEN code findings (acceptance-criteria findings keep a fixed identity);
  *        an absent ledger prints { prior: [] }.
+ * ac-key stdin: a JSON array of criteria. Prints { keys: [string] }, each criterion's finding key: one line, a
+ *        leading heading, list marker, checkbox and "Scenario:" / "Scenario Outline:" stripped; over 100 characters,
+ *        its first 90 and "… #" plus 8 hex of the sha1 of its case-folded text. Both engines name an unmet
+ *        criterion "Unmet acceptance criterion: <key>".
  * parse  stdin: the /code-review reply — a { findings, acs } object or a findings array, in the last ```json
  *        fence, else the first JSON value in the text, else "file:line — severity — summary" lines; "(none)" or
  *        an empty reply is zero findings. HTML entities are decoded in string values. Prints { findings, format }
@@ -262,13 +267,17 @@ function categoryOf(it, file, severity) {
   return TEST_FILE.test(file) ? 'test-coverage' : severity === 'LOW' ? 'general' : 'correctness';
 }
 
-// legitimacy-gate.md ac_key: the PE path names the same criterion the same way.
 function acKey(ac) {
-  const s = oneLine(ac).replace(/^(?:[-*+]\s+|\d+[.)]\s+)?(?:\[[ xX]\]\s*)?(?:Scenario:\s*)?/i, '');
+  const s = oneLine(ac).replace(/^(?:#{1,6}\s+)?(?:[-*+]\s+|\d+[.)]\s+)?(?:\[[ xX]\]\s*)?(?:Scenario(?: Outline)?:\s*)?/i, '');
   const cp = Array.from(s);
   if (cp.length <= 100) return s;
-  const h = require('crypto').createHash('sha1').update(s).digest('hex').slice(0, 8);
+  const h = require('crypto').createHash('sha1').update(s.toLowerCase()).digest('hex').slice(0, 8);
   return cp.slice(0, 90).join('') + '… #' + h;
+}
+
+function acKeys(list) {
+  if (!Array.isArray(list)) throw new CliError('ac-key stdin must be a JSON array of criteria');
+  return { keys: list.map(acKey) };
 }
 
 function acFinding(r) {
@@ -352,7 +361,8 @@ function main() {
     if (command === 'args') out = buildArgs(readJson(readStdin(), 'stdin'));
     else if (command === 'prior') out = priorFromLedger(opts);
     else if (command === 'parse') out = parseReply(readStdin(), opts);
-    else throw new CliError(`unknown command "${command ?? ''}" (expected args | prior | parse)`);
+    else if (command === 'ac-key') out = acKeys(readJson(readStdin(), 'stdin'));
+    else throw new CliError(`unknown command "${command ?? ''}" (expected args | prior | parse | ac-key)`);
     process.stdout.write(JSON.stringify(out) + '\n');
   } catch (e) {
     const message = e instanceof CliError || e instanceof Unreadable ? e.message : `unexpected failure: ${e.message}`;

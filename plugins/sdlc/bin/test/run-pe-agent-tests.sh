@@ -279,7 +279,9 @@ check_build_output() {
   ac="$root/skills/review/references/acceptance-criteria.md"
   grep -qF 'if story_acs:      text = contents(story_file)' "$ac" || echo "review: acceptance criteria not read from the branch's story file first"
   grep -qF 'elif issue:        text = issue.body' "$ac" || echo "review: no fallback to the issue when the story file states no criteria"
-  grep -qF 'session.ac_dropped = [c for c in criteria(base_text)' "$ac" || echo "review: criteria the branch dropped are not reported"
+  grep -qF 'session.ac_dropped = [base_acs[i] for i, k in enumerate(key(base_acs))' "$ac" || echo "review: criteria the branch dropped are not reported"
+  grep -qF 'native.js" ac-key` < session.ticket_acs' "$root/skills/review/references/legitimacy-gate.md" || echo "review: the PE path does not name unmet criteria with native.js ac-key"
+  grep -qF "that m.issues maps to session.issue_number" "$root/skills/pull-request/SKILL.md" || echo "pull-request: an issue-keyed branch never finds its story file"
   grep -qF 'acceptance-criteria.md` and run it' "$root/skills/review/SKILL.md" || echo "review: Phase 1 does not load acceptance-criteria.md"
   grep -qF 'if labels or session.status_labels_ok is unbound: session.status_labels_ok = false' "$root/references/github-preflight.md" || echo "preflight: labels = false resets status_labels_ok"
   grep -qF 'if session.branch_diff and review_type != "Branch Diff": ⚠️ Warning' "$root/skills/review/SKILL.md" || echo "review: an ignored --branch-diff is silent"
@@ -987,7 +989,11 @@ mutant ac-file-not-loaded \
 mutant branch-diff-silent \
   'grepvall "if session.branch_diff and review_type != \"Branch Diff\": ⚠️ Warning"' 'review: an ignored --branch-diff is silent'
 mutant ac-drop-silent \
-  'grepvall "session.ac_dropped = [c for c in criteria(base_text)"' 'review: criteria the branch dropped are not reported'
+  'grepvall "session.ac_dropped = [base_acs[i] for i, k in enumerate(key(base_acs))"' 'review: criteria the branch dropped are not reported'
+mutant pe-ac-key-dropped \
+  'grepvall "native.js\" ac-key\` < session.ticket_acs"' 'review: the PE path does not name unmet criteria with native.js ac-key'
+mutant pr-issue-story-file \
+  'grep -vF "that m.issues maps to session.issue_number" skills/pull-request/SKILL.md > t && mv t skills/pull-request/SKILL.md' 'pull-request: an issue-keyed branch never finds its story file'
 mutant preflight-resets-labels \
   'sed "s/^if labels or session.status_labels_ok is unbound: session.status_labels_ok = false/session.status_labels_ok = false/" references/github-preflight.md > t && mv t references/github-preflight.md' 'preflight: labels = false resets status_labels_ok'
 mutant preflight-labels \

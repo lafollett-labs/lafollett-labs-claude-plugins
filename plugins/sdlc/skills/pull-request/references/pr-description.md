@@ -25,7 +25,7 @@ The issue (or story file) is the single source of truth: `build_test_plan()` emi
 
 ```text
 body_md = fetch_ticket_body_md()                   # fetched once
-ac_md   = contents(session.story_file) if session.story_file and it has a non-empty `## Acceptance Criteria` section else body_md   # sdlc:review checks the same source
+ac_md   = contents(session.story_file) if session.story_file and it states acceptance criteria (an "Acceptance Criteria" / "Expected Behavior" section's items, or Gherkin scenarios) else body_md
 
 fetch_ticket_body_md() -> markdown or null:
   if session.issue_number:
