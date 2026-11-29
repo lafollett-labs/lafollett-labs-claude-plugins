@@ -80,6 +80,16 @@ newcase "agent list${T}agents.json" "agent prompt${T}ok.json" "agent get${T}get-
 out="$(refresh run --marketplace lafollett-labs-claude-plugins)"
 check "an old Reloaded line does not confirm a new reload" "o.panes[0].update === 'ok' && o.panes[0].reload === 'failed'" "$out"
 
+newcase "agent list${T}agents.json" "agent get${T}get-idle.json" "agent read${T}prompt-draft.txt"
+out="$(refresh run --marketplace lafollett-labs-claude-plugins)"
+check "with every other pane skipped, the self run carries the update" "o.updated_in === null && o.self.update === true" "$out"
+
+newcase "agent list${T}agents.json"
+out="$(refresh run --marketplace 'bad name;rm')"; code=$?
+check "a bad marketplace name exits 2 with an error" "o.error && $code === 2" "$out"
+out="$(refresh run)"; code=$?
+check "outside an installed plugin --marketplace is required" "/--marketplace is required/.test(o.error) && $code === 2" "$out"
+
 # --- self --------------------------------------------------------------------------
 newcase "agent wait${T}ok.json" "agent prompt${T}ok.json" "agent get${T}get-idle.json" \
   "agent read w9:p1${T}prompt-empty.txt,prompt-empty.txt,updated.txt,updated.txt,updated.txt,reloaded.txt"
@@ -87,10 +97,11 @@ out="$(refresh self --pane w9:p1 --marketplace lafollett-labs-claude-plugins --u
 check "self waits, updates and reloads" "o.pane === 'w9:p1' && o.status === 'ok'" "$out"
 check "self waits for the pane before typing" "o[0][1] === 'wait' && o[0][2] === 'w9:p1'" "[$(calls | paste -sd, -)]"
 
-newcase "agent wait${T}ok.json" "agent get${T}get-idle.json" "agent read w9:p1${T}prompt-draft.txt"
+newcase "agent wait${T}ok.json" "agent get${T}get-idle.json" "agent read w9:p1${T}prompt-draft.txt" "notification show${T}ok.json"
 out="$(refresh self --pane w9:p1 --marketplace lafollett-labs-claude-plugins)"; code=$?
 check "self refuses a draft and types nothing" "o.status === 'failed' && o.reason === 'draft in prompt' && $code === 2" "$out"
 check "self sent no prompt on a draft" "!o.some((a) => a[1] === 'prompt')" "[$(calls | paste -sd, -)]"
+check "a failed self run posts a herdr notification" "o.some((a) => a[0] === 'notification' && a[1] === 'show')" "[$(calls | paste -sd, -)]"
 
 newcase "agent wait${T}EXIT:1"
 out="$(refresh self --pane w9:p1 --marketplace lafollett-labs-claude-plugins)"; code=$?

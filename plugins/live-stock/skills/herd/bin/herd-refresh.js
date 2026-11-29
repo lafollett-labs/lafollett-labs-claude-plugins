@@ -20,7 +20,8 @@
  *       Prints { marketplace, updated_in, panes: [{ pane, name, update, reload, reason? }],
  *                self: { pane, update, status: "pending" } | { pane, status: "skipped", reason } | null }
  *       update ∈ ok | failed | not-needed | skipped; reload ∈ ok | failed | skipped.
- * self  waits for the pane to settle, then sends as run does. Prints { pane, status: ok | failed, reason? }.
+ * self  waits for the pane to settle, then sends as run does. Prints { pane, status: ok | failed, reason? }; a failure
+ *       also posts a herdr notification.
  * Env:  HERD_REFRESH_VERIFY_MS (60000), HERD_REFRESH_POLL_MS (1000), HERD_REFRESH_WAIT_MS (3600000),
  *       HERD_REFRESH_SPAWN (1; 0 skips the self run), HERD_HERDR_TIMEOUT_MS (120000).
  * Exit codes: 0 — ran (per-pane failures are in the result); 2 — { error }, or self's { status: "failed", reason }.
@@ -165,6 +166,10 @@ function self(opts) {
     }
   } catch (e) {
     out.reason = e.message;
+  }
+  // Detached with no stdout: a failure is shown as a herdr notification, or nowhere.
+  if (out.status !== 'ok') {
+    herdrRaw(['notification', 'show', `herd refresh: ${opts.pane} not reloaded`, '--body', out.reason, '--sound', 'request']);
   }
   emit(out, out.status === 'ok' ? 0 : 2);
 }
