@@ -164,7 +164,8 @@ for r in session.ac_results where r.status == "not-satisfied":
     in_scope:       true
     domains:        ["Acceptance Criteria"]
     category:       "correctness"
-    title:          "Unmet acceptance criterion: {r.ac on one line, cut at 100 chars}"   # the criterion's text, not its index: a reordered criterion keeps its ledger identity
+    title:          "Unmet acceptance criterion: {ac_key(r.ac)}"
+    # ac_key(ac): ac on one line, a leading list marker, "[ ]"/"[x]" box and "Scenario:" stripped; over 100 characters → its first 90 characters, "… #", the first 8 hex of the full text's sha1
     location:       "(acceptance-criteria)"                          # fixed sentinel, same reason
     description:    "AC #{r.index}: {one-line ac} — targets {the file / area the ac targets, or "not implemented"}; proof: {r.evidence}"
     recommendation: "Implement to satisfy AC #{r.index}, or record an engineer override (Phase 6)."

@@ -262,10 +262,13 @@ function categoryOf(it, file, severity) {
   return TEST_FILE.test(file) ? 'test-coverage' : severity === 'LOW' ? 'general' : 'correctness';
 }
 
-// The criterion's own text names the finding, so a reordered or inserted criterion keeps its ledger identity.
+// legitimacy-gate.md ac_key: the PE path names the same criterion the same way.
 function acKey(ac) {
-  const s = oneLine(ac);
-  return s.length > 100 ? s.slice(0, 99) + '…' : s;
+  const s = oneLine(ac).replace(/^(?:[-*+]\s+|\d+[.)]\s+)?(?:\[[ xX]\]\s*)?(?:Scenario:\s*)?/i, '');
+  const cp = Array.from(s);
+  if (cp.length <= 100) return s;
+  const h = require('crypto').createHash('sha1').update(s).digest('hex').slice(0, 8);
+  return cp.slice(0, 90).join('') + '… #' + h;
 }
 
 function acFinding(r) {

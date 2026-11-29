@@ -23,13 +23,6 @@ else:              text = null
 session.story = {text, state: issue.state if issue else null} if text else null
 session.ticket_type = "Bug" if issue and any label name equals "bug" (case-insensitive) else "Story"
 
-if story_acs:
-  base_text = `git -C "{session.review_root}" show "origin/{target_branch}:{story_file}"` (fails → null)
-  session.ac_dropped = [c for c in criteria(base_text) if no item of story_acs equals c, whitespace collapsed and case folded]
-  if session.ac_dropped:
-    ⚠️ Warning — the branch changed or removed {len(session.ac_dropped)} criteria that {target_branch} states; Phase 5.5 checks the branch's criteria:
-      one "- {c}" line per c in session.ac_dropped
-
 done_at_target = (issue and issue.state == "CLOSED")
   or `git -C "{session.review_root}" grep -qE '{DONE_RE}' "origin/{target_branch}" -- docs/epics` exits 0
   # DONE_RE: ^[[:space:]]*-[[:space:]]*\[[xX]\][[:space:]]*(#[0-9]+[[:space:]]*(—|-)[[:space:]]*)?(\*\*|\[)?{code}([^0-9A-Za-z]|$)   (code set)
@@ -39,6 +32,12 @@ if session.ticket_key is null:    session.ac_conformance = "skipped — no ticke
 elif done_at_target:              session.ac_conformance = "skipped — {session.ticket_key} is already done at {target_branch}"
 elif session.story is null:       session.ac_conformance = "skipped — no issue or story file found for {session.ticket_key}"
 else:
-  session.ticket_acs = criteria(text)
+  session.ticket_acs = story_acs if story_acs else criteria(text)
   session.ac_conformance = "pending" if session.ticket_acs else "skipped — {session.ticket_key} states no acceptance criteria"
+  if story_acs:
+    base_text = `git -C "{session.review_root}" show "origin/{target_branch}:{story_file}"` (fails → null)
+    session.ac_dropped = [c for c in criteria(base_text) if no item of story_acs equals c, whitespace collapsed and case folded]
+    if session.ac_dropped:
+      ⚠️ Warning — the branch changed or removed {len(session.ac_dropped)} criteria that {target_branch} states; Phase 5.5 checks the branch's criteria:
+        one "- {c}" line per c in session.ac_dropped
 ```

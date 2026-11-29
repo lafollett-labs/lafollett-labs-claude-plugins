@@ -982,6 +982,10 @@ mutant ac-issue-first \
   'sedall "s/^if story_acs:      text = contents(story_file)/if issue:      text = issue.body/"' "review: acceptance criteria not read from the branch's story file first"
 mutant ac-no-issue-fallback \
   'grepvall "elif issue:        text = issue.body"' 'review: no fallback to the issue when the story file states no criteria'
+mutant ac-file-not-loaded \
+  'grepvall "acceptance-criteria.md\` and run it"' 'review: Phase 1 does not load acceptance-criteria.md'
+mutant branch-diff-silent \
+  'grepvall "if session.branch_diff and review_type != \"Branch Diff\": ⚠️ Warning"' 'review: an ignored --branch-diff is silent'
 mutant ac-drop-silent \
   'grepvall "session.ac_dropped = [c for c in criteria(base_text)"' 'review: criteria the branch dropped are not reported'
 mutant preflight-resets-labels \

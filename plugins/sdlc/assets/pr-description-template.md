@@ -37,7 +37,7 @@ The pull-request description `sdlc:pull-request` renders (and `sdlc:deliver` thr
 | Variable | Source |
 | - | - |
 | `{summary_bullets}` | One bullet per logical change, clustered from `git log --no-merges 'origin/{session.base_branch}..HEAD' --format=%s`, where `session.base_branch` is the PR's confirmed base (its default comes from `git-conventions.js base`). Covers the whole branch, not the last commit: a squash merge keeps only the PR title, so the description is where the multi-commit context survives. |
-| `{ac_checklist}` | One task-list item per acceptance criterion, in ticket order: the issue body's (`gh issue view {N} --json body`) or the story file's `## Acceptance Criteria` scenarios. Marked from the latest round's AC conformance table in the review doc (`docs/code-reviews/{key_slug}-code-review.md`), per § AC checklist. |
+| `{ac_checklist}` | One task-list item per acceptance criterion, in ticket order: the branch's story file's `## Acceptance Criteria` scenarios when it states any, else the issue body's (`gh issue view {N} --json body`). Marked from the latest round's AC conformance table in the review doc (`docs/code-reviews/{key_slug}-code-review.md`), per § AC checklist. |
 | `{review_line}` | With a recorded review: `Local sdlc:review (round {N}): {verdict} — see [{key_slug}-code-review.md]({review_url})`, where `{review_url}` is the review doc's blob URL on the PR branch. Otherwise: `No local code reviews performed`. |
 | `{advisory_findings}` | The latest round's Advisory Findings lines (open in-scope LOW/INFO findings) under the bold lead-in `**Advisory findings (LOW/INFO — non-gating, for the reviewer):**`. |
 | `{notes_bullets}` | Optional context: design decisions, trade-offs, dependencies, migration steps. |

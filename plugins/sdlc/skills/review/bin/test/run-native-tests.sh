@@ -231,8 +231,17 @@ printf '%s' '["'"$(printf 'x%.0s' $(seq 1 130))"'"]' > "$TMP/acs-long.json"
 out="$(parse '```json
 {"findings": [], "acs": [{"ac":1,"status":"not-satisfied","evidence":"a.js:1 missing"}]}
 ```' --acs "$TMP/acs-long.json")"
-check "a long criterion is cut to 100 characters in the title" "$out" \
-  '((t) => t.length === "Unmet acceptance criterion: ".length + 100 && t.endsWith("…"))(o.findings[0].title)'
+check "a long criterion keeps 90 characters and a hash of the full text" "$out" \
+  '/^Unmet acceptance criterion: x{90}… #[0-9a-f]{8}$/.test(o.findings[0].title)'
+long_title() { printf '%s' "[\"$1\"]" > "$TMP/acs-one.json"
+  parse '```json
+{"findings": [], "acs": [{"ac":1,"status":"not-satisfied","evidence":"a.js:1 missing"}]}
+```' --acs "$TMP/acs-one.json" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).findings[0].title))'; }
+X90="$(printf 'y%.0s' $(seq 1 95))"
+check "two long criteria sharing a prefix keep apart" "{\"a\":\"$(long_title "${X90} then A happens")\",\"b\":\"$(long_title "${X90} then B happens")\"}" 'o.a !== o.b'
+check "a ticked box, list marker and Scenario: prefix do not change the title" \
+  "{\"a\":\"$(long_title '- [ ] totals never negative')\",\"b\":\"$(long_title '- [x] totals never negative')\",\"c\":\"$(long_title 'Scenario: totals never negative')\"}" \
+  'o.a === "Unmet acceptance criterion: totals never negative" && o.a === o.b && o.b === o.c'
 out="$(parse '[]' --acs "$TMP/nope.json")"; code=$?
 exits "an unreadable --acs file exits 2" 2 "$code"
 check "prior skips acceptance-criteria findings (their identity is fixed)" "$(
