@@ -9,6 +9,13 @@ from the `changelog.d/` fragments: the heading is the marketplace version, and
 **Plugins** lists the plugin versions it bumped. Unreleased work lives in
 `changelog.d/`; never edit this file by hand.
 
+## [1.35.6] — 2026-11-29
+
+**Plugins:** sdlc 1.3.1
+
+### Changed
+- **sdlc** Gate 1 locks on the first clean native review round (`--engine pe` still needs two in a row). A native fix round reviews the fix in full and, elsewhere, reports only important new findings plus every prior finding still present.
+
 ## [1.35.5] — 2026-11-29
 
 **Plugins:** sdlc 1.3.0
