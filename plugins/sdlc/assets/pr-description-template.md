@@ -37,7 +37,7 @@ The pull-request description `sdlc:pull-request` renders (and `sdlc:deliver` thr
 | Variable | Source |
 | - | - |
 | `{summary_bullets}` | One bullet per logical change, clustered from `git log --no-merges 'origin/{session.base_branch}..HEAD' --format=%s`, where `session.base_branch` is the PR's confirmed base (its default comes from `git-conventions.js base`). Covers the whole branch, not the last commit: a squash merge keeps only the PR title, so the description is where the multi-commit context survives. |
-| `{ac_checklist}` | One task-list item per acceptance criterion, in ticket order, from the branch's story file when it states criteria, else the issue body (`gh issue view {N} --json body`): its Gherkin scenario titles if it has any, else its "Acceptance Criteria" / "Expected Behavior" section's items. Marked from the latest round's AC conformance table in the review doc (`docs/code-reviews/{key_slug}-code-review.md`), per § AC checklist. |
+| `{ac_checklist}` | When the review doc's (`docs/code-reviews/{key_slug}-code-review.md`) latest round has an AC conformance table: one item per row, in row order, marked per § AC checklist. Otherwise one unchecked item per acceptance criterion of the branch's story file when it states criteria, else of the issue body (`gh issue view {N} --json body`). |
 | `{review_line}` | With a recorded review: `Local sdlc:review (round {N}): {verdict} — see [{key_slug}-code-review.md]({review_url})`, where `{review_url}` is the review doc's blob URL on the PR branch. Otherwise: `No local code reviews performed`. |
 | `{advisory_findings}` | The latest round's Advisory Findings lines (open in-scope LOW/INFO findings) under the bold lead-in `**Advisory findings (LOW/INFO — non-gating, for the reviewer):**`. |
 | `{notes_bullets}` | Optional context: design decisions, trade-offs, dependencies, migration steps. |
@@ -51,9 +51,9 @@ The pull-request description `sdlc:pull-request` renders (and `sdlc:deliver` thr
 | `satisfied` | `- [x] {ac} — {evidence}` |
 | `not-satisfied` | `- [ ] {ac} — ❌ not satisfied: {evidence}` |
 | `not-verifiable` | `- [ ] {ac} — ⚠️ not verifiable: {evidence}` |
-| no review, or the AC is absent from its table | `- [ ] {ac}` |
+| no review | `- [ ] {ac}` |
 
-`{ac}` is the criterion on one line (a scenario's title); `{evidence}` is the table's `file:line` evidence. The item at 1-based position i takes the row whose AC cell starts with `#{i} `; no such row → "the AC is absent from its table".
+`{ac}` is the criterion on one line, without a row's leading `#N ` (a scenario: its title line); `{evidence}` is the row's `file:line` evidence.
 
 ## Rules
 

@@ -184,7 +184,7 @@ if b.ok:
   session.key_slug     = b.key_slug          # "42" | "LT-02"
   session.issue_number = b.issue_number      # 42 | null
   if session.key_kind == "story":
-    session.story_file = the one file under docs/epics/ with a line matching ^\*\*Code:\*\* +{session.ticket_key} *$ (null when none)
+    session.story_file = the first file under docs/epics/ with a line matching ^\*\*Code:\*\* +{session.ticket_key} *$, as `grep -rlE` lists them (null when none)
     n = `.issues["{basename(session.story_file)}"]` in "{dirname(session.story_file)}/.github-state.json"   # sdlc:plan's file → issue map
     session.issue_number = n if n is a number else null
   else:
