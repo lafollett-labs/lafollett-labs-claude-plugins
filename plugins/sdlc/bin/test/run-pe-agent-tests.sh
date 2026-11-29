@@ -274,6 +274,11 @@ check_build_output() {
   grep -qF 'message: "build_direction answer: {answer}"' "$dc" || echo "review: lead's build direction reply is not a string"
   grep -qF 'the value after "--builds"' "$root/skills/review/SKILL.md" || echo "review: no --builds flag"
   grep -qF -- '--builds worktree|checkout|off' "$root/skills/review/SKILL.md" || echo "review: argument-hint missing --builds"
+  grep -qF 'case "review my branch" | "review this PR" | "/sdlc:review" if session.branch_diff:  review_type = "Branch Diff"' "$root/skills/review/SKILL.md" || echo "review: --branch-diff does not force a Branch Diff"
+  grep -qF -- '[--branch-diff]' "$root/skills/review/SKILL.md" || echo "review: argument-hint missing --branch-diff"
+  grep -qF 'text  = contents(story_file) if story_file else issue.body' "$root/skills/review/SKILL.md" || echo "review: acceptance criteria not read from the branch's story file first"
+  grep -qF 'github-preflight.md and run it with labels = false' "$root/skills/review/SKILL.md" || echo "review: preflight creates status labels"
+  grep -qF 'if not labels: return' "$root/references/github-preflight.md" || echo "preflight: labels = false still creates labels"
   docs_section '^## Collect' "$dc" | grep -qF 'name in awaiting_direction' \
     || echo "review: a PE awaiting build direction is nudged as stalled"
   docs_section '^## Collect' "$dc" | grep -qF 'if session.auto: answer = "skip"' \
@@ -965,6 +970,12 @@ mutant builds-auto-prompts \
   'sedall "s/elif session.auto:/elif False:/"' 'review: --auto does not build in a disposable worktree'
 mutant builds-choice-dropped \
   'grepvall "(checkout) \"My checkout, no install"' 'review: build choice missing: (checkout)'
+mutant branch-diff-dropped \
+  'grepvall "if session.branch_diff:"' 'review: --branch-diff does not force a Branch Diff'
+mutant ac-issue-first \
+  'sedall "s/text  = contents(story_file) if story_file else issue.body if issue else null/text  = issue.body if issue else contents(story_file) if story_file else null/"' "review: acceptance criteria not read from the branch's story file first"
+mutant preflight-labels \
+  'grep -vF "if not labels: return" references/github-preflight.md > t && mv t references/github-preflight.md' 'preflight: labels = false still creates labels'
 mutant builds-flag-dropped \
   'grepvall "the value after \"--builds\""' 'review: no --builds flag'
 mutant builds-not-remembered \

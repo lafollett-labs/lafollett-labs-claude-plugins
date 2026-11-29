@@ -1,7 +1,7 @@
 ---
 name: review
 description: Code review run by the built-in /code-review (default engine; the story's acceptance criteria and prior findings ride in its arguments) or by stack-specialized PE dispatch, with a two-gate model (Gate 1 local lock decided by a deterministic findings-ledger controller; Gate 2 independent peer review, deprecated: use sdlc:copilot-review for an outside review). This skill should be used when the engineer says "review my branch", "review PR #N", "code review", "/sdlc:review", or invokes review via the deliver orchestrator. PEs run a five-pass protocol with mandatory Pass 4 (Adversarial Re-read) and Pass 5 (Self-Adversarial). Skill enforces severity-gated verdict (every in-scope MEDIUM+ finding requires remediation; LOW/INFO are advisory and listed, never gating), per-finding legitimacy validation, one-agent-per-matched-PE dispatch (all 5 lens augmentations folded into each prompt; classifier-chosen TRIVIAL/STANDARD/DEEP depth tier), bug-shape grep on PATTERN findings, acceptance-criteria conformance against the linked GitHub issue or local story, and append-only multi-round reviews (Gate 1 committed under ./docs/code-reviews/; Gate 2 posted on the PR).
-argument-hint: "[cleanup] [--auto] [--engine native|pe] [--effort low|medium|high|xhigh|max] [--max-findings <n>|all] [--fix] [--comment] [--model-by-review-tier | --no-model-by-review-tier] [--builds worktree|checkout|off]"
+argument-hint: "[cleanup] [--auto] [--branch-diff] [--engine native|pe] [--effort low|medium|high|xhigh|max] [--max-findings <n>|all] [--fix] [--comment] [--model-by-review-tier | --no-model-by-review-tier] [--builds worktree|checkout|off]"
 ---
 
 # Review (sdlc:review)
@@ -72,7 +72,7 @@ restore_stash():                     # every exit after checkout.md § In-place 
 ```text
 session.review_root = repo_root = `git rev-parse --show-toplevel`   # worktree mode (PR reviews) may override below
 session.isolation   = "in-place"
-session.auto        = ("--auto" in tokenize(user_request))          # deliver passes it for unattended runs
+session.auto        = ("--auto" in tokenize(user_request)); session.branch_diff = ("--branch-diff" in tokenize(user_request))   # --auto: unattended runs; --branch-diff: Branch Diff even with an open PR, no question
 tokens = tokenize(user_request)
 session.model_by_tier_cli = true if "--model-by-review-tier" in tokens else false if "--no-model-by-review-tier" in tokens else null
 session.builds_flag = the value after "--builds" in tokens, else null   # worktree, checkout, or off; anything else: ❌ Error naming the flag and its values; STOP
@@ -81,7 +81,7 @@ session.session_model = the model class this skill is executing as (opus | sonne
 
 read ${CLAUDE_PLUGIN_ROOT}/references/settings.md and run load_settings()        # binds session.settings
 read ${CLAUDE_PLUGIN_ROOT}/skills/review/references/native-engine.md and run § Flags   # binds session.engine, session.native; strips their flags
-read ${CLAUDE_PLUGIN_ROOT}/references/github-preflight.md and run it             # binds session.gh_ok, session.repo
+read ${CLAUDE_PLUGIN_ROOT}/references/github-preflight.md and run it with labels = false   # binds session.gh_ok, session.repo; review sets no status label
 session.reviewer_username = `gh api user --jq .login` if session.gh_ok else the local part of `git config user.email`
 current_branch = `git rev-parse --abbrev-ref HEAD`
 safe_branch = current_branch matches ^[A-Za-z0-9._/-]+$ and does not start with "-"   # git allows $( ), backticks, quotes and ; in names
@@ -90,6 +90,7 @@ match user_request:
   case "cleanup" | "/sdlc:review cleanup" | "clean up review worktrees":
     read ${CLAUDE_PLUGIN_ROOT}/skills/review/references/worktree-cleanup.md and run its Cleanup procedure
     exit                                        # no review runs
+  case "review my branch" | "review this PR" | "/sdlc:review" if session.branch_diff:  review_type = "Branch Diff"
   case "review my branch" | "review this PR" | "/sdlc:review":
     open_prs = `gh pr list --head "{current_branch}" --state open --json number,title,baseRefName` parsed as an array if session.gh_ok and safe_branch (error or bad JSON → []), else []
     {number, title, baseRefName} = open_prs[0]
@@ -179,7 +180,7 @@ for map in `docs/epics/*/.github-state.json` files:             # {"epic": <N>, 
 if story_file and not code: code = the story file's **Code:** value
 
 issue = `gh issue view {session.issue_number} --json title,body,labels,state` if session.issue_number and session.gh_ok, else null   # failure → ⚠️ warn, null
-text  = issue.body if issue else contents(story_file) if story_file else null
+text  = contents(story_file) if story_file else issue.body if issue else null; session.ac_source = "story file {story_file}" if story_file else "issue #{session.issue_number}"   # the issue is synced from the base branch, so it misses the branch's amendments
 session.story = {text, state: issue.state if issue else null} if text else null
 session.ticket_type = "Bug" if issue and any label name equals "bug" (case-insensitive) else "Story"
 
@@ -256,7 +257,7 @@ else:
 
 ### Banner
 
-Display before any review work. The PR / Source / Target / Merge-base rows render only for PR Review, Isolation only in worktree mode, Routing only when judgment re-routed a file. `ac_check_row` is `"{len(session.ticket_acs)} criteria from {session.ticket_key}"` when `session.ac_conformance == "pending"`, else the skip-reason verbatim.
+Display before any review work. The PR / Source / Target / Merge-base rows render only for PR Review, Isolation only in worktree mode, Routing only when judgment re-routed a file. `ac_check_row` is `"{len(session.ticket_acs)} criteria from {session.ticket_key} ({session.ac_source})"` when `session.ac_conformance == "pending"`, else the skip-reason verbatim.
 
 ```text
 ┌─ REVIEW SCOPE ──────────────────────────

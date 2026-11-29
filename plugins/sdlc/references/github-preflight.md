@@ -1,6 +1,6 @@
 # GitHub Preflight
 
-Binds the GitHub state every sdlc skill reads. Run it once per session, before the first `gh` call; later steps read these bindings instead of probing again.
+Binds the GitHub state every sdlc skill reads. Run it once per session, before the first `gh` call; later steps read these bindings instead of probing again. Input: `labels` (default true); a caller that sets no status label passes false, and the label steps are skipped.
 
 ```text
 session.gh_ok            = (`gh api user --jq .login` exits 0 and prints a login)
@@ -16,6 +16,7 @@ if r exits non-zero or prints nothing:
   ⚠️ Warning — this checkout has no GitHub remote gh can resolve; GitHub steps are skipped this session
   return
 session.repo = r
+if not labels: return
 
 existing = `gh label list --limit 1000 --json name --jq '.[].name'`
 if that exits non-zero:
