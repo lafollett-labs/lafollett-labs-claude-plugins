@@ -97,6 +97,12 @@ check "rules files ride in the args" "$(A '"tier":"STANDARD","rules_files":["doc
 check "a fix round keeps the tier effort, reviews its fix diff in full and keeps prior findings at any severity" \
   "$(A '"tier":"STANDARD","fix_diff":"git diff abc1234..def5678"')" \
   'o.effort === "high" && o.args.includes("THIS IS A FIX ROUND: review `git diff abc1234..def5678` in full; elsewhere report only important new findings. Re-report every prior finding below that is still present, whatever its severity.")'
+check "a fix round says important means failing open, and an edge that keeps today's behavior is a nit" \
+  "$(A '"tier":"STANDARD","fix_diff":"git diff abc1234..def5678"')" \
+  'o.args.includes("Important means reachable in normal use and failing open") && o.args.includes("is a nit") && o.args.includes("never invent one")'
+check "accepted trade-offs ride in the args, blanks dropped" "$(A '"tier":"STANDARD","accepted":["issue body is trusted"," ",null]')" \
+  'o.args.includes("ACCEPTED TRADE-OFFS, chosen by the author; never report them: issue body is trusted.")'
+check "no accepted trade-offs, no accepted line" "$(A '"tier":"STANDARD"')" '!o.args.includes("ACCEPTED")'
 check "round 1 (no fix diff) has no fix-round line" "$(A '"tier":"STANDARD","fix_diff":null')" '!o.args.includes("FIX ROUND")'
 for bad in '"git diff HEAD~1..HEAD"' '"git diff abc1234..def5678; rm -rf x"' '"main"'; do
   out="$(A "\"tier\":\"STANDARD\",\"fix_diff\":$bad")"; code=$?

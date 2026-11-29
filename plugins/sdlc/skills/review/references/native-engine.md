@@ -12,8 +12,9 @@ session.native = {
   max_findings: value("--max-findings") or session.settings.review.maxFindings or "all",
   fix:          "--fix" in tokens,
   comment:      "--comment" in tokens,
+  accepted:     the value after each "--accept" in tokens,                          # trade-offs the author chose; never re-raised
 }
-strip --engine, --effort, --max-findings (each with its value), --fix and --comment from user_request
+strip --engine, --effort, --max-findings, --accept (each with its value), --fix and --comment from user_request
 if session.engine == "pe": ⚠️ Deprecated — the PE engine (--engine pe, or review.engine "pe") will be removed in a future release; the default native engine replaces it
 if session.engine == "pe" and any of those native flags was given: ⚠️ Warning — {flags} apply to the native engine only; ignored
 ```
@@ -44,7 +45,7 @@ a = stdout of `node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/native.js" args` < 
   target, root: session.review_root, scope: ask, fix: session.native.fix, comment: session.native.comment,
   acs, prior: (prior_file as JSON).prior, planning_files,      # epics, stories and ADRs: xhigh unless --effort, plus the planning rubric
   fix_diff: "git diff {session.gate1.sha}..{session.head_sha}" if session.ledger and session.gate1.sha and not same_code(session.gate1.sha, session.head_sha) and `git -C "{session.review_root}" merge-base --is-ancestor "{session.gate1.sha}" "{session.head_sha}"` exits 0 else null,   # the last branch round, never a partial one; a rebase gets a full round
-  rules_files: session.settings.review.rulesFiles }
+  rules_files: session.settings.review.rulesFiles, accepted: session.native.accepted }
 render "🔎 /code-review {a.effort} — {review_type}{', --fix' if session.native.fix}{', --comment' if session.native.comment}"
 
 acs_flag = '--acs "{acs_file}"' if acs else ""
