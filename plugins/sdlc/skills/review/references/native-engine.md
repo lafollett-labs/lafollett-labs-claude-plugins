@@ -37,7 +37,7 @@ if session.ledger and session.round_n > 1:
   `node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/native.js" prior --ledger "{session.ledger_path}"` > prior_file
 else:
   write {"prior": []} to prior_file
-acs = session.ticket_acs if session.ac_conformance == "pending" else []
+acs = [("" if i in session.deferred_acs else ac) for i, ac in enumerate(session.ticket_acs, start=1)] if session.ac_conformance == "pending" else []   # a blank keeps the others' numbers
 write acs as JSON to acs_file
 a = stdout of `node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/native.js" args` < {
   tier: session.tier, effort: session.native.effort, max_findings: session.native.max_findings,
@@ -58,8 +58,8 @@ for attempt in [1, 2]:
 if exit == 3: ❌ Error — /code-review's reply could not be read twice ({r.error}); delete tmp; restore_stash(); STOP
 delete tmp
 
-consolidated = r.findings                          # unmet criteria are already the fixed-identity Phase 5.5 findings
-session.ac_results = r.ac_results if acs else []
+consolidated = r.findings + (deferred_findings() if acs else [])   # unmet criteria are already the fixed-identity Phase 5.5 findings
+session.ac_results = sorted(r.ac_results + deferred_rows(), by index) if acs else []
 session.native.ran_effort = a.effort; session.model_by_tier = false; session.model_by_tier_source = "native engine"
 session.category_fallbacks = []; session.coverage_gaps = []; dismissed_findings = []; receipts = []
 if session.native.fix and `git -C "{session.review_root}" status --porcelain -- . ':!docs/code-reviews/'` is non-empty:

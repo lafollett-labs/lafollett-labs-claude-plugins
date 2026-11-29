@@ -3,7 +3,7 @@
 Loaded by SKILL.md Phase 1 § Ticket + acceptance criteria, after § Name. Resolves the criteria Phase 5.5 checks from the branch's story file in `docs/epics/`, else the GitHub issue. All reads run from `{session.review_root}`.
 
 ```text
-session.story = null; session.ticket_type = null; session.ticket_acs = []; session.ac_source = null
+session.story = null; session.ticket_type = null; session.ticket_acs = []; session.ac_source = null; session.deferred_acs = {}
 code = session.ticket_key if session.ticket_key and not session.ticket_key.startswith("#") else null
 story_file = null
 if code:
@@ -33,5 +33,17 @@ elif done_at_target:              session.ac_conformance = "skipped — {session
 elif session.story is null:       session.ac_conformance = "skipped — no issue or story file found for {session.ticket_key}"
 else:
   session.ticket_acs = story_acs if story_acs else criteria(text)
+  outside = issue.body if session.ac_source starts with "issue" else `git -C "{session.review_root}" show "origin/{target_branch}:{story_file}"`   # the ticket outside the diff; a missing file → null
+  marked(t, ac) = t marks ac "deferred to <target>": a suffix on its own item, or a note naming it by AC number (alone, in a list or in a range; AC-n is the n-th item of criteria(t), counting from 1) or quoting it   # AC-n resolves within its own t; the criterion it names is matched across text and outside by meaning, never by index or exact wording
+  target = the key outside's mark defers to, counted only when it verifies (any other mark, or a failed lookup, defers nothing):
+    #N   → N is digits, session.issue_number is set, int(N) is neither it nor session.pr.number, and `gh issue view N --json url,state` shows a URL under /issues/ and state OPEN
+    CODE → CODE matches ^[A-Z]{2,5}-[0-9]+$ and != code, `git -C "{session.review_root}" grep -qE '^\*\*Code:\*\* +{CODE} *$' "origin/{target_branch}" -- docs/epics` exits 0, and DONE_RE for CODE does not match there, and an issue a target-branch `.github-state.json` maps CODE's file to is OPEN (`gh issue view`)
+  for i, ac in enumerate(session.ticket_acs, start=1):
+    if marked(text, ac) and marked(outside, ac):   # a deferral the diff adds, or one the delivering PR removes, does not count
+      session.deferred_acs[i] = "deferred to {outside's target} — \"{outside's marking line, verbatim}\""
   session.ac_conformance = "pending" if session.ticket_acs else "skipped — {session.ticket_key} states no acceptance criteria"
+
+deferred_rows() = [{index: i, ac: session.ticket_acs[i - 1], status: "deferred", evidence: why} for i, why in session.deferred_acs.items()]   # never judged
+deferred_findings() = [legitimacy-gate.md § Acceptance-criteria conformance's unmet-criterion finding for i, with severity: INFO, description: "{one-line ac} — {why}", recommendation: "Deliver it under the ticket it is deferred to.", verification_receipt: why]
+                      for i, why in session.deferred_acs.items()   # same fixed identity: the ledger keeps it OPEN, never gating, and an un-deferred criterion returns as HIGH without a reopen
 ```

@@ -171,7 +171,7 @@ session.name = kb.key_slug if kb.key_slug   # file and worktree names
 
 ### Ticket + acceptance criteria
 
-Read `${CLAUDE_PLUGIN_ROOT}/skills/review/references/acceptance-criteria.md` and run it: it binds `session.story`, `session.ticket_type`, `session.ticket_acs`, `session.ac_source` and `session.ac_conformance`.
+Read `${CLAUDE_PLUGIN_ROOT}/skills/review/references/acceptance-criteria.md` and run it: it binds `session.story`, `session.ticket_type`, `session.ticket_acs`, `session.ac_source`, `session.ac_conformance` and `session.deferred_acs`.
 
 ### Scope classification
 
@@ -233,7 +233,7 @@ else:
 
 ### Banner
 
-Display before any review work. The PR / Source / Target / Merge-base rows render only for PR Review, Isolation only in worktree mode, Routing only when judgment re-routed a file. `ac_check_row` is `"{len(session.ticket_acs)} criteria from {session.ticket_key} ({session.ac_source})"` when `session.ac_conformance == "pending"`, else the skip-reason verbatim.
+Display before any review work. The PR / Source / Target / Merge-base rows render only for PR Review, Isolation only in worktree mode, Routing only when judgment re-routed a file. `ac_check_row` is `"{len(session.ticket_acs)} criteria from {session.ticket_key} ({session.ac_source}){', {len(session.deferred_acs)} deferred' if session.deferred_acs}"` when `session.ac_conformance == "pending"`, else the skip-reason verbatim.
 
 ```text
 ┌─ REVIEW SCOPE ──────────────────────────

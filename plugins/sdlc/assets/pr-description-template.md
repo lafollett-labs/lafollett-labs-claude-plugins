@@ -51,9 +51,10 @@ The pull-request description `sdlc:pull-request` renders (and `sdlc:deliver` thr
 | `satisfied` | `- [x] {ac} — {evidence}` |
 | `not-satisfied` | `- [ ] {ac} — ❌ not satisfied: {evidence}` |
 | `not-verifiable` | `- [ ] {ac} — ⚠️ not verifiable: {evidence}` |
+| `deferred` | `- [ ] {ac} — ⏭️ {evidence}` |
 | no review, or its latest Gate 1 round has no AC conformance table | `- [ ] {ac}` |
 
-`{ac}` is a row's AC cell without its leading `#N `, or a ticket criterion on one line; `{evidence}` is the row's `file:line` evidence.
+`{ac}` is a row's AC cell without its leading `#N `, or a ticket criterion on one line; `{evidence}` is the row's evidence: `file:line`, or for a deferred row its deferral target and marking line.
 
 ## Rules
 

@@ -146,11 +146,14 @@ if session.ac_conformance != "pending":
 # or "not-satisfied" verdict must cite proof from the working tree, else mark it not-verifiable.
 session.ac_results = []
 for i, ac in enumerate(session.ticket_acs, start=1):
+  if i in session.deferred_acs: continue
   status = classify ac against the diff:
     "satisfied"      → code and/or a test in the diff demonstrably meets it  (cite file[:line] / test)
     "not-satisfied"  → the diff is in scope for this ac but does not meet it
     "not-verifiable" → cannot be confirmed from the diff alone (runtime / infra / manual-only)
   session.ac_results.append({index: i, ac: ac, status: status, evidence: <citation or reason>})
+session.ac_results = sorted(session.ac_results + deferred_rows(), by index)
+consolidated += deferred_findings()
 
 # Unmet in-scope criteria become gating findings. Append them to `consolidated` — the SAME
 # surviving in-scope set Phase 6's verdict reads (Phase 5 → Phase 7 data flow). Phase 5.5 runs
