@@ -281,6 +281,7 @@ check_build_output() {
   grep -qF 'elif issue:        text = issue.body' "$ac" || echo "review: no fallback to the issue when the story file states no criteria"
   grep -qF '(each whole scenario, its steps included)' "$ac" || echo "review: a Gherkin criterion is judged by its title alone"
   grep -qF "session.base_pr if session.base_pr else" "$root/skills/review/SKILL.md" || echo "review: --branch-diff ignores the open PR's base"
+  grep -qF 'session.branch_diff = ("--branch-diff" in tokenize(user_request)); session.base_pr = null' "$root/skills/review/SKILL.md" || echo "review: a stale base_pr outlives its review"
   grep -qF "that m.issues maps to session.issue_number" "$root/skills/pull-request/SKILL.md" || echo "pull-request: an issue-keyed branch never finds its story file"
   grep -qF 'acceptance-criteria.md` and run it' "$root/skills/review/SKILL.md" || echo "review: Phase 1 does not load acceptance-criteria.md"
   grep -qF 'if labels or session.status_labels_ok is unbound: session.status_labels_ok = false' "$root/references/github-preflight.md" || echo "preflight: labels = false resets status_labels_ok"
@@ -543,6 +544,7 @@ copy_tree() {
   cp -R "$PLUGIN/agents" "$dir/agents"
   cp "$PLUGIN/skills/review/SKILL.md" "$dir/skills/review/SKILL.md"
   mkdir -p "$dir/skills/deliver" && cp "$PLUGIN/skills/deliver/SKILL.md" "$dir/skills/deliver/SKILL.md"
+  mkdir -p "$dir/skills/pull-request" && cp "$PLUGIN/skills/pull-request/SKILL.md" "$dir/skills/pull-request/SKILL.md"
   cp -R "$PLUGIN/assets" "$dir/assets"
   cp "$PLUGIN/README.md" "$dir/README.md"
   cp -R "$PLUGIN/skills/review/references" "$dir/skills/review/references"
@@ -990,6 +992,8 @@ mutant branch-diff-silent \
   'grepvall "if session.branch_diff and review_type != \"Branch Diff\": ⚠️ Warning"' 'review: an ignored --branch-diff is silent'
 mutant ac-title-only \
   'sedall "s/(each whole scenario, its steps included)/(each scenario title line)/"' 'review: a Gherkin criterion is judged by its title alone'
+mutant base-pr-stale \
+  'sedall "s/; session.base_pr = null   # deliver/   # deliver/"' 'review: a stale base_pr outlives its review'
 mutant branch-diff-base \
   'grepvall "session.base_pr if session.base_pr else"' "review: --branch-diff ignores the open PR's base"
 mutant pr-issue-story-file \

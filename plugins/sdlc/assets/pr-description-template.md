@@ -53,7 +53,7 @@ The pull-request description `sdlc:pull-request` renders (and `sdlc:deliver` thr
 | `not-verifiable` | `- [ ] {ac} — ⚠️ not verifiable: {evidence}` |
 | no review, or the AC is absent from its table | `- [ ] {ac}` |
 
-`{ac}` is the criterion on one line (a scenario's title); `{evidence}` is the table's `file:line` evidence.
+`{ac}` is the criterion on one line (a scenario's title); `{evidence}` is the table's `file:line` evidence. A scenario title matches the table row whose AC starts with `Scenario: {title}` (or the title itself), else the row at its position.
 
 ## Rules
 

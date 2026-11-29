@@ -72,11 +72,11 @@ restore_stash():                     # every exit after checkout.md § In-place 
 ```text
 session.review_root = repo_root = `git rev-parse --show-toplevel`   # worktree mode (PR reviews) may override below
 session.isolation   = "in-place"
-session.auto        = ("--auto" in tokenize(user_request)); session.branch_diff = ("--branch-diff" in tokenize(user_request))   # deliver passes --auto for unattended runs
+session.auto        = ("--auto" in tokenize(user_request)); session.branch_diff = ("--branch-diff" in tokenize(user_request)); session.base_pr = null   # deliver passes --auto for unattended runs
 tokens = tokenize(user_request)
 session.model_by_tier_cli = true if "--model-by-review-tier" in tokens else false if "--no-model-by-review-tier" in tokens else null
 session.builds_flag = the value after "--builds" in tokens, else null   # worktree, checkout, or off; anything else: ❌ Error naming the flag and its values; STOP
-user_request = user_request minus those flags (and the --builds value), whitespace collapsed
+user_request = user_request minus --auto, --branch-diff, --model-by-review-tier, --no-model-by-review-tier and --builds with its value, whitespace collapsed
 session.session_model = the model class this skill is executing as (opus | sonnet | haiku | fable)   # self-identified, not shell-probed
 
 read ${CLAUDE_PLUGIN_ROOT}/references/settings.md and run load_settings()        # binds session.settings
@@ -141,6 +141,9 @@ if review_type == "PR Review":
     run checkout.md § In-place checkout
 else:
   b = node "${CLAUDE_PLUGIN_ROOT}/bin/git-conventions.js" base {'--pr ' + session.base_pr if session.base_pr else '--branch "' + current_branch + '"'}   # {base, source}: the open PR's base, else sdlc-base config, origin/HEAD, main
+  if exit != 0 and session.base_pr:
+    ⚠️ Warning — cannot read PR #{session.base_pr}'s base ({b.error}); using this branch's base
+    b = node "${CLAUDE_PLUGIN_ROOT}/bin/git-conventions.js" base --branch "{current_branch}"
   if exit != 0: ❌ Error — {b.error}; STOP
   target_branch = b.base
   if review_type == "Branch Diff" and current_branch == target_branch:

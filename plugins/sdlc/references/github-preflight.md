@@ -1,6 +1,6 @@
 # GitHub Preflight
 
-Binds the GitHub state every sdlc skill reads. Run it once per session, before the first `gh` call; later steps read these bindings instead of probing again. Input: `labels` (default true); a caller that sets no status label passes false, and the label steps are skipped and leave `session.status_labels_ok` as an earlier run bound it.
+Binds the GitHub state every sdlc skill reads. Run it once per session, before the first `gh` call; later steps read these bindings instead of probing again. Input: `labels` (default true). A caller that sets status labels runs this again when the session's bindings came only from a labels = false run.
 
 ```text
 session.gh_ok            = (`gh api user --jq .login` exits 0 and prints a login)
