@@ -1,6 +1,7 @@
 #!/bin/sh
 # Stands in for the claude CLI: logs argv; answers plugin list from plugin-list.json and plugin update with a JSON line.
 echo "$*" >> "$HERD_FIXTURES/claude-calls.log"
+pwd -P >> "$HERD_FIXTURES/claude-cwd.log"
 case "$*" in
   "plugin list --json") cat "$HERD_FIXTURES/plugin-list.json" ;;
   "plugin update "*)

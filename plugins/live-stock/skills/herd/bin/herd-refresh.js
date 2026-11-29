@@ -9,7 +9,7 @@
  * marketplace defaults to the one this script was installed from (.../plugins/cache/<name>/live-stock/...).
  * Runs `claude plugin marketplace update <name>`; on a non-zero exit it stops and reloads nothing. That refreshes only
  * the catalog, so each installed plugin from the marketplace (`claude plugin list --json`) gets `claude plugin update
- * <id> --scope <its scope> --json`; a failed one is reported, the rest go on. Then each herdr
+ * <id> --scope <its scope> --json`, run in its projectPath when it has one; a failed one is reported, the rest go on. Then each herdr
  * claude agent that is idle, done or working (a working one queues the command for its next turn), with an empty
  * prompt line (the last visible line starting with ❯), gets /reload-plugins, this pane ($HERDR_PANE_ID) last. Status
  * and draft are read right before each send; a blocked or unknown pane (an approval or question dialog would take the
@@ -23,6 +23,7 @@
 'use strict';
 
 const { spawnSync } = require('child_process');
+const fs = require('fs');
 const path = require('path');
 const { HerdError, parseArgs, emit, cli } = require('./lib/common');
 
@@ -86,8 +87,8 @@ function marketplaceOf(opts) {
   return m;
 }
 
-function claude(args) {
-  return spawnSync('claude', args, { encoding: 'utf8', timeout: num('HERD_CLAUDE_TIMEOUT_MS', 180000), killSignal: 'SIGKILL' });
+function claude(args, cwd) {
+  return spawnSync('claude', args, { cwd, encoding: 'utf8', timeout: num('HERD_CLAUDE_TIMEOUT_MS', 180000), killSignal: 'SIGKILL' });
 }
 const tail = (r) => `${r.stdout || ''}${r.stderr || ''}`.trim().split('\n').slice(-2).join(' ') || (r.error ? r.error.message : '');
 
@@ -108,7 +109,9 @@ function run(opts) {
     throw new HerdError(`claude plugin list --json gave no JSON: ${tail(listed)}`);
   }
   const plugins = installed.map((p) => {
-    const r = claude(['plugin', 'update', p.id, '--scope', p.scope || 'user', '--json']);
+    // A project or local install resolves against its own project, so it updates from there.
+    if (p.projectPath && !fs.existsSync(p.projectPath)) return { id: p.id, from: p.version ?? null, to: null, ok: false, output: `project ${p.projectPath} not found` };
+    const r = claude(['plugin', 'update', p.id, '--scope', p.scope || 'user', '--json'], p.projectPath || undefined);
     let res = {};
     try {
       res = JSON.parse((r.stdout || '').trim().split('\n').pop());
