@@ -27,7 +27,7 @@ Lanes start in [auto mode](https://code.claude.com/docs/en/permission-modes), wh
 - You want something to answer routine lane gates and react to PR, checks and review events while you do other work.
 - You want approved PRs merged and each story finished (issue closed, optional Slack, work plan) without hand-holding.
 
-**Triggers:** `herd this work plan` · `run the lanes` · `conduct the plan` · `/live-stock:herd <run-file>` · `/live-stock:herd new <work-plan>`
+**Triggers:** `herd this work plan` · `run the lanes` · `conduct the plan` · `/live-stock:herd <run-file>` · `/live-stock:herd new <work-plan>` · `/live-stock:herd refresh`
 
 ## How it works
 
@@ -65,6 +65,7 @@ One pass: reconcile and handle one batch of events (merges and finishes included
 | - | - |
 | `/live-stock:herd <run-file>` | Preflight, reconcile, then loop until Done-when |
 | `/live-stock:herd <run-file> --once` | Preflight, reconcile, handle one batch of events (it acts on them: merges, finishes, lane prompts), report the rows it would start, stop. Starts no lane |
+| `/live-stock:herd refresh [<marketplace>]` | Update the marketplace once and run `/reload-plugins` in every idle herdr Claude session, the conductor's own pane last. Busy panes and panes with a draft in the prompt are skipped. The marketplace defaults to the one live-stock was installed from |
 | `/live-stock:herd new <work-plan>` | Draft a run file from `assets/herd-run-template.md` (default `~/.claude/plans/herd-<plan-name>.md`) and stop for review |
 
 ## Scripts
@@ -77,6 +78,7 @@ Every script prints one JSON object; exit 2 means `{error}`.
 | `bin/herd-watch.js` | `snapshot`: live lane, agent, PR and review-request state. `wait`: block until an event needs the conductor, including a lane's review round finishing (its own `<key slug>-findings-ledger.json` gains a round), a PR's head checks finishing, and the base branch's CI finishing at a pinned merge commit. It backs off its GitHub polls when gh reports a rate limit |
 | `bin/herd-pr.js` | `ready`: merge verdict (`ready`, `wait`, `hold`, `blocked`). `merge`: head-SHA-guarded merge with the project's `merge_method`, or a queued auto-merge where a merge queue is required. `rerequest`: re-request a reviewer, keeping the current ones |
 | `bin/herd-lane.js` | `start`: worktree, session and first prompt; adopts the story's existing branch, its worktree, or a clean worktree elsewhere (moved to the lane path). `restart`: fresh or resumed session in a lane's pane. `close`: exit and remove the worktree only when cleanup classifies it safe |
+| `bin/herd-refresh.js` | `run`: plugin refresh across herdr's Claude sessions, confirmed per pane by reading it back. `self`: the detached run that reloads the conductor's pane once its turn ends |
 | `bin/herd-usage.js` | A lane's input, cache-write, cache-read and output tokens and assistant turns, in total and by model, from its Claude Code transcripts and their subagents. Tokens only, no prices |
 
 Other files: `references/` (lane prompts, gate answers, finish, replanning) and `assets/herd-run-template.md` (run-file template).
@@ -89,6 +91,7 @@ bash bin/test/run-herd-pr-tests.sh
 bash bin/test/run-herd-watch-tests.sh
 bash bin/test/run-herd-lane-tests.sh
 bash bin/test/run-herd-usage-tests.sh
+bash bin/test/run-herd-refresh-tests.sh
 ```
 
 ## Config

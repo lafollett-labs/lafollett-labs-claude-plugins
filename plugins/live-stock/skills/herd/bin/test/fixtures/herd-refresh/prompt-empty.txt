@@ -1,0 +1,6 @@
+❯ /reload-plugins
+  ⎿  Reloaded: 15 plugins
+──────
+❯ 
+──────
+  status line

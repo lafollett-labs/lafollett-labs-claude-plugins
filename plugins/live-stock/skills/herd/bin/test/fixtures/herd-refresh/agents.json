@@ -1,0 +1,7 @@
+{"result":{"agents":[
+{"agent":"claude","agent_status":"idle","pane_id":"w1:p1","name":"lane-a"},
+{"agent":"claude","agent_status":"done","pane_id":"w2:p1"},
+{"agent":"claude","agent_status":"idle","pane_id":"w3:p1"},
+{"agent":"claude","agent_status":"working","pane_id":"w4:p1"},
+{"agent":"codex","agent_status":"idle","pane_id":"w5:p1"},
+{"agent":"claude","agent_status":"done","pane_id":"w9:p1"}]}}

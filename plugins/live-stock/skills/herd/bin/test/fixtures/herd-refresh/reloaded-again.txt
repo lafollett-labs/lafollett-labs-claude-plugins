@@ -1,0 +1,5 @@
+❯ /reload-plugins
+  ⎿  Reloaded: 15 plugins
+❯ /reload-plugins
+  ⎿  Reloaded: 15 plugins
+❯ 

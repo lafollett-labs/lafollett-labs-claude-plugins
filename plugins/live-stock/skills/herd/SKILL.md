@@ -1,6 +1,6 @@
 ---
 name: herd
-description: Goal-driven conductor that runs a project's living work plan of GitHub issues (#42) or local story codes (LT-02) as parallel lanes (one Claude Code session per story in its own herdr pane and git worktree), stands in for the engineer at lane gates within replanning guardrails, reacts to lane, pull request, checks and review events, merges approved PRs behind a head-SHA guard, finishes each story (issue closed as completed, optional Slack, work plan) and stops when the run file's Done-when holds. This skill should be used when the engineer says "herd this work plan", "run the lanes", "conduct the plan", "/live-stock:herd <run-file>", or "/live-stock:herd new <work-plan>".
+description: Goal-driven conductor that runs a project's living work plan of GitHub issues (#42) or local story codes (LT-02) as parallel lanes (one Claude Code session per story in its own herdr pane and git worktree), stands in for the engineer at lane gates within replanning guardrails, reacts to lane, pull request, checks and review events, merges approved PRs behind a head-SHA guard, finishes each story (issue closed as completed, optional Slack, work plan) and stops when the run file's Done-when holds. This skill should be used when the engineer says "herd this work plan", "run the lanes", "conduct the plan", "/live-stock:herd <run-file>", "/live-stock:herd new <work-plan>", "refresh plugins in every session" or "/live-stock:herd refresh".
 license: MIT
 ---
 
@@ -37,6 +37,7 @@ Run a work plan's stories as lanes until the run file's Done-when holds. herd de
 | - | - |
 | `/live-stock:herd <run-file>` | Preflight, reconcile, then loop until Done-when |
 | `/live-stock:herd <run-file> --once` | Preflight, reconcile, handle one batch of events (it acts on them: merges, finishes, lane prompts), report the rows it would start, stop. Starts no lane |
+| `/live-stock:herd refresh [<marketplace>]` | Run `herd-refresh.js run` (with `--marketplace` when given), print each pane's update and reload result, then `self.reason` when `self.status` is skipped, or that this pane reloads once the turn ends when it is pending, end the turn. Needs `HERDR_ENV=1`; reads no run file |
 | `/live-stock:herd new <work-plan>` | Draft a run file from the template next to the plan's run files (`~/.claude/plans/herd-<plan-name>.md` by default) and stop for the engineer to review it |
 
 ## Scripts
@@ -52,6 +53,7 @@ Run a work plan's stories as lanes until the run file's Done-when holds. herd de
 | `node <skill-dir>/bin/herd-lane.js start --lane <n> --project <p> --key <KEY> --branch <b> [--base <ref>] [--model m] [--effort e] < prompt` | Worktree (new, or the story's existing branch or worktree adopted), session, first prompt. Without `--base` it cuts a new branch from origin/HEAD's branch and records `branch.<b>.sdlc-base`; `base` is the ref it cut from, or null when it adopted the branch |
 | `node <skill-dir>/bin/herd-lane.js restart --lane <n> [--pane <id>] [--resume <uuid>] [--model m] [--effort e] < prompt` | Fresh or resumed session in the lane's pane |
 | `node <skill-dir>/bin/herd-lane.js close --lane <n> --project <p> --key <KEY> --pr <n>` | Exit and remove the worktree, only when worktree-cleanup classifies it `safe` |
+| `node <skill-dir>/bin/herd-refresh.js run [--marketplace <name>]` | Plugin refresh in every herdr Claude session: one marketplace update, then `/reload-plugins` in each idle pane with an empty prompt, this session's pane last (after this turn ends). Skips busy panes and drafts; `panes[]` gives each result |
 | `node <skill-dir>/bin/herd-usage.js --session <uuid> [--session <uuid>]...` | A lane's tokens (input, cache write, cache read, output) and assistant turns, in total and by model, subagents included |
 
 Projects are the short names in `~/.claude/herd/config.json`; `<repo>` below is the project's `owner/name`; `main_ci` is the project's config flag (default true). Prompts go on stdin through a quoted heredoc.
