@@ -9,11 +9,12 @@
  *   node native.js parse [--prior <path>] [--acs <path>] < reply.txt
  *
  * args   stdin: { tier, effort?, max_findings?, target?, root, scope, fix?, comment?, acs?: [string],
- *        prior?: [{ id, file, title }], planning_files?: [string], fix_diff?: string, rules_files?: [string] }.
+ *        prior?: [{ id, file, title }], planning_files?: [string], fix_diff?: string, rules_files?: [string],
+ *        accepted?: [string] }. accepted are trade-offs the author chose, never re-raised.
  *        effort (low|medium|high|xhigh|max) wins over the tier map TRIVIAL→medium, STANDARD→high, DEEP→xhigh, and
  *        planning_files (epics, stories, ADRs) raise the mapped level to xhigh and add the planning rubric; ultra is
  *        refused. fix_diff (round 2+, "git diff <a>..<b>") makes a fix round: the fix is reviewed in full, elsewhere only
- *        important new findings, and every prior finding still present is re-reported; rules_files are repo rules to enforce. max_findings is a positive integer or
+ *        important new findings (important = breaks normal use or fails open), and every prior finding still present is re-reported; rules_files are repo rules to enforce. max_findings is a positive integer or
  *        "all" (default) and is always sent, because /code-review keeps the last choice. target is a branch,
  *        path or PR number. Prints { args, effort }.
  * prior  Reads the findings ledger's latest round and prints { prior: [{ id: "P<n>", file, title, category,
@@ -23,7 +24,8 @@
  *        fence, else the first JSON value in the text, else "file:line — severity — summary" lines; "(none)" or
  *        an empty reply is zero findings. HTML entities are decoded in string values. Prints { findings, format }
  *        (plus ac_results with --acs). A reply none of these read exits 3 with { error }.
- *        A finding whose prior_id names a --prior entry keeps that entry's title and category (ledger identity).
+ *        A finding whose prior_id names a --prior entry keeps that entry's title and category (ledger identity),
+ *        and never drops below its severity or out of scope.
  *        --acs <path>: a JSON array of the criteria sent to args. ac_results is [{ index, ac, status, evidence }];
  *        a verdict without a path:line citation is not-verifiable. Each not-satisfied criterion, or an
  *        "Unmet AC-N:" finding, becomes the fixed-identity HIGH finding legitimacy-gate.md § Phase 5.5 defines.
@@ -142,7 +144,16 @@ function buildArgs(input) {
   }
   if (input.fix_diff !== undefined && input.fix_diff !== null && input.fix_diff !== '') {
     if (!FIX_DIFF.test(String(input.fix_diff))) throw new CliError(`fix_diff must be "git diff <sha>..<sha>", got "${input.fix_diff}"`);
-    parts.push(`THIS IS A FIX ROUND: review \`${input.fix_diff}\` in full; elsewhere report only important new findings. Re-report every prior finding below that is still present, whatever its severity.`);
+    parts.push(`THIS IS A FIX ROUND: review \`${input.fix_diff}\` in full; elsewhere report only important new findings. Re-report every prior finding below that is still present, whatever its severity.`
+      + ' Important means reachable in normal use and either breaking it (a crash, a wrong result, valid input refused) or failing open'
+      + ' (a wrong pass, a skipped check, lost or corrupted data, a security hole). An edge that only leaves today\'s behavior in place is a nit.'
+      + ' Outside the fix diff, report a new important finding only if it is reachable without contrived input. Never invent one.');
+  }
+  // "--" is neutralized so a trade-off's text can never read as a /code-review flag.
+  const accepted = (Array.isArray(input.accepted) ? input.accepted : [])
+    .map((a) => oneLine(a).replace(/--/g, '‑‑').replace(/[.;\s]+$/, '')).filter(Boolean);
+  if (accepted.length) {
+    parts.push(`ACCEPTED TRADE-OFFS, chosen by the author; never report them, even as a prior finding: ${accepted.join(' · ')}.`);
   }
   const prior = (input.prior || []).filter((p) => p && p.id && p.file && p.title);
   if (prior.length) {
@@ -301,13 +312,15 @@ function parseReply(raw, opts) {
     const reported = SEVERITY[sev.toLowerCase()] || (SDLC_SEVERITIES.includes(sev.toUpperCase()) ? sev.toUpperCase() : 'HIGH');
     const p = it.prior_id ? prior.get(String(it.prior_id)) : null;
     const category = p ? p.category : categoryOf(it, file, reported);
-    const floored = FLOOR_CATEGORIES.includes(category) && ['LOW', 'INFO'].includes(reported);
+    // A re-reported prior finding never drops below its ledger severity or out of scope: fixing it is the only way out.
+    const kept = p && SDLC_SEVERITIES.indexOf(p.severity) >= 0 && SDLC_SEVERITIES.indexOf(p.severity) < SDLC_SEVERITIES.indexOf(reported) ? p.severity : reported;
+    const floored = FLOOR_CATEGORIES.includes(category) && ['LOW', 'INFO'].includes(kept);
     const scenario = oneLine(it.failure_scenario);
     const fix = summary.match(FIX)?.[1] || scenario.match(FIX)?.[1] || scenario || summary;
     findings.push({
-      severity: floored ? 'MEDIUM' : reported,
-      ...(floored ? { severity_reported: reported } : {}),
-      in_scope: sev.toLowerCase() !== 'pre_existing',
+      severity: floored ? 'MEDIUM' : kept,
+      ...(floored ? { severity_reported: kept } : {}),
+      in_scope: Boolean(p) || sev.toLowerCase() !== 'pre_existing', // the ledger already holds a prior in scope
       title: p ? p.title : titleOf(summary),
       category,
       location,

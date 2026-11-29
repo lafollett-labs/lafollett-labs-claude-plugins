@@ -2,7 +2,7 @@
 name: deliver
 description: >-
   Thin SDLC orchestrator that chains sdlc:implement -> sdlc:review -> sdlc:pull-request for one ticket, a GitHub issue (#42) or a local story code (LT-02). On invocation it detects prior progress and offers an explicit resume menu, runs an automated fix loop that drives sdlc:review's Gate 1 to a locked state (a clean round, or 2 consecutive with --engine pe; bounded by review's deterministic round cap) by remediating every in-scope MEDIUM+ finding (LOW/INFO are advisory and carried to the PR) — an engineer override requires mandatory agent pushback — enforces a human verification gate before any PR, and short-circuits cleanly on spike outcomes. Owns only cross-skill orchestration — delegates all real work to the three peer skills and never dispatches PE agents itself. This skill should be used when the engineer says "Deliver this issue", "Take #42 end-to-end", "Deliver LT-02", or invokes "/sdlc:deliver".
-argument-hint: "[#ISSUE | STORY-CODE] [--auto] [--incident] [--no-slack] [--model-by-review-tier | --no-model-by-review-tier] [--builds worktree|checkout|off]"
+argument-hint: "[#ISSUE | STORY-CODE] [--auto] [--incident] [--no-slack] [--model-by-review-tier | --no-model-by-review-tier] [--builds worktree|checkout|off] [--accept \"<trade-off>\"]..."
 ---
 
 # Deliver (sdlc:deliver)
@@ -124,7 +124,8 @@ session.review_model_flag = "--model-by-review-tier"    if "--model-by-review-ti
                             else "--no-model-by-review-tier" if "--no-model-by-review-tier" in tokens
                             else ""
 session.builds_arg = "--builds {v}" if tokens contain "--builds" followed by v else ""   # v other than worktree, checkout or off: ❌ Error naming the flag and its values; STOP
-args_sans_flags = $ARGUMENTS minus all of the flags above (and the --builds value), whitespace collapsed
+session.accept_args = each "--accept" and its value, exactly as typed in $ARGUMENTS, space-joined   # passed to every review round
+args_sans_flags = $ARGUMENTS minus all of the flags above (and the --builds and each --accept value), whitespace collapsed
 
 # User text reaches the script on stdin through a quoted heredoc — never as a shell argument.
 k = node "${CLAUDE_PLUGIN_ROOT}/bin/git-conventions.js" key --anchored <<'TICKET_ARG'
@@ -137,7 +138,7 @@ if not session.ticket_key:
   ask the user for the issue number or story code, quoting k.error   # e.g. "take the login one" or "hello"
   restart Phase 0                                                      # re-parse the reply; flags may be re-supplied
 
-session.review_args = join_nonempty([("--auto" if session.auto else ""), session.review_model_flag, session.builds_arg], " ")
+session.review_args = join_nonempty([("--auto" if session.auto else ""), session.review_model_flag, session.builds_arg, session.accept_args], " ")
 session.name = session.key_slug
 session.fix_round = 0          # bound here so menu paths that bypass Phase 3 (e.g. B(skip)) read a defined value
 session.implement_mode = ""    # "--resume" | "--start-over", set by a resume menu; passed to sdlc:implement

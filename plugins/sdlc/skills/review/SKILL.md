@@ -1,7 +1,7 @@
 ---
 name: review
 description: Code review run by the built-in /code-review (default engine; the story's acceptance criteria and prior findings ride in its arguments) or by stack-specialized PE dispatch, with a two-gate model (Gate 1 local lock decided by a deterministic findings-ledger controller; Gate 2 independent peer review, deprecated: use sdlc:copilot-review for an outside review). This skill should be used when the engineer says "review my branch", "review PR #N", "code review", "/sdlc:review", or invokes review via the deliver orchestrator. PEs run a five-pass protocol with mandatory Pass 4 (Adversarial Re-read) and Pass 5 (Self-Adversarial). Skill enforces severity-gated verdict (every in-scope MEDIUM+ finding requires remediation; LOW/INFO are advisory and listed, never gating), per-finding legitimacy validation, one-agent-per-matched-PE dispatch (all 5 lens augmentations folded into each prompt; classifier-chosen TRIVIAL/STANDARD/DEEP depth tier), bug-shape grep on PATTERN findings, acceptance-criteria conformance against the linked GitHub issue or local story, and append-only multi-round reviews (Gate 1 committed under ./docs/code-reviews/; Gate 2 posted on the PR).
-argument-hint: "[cleanup] [--auto] [--branch-diff] [--engine native|pe] [--effort low|medium|high|xhigh|max] [--max-findings <n>|all] [--fix] [--comment] [--model-by-review-tier | --no-model-by-review-tier] [--builds worktree|checkout|off]"
+argument-hint: "[cleanup] [--auto] [--branch-diff] [--engine native|pe] [--effort low|medium|high|xhigh|max] [--max-findings <n>|all] [--accept \"<trade-off>\"]... [--fix] [--comment] [--model-by-review-tier | --no-model-by-review-tier] [--builds worktree|checkout|off]"
 ---
 
 # Review (sdlc:review)

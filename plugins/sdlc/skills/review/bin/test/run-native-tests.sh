@@ -97,6 +97,12 @@ check "rules files ride in the args" "$(A '"tier":"STANDARD","rules_files":["doc
 check "a fix round keeps the tier effort, reviews its fix diff in full and keeps prior findings at any severity" \
   "$(A '"tier":"STANDARD","fix_diff":"git diff abc1234..def5678"')" \
   'o.effort === "high" && o.args.includes("THIS IS A FIX ROUND: review `git diff abc1234..def5678` in full; elsewhere report only important new findings. Re-report every prior finding below that is still present, whatever its severity.")'
+check "a fix round says important means breaking normal use or failing open, and an edge that keeps today's behavior is a nit" \
+  "$(A '"tier":"STANDARD","fix_diff":"git diff abc1234..def5678"')" \
+  'o.args.includes("Important means reachable in normal use and either breaking it") && o.args.includes("failing open") && o.args.includes("is a nit") && o.args.includes("Never invent one")'
+check "accepted trade-offs ride in the args, blanks and trailing stops dropped, -- neutralized" "$(A '"tier":"STANDARD","accepted":["issue body is trusted."," ",null,"no --comment on drafts"]')" \
+  'o.args.includes("never report them, even as a prior finding: issue body is trusted · no ‑‑comment on drafts.") && !o.args.includes("--comment")'
+check "no accepted trade-offs, no accepted line" "$(A '"tier":"STANDARD"')" '!o.args.includes("ACCEPTED")'
 check "round 1 (no fix diff) has no fix-round line" "$(A '"tier":"STANDARD","fix_diff":null')" '!o.args.includes("FIX ROUND")'
 for bad in '"git diff HEAD~1..HEAD"' '"git diff abc1234..def5678; rm -rf x"' '"main"'; do
   out="$(A "\"tier\":\"STANDARD\",\"fix_diff\":$bad")"; code=$?
@@ -186,6 +192,14 @@ out="$(parse 'Looks good to me overall, nothing stood out.')"; code=$?
 exits "prose with no findings shape exits 3" 3 "$code"
 out="$(parse '[{"line":2,"summary":"no file"}]')"; code=$?
 exits "a finding with no file exits 3" 3 "$code"
+check "a re-reported prior HIGH stays HIGH when the reply calls it a nit" \
+  "$(parse '[{"file":"discount.js","line":7,"summary":"still no RangeError","failure_scenario":"","severity":"nit","prior_id":"P1"}]' --prior "$TMP/prior.json")" \
+  'o.findings[0].severity === "HIGH" && !("severity_reported" in o.findings[0])'
+check "a re-reported prior stays in scope when the reply calls it pre_existing" \
+  "$(parse '[{"file":"discount.js","line":7,"summary":"still no RangeError","failure_scenario":"","severity":"pre_existing","prior_id":"P1"}]' --prior "$TMP/prior.json")" \
+  'o.findings[0].in_scope === true && o.findings[0].severity === "HIGH"'
+check "a new nit with no prior_id stays LOW" "$(parse '[{"file":"a.js","line":1,"summary":"typo","failure_scenario":"","severity":"nit"}]' --prior "$TMP/prior.json")" \
+  'o.findings[0].severity === "LOW" && !("severity_reported" in o.findings[0])'
 check "a prior_id keeps the prior title and category even when the summary drifts" \
   "$(parse '```json
 [{"file":"discount.js","line":7,"summary":"Unmet AC-3: negative totals are not rejected","failure_scenario":"","severity":"important","prior_id":"P1"},
