@@ -1,0 +1,4 @@
+──────
+❯ yes, keep it on
+──────
+  status line
