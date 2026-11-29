@@ -35,7 +35,9 @@ else:
   session.ticket_acs = story_acs if story_acs else criteria(text)
   outside = issue.body if session.ac_source starts with "issue" else `git -C "{session.review_root}" show "origin/{target_branch}:{story_file}"`   # the ticket outside the diff; a missing file → null
   marked(t, ac) = t marks ac "deferred to <target>": a suffix on its own item, or a note naming it by AC number (alone, in a list or in a range; AC-n is the n-th item of criteria(t), counting from 1) or quoting it   # AC-n resolves within its own t; the criterion it names is matched across text and outside by meaning, never by index or exact wording
-  target = another ticket: #N of an issue other than #{session.issue_number} (never a pull request), or a story code other than code   # a deferral within this ticket (a later PR of it) never counts
+  target = the key the mark defers to, counted only when it verifies (any other mark, or a failed lookup, defers nothing):
+    #N   → N is digits, session.issue_number is set, N is neither it nor session.pr.number, and `gh issue view N --json url,state` shows a URL under /issues/ and state OPEN
+    CODE → CODE matches ^[A-Z]{2,5}-[0-9]+$ and != code, `git -C "{session.review_root}" grep -qE '^\*\*Code:\*\* +{CODE} *$' "origin/{target_branch}" -- docs/epics` exits 0, and DONE_RE for CODE does not match there
   for i, ac in enumerate(session.ticket_acs, start=1):
     if marked(text, ac) and marked(outside, ac):   # a deferral the diff adds, or one the delivering PR removes, does not count
       session.deferred_acs[i] = "deferred to {outside's target} — \"{outside's marking line, verbatim}\""
