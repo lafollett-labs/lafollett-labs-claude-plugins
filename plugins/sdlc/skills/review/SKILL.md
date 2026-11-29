@@ -171,7 +171,7 @@ session.name = kb.key_slug if kb.key_slug   # file and worktree names
 
 ### Ticket + acceptance criteria
 
-Read `${CLAUDE_PLUGIN_ROOT}/skills/review/references/acceptance-criteria.md` and run it: it binds `session.story`, `session.ticket_type`, `session.ticket_acs`, `session.ac_source` and `session.ac_conformance`.
+Read `${CLAUDE_PLUGIN_ROOT}/skills/review/references/acceptance-criteria.md` and run it: it binds `session.story`, `session.ticket_type`, `session.ticket_acs`, `session.ac_source`, `session.ac_conformance` and `session.deferred_acs`.
 
 ### Scope classification
 

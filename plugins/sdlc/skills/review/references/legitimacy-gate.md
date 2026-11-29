@@ -153,6 +153,7 @@ for i, ac in enumerate(session.ticket_acs, start=1):
     "not-verifiable" → cannot be confirmed from the diff alone (runtime / infra / manual-only)
   session.ac_results.append({index: i, ac: ac, status: status, evidence: <citation or reason>})
 session.ac_results = sorted(session.ac_results + deferred_rows(), by index)
+consolidated += deferred_findings()
 
 # Unmet in-scope criteria become gating findings. Append them to `consolidated` — the SAME
 # surviving in-scope set Phase 6's verdict reads (Phase 5 → Phase 7 data flow). Phase 5.5 runs

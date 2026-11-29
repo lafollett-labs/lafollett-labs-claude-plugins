@@ -33,14 +33,14 @@ elif done_at_target:              session.ac_conformance = "skipped — {session
 elif session.story is null:       session.ac_conformance = "skipped — no issue or story file found for {session.ticket_key}"
 else:
   session.ticket_acs = story_acs if story_acs else criteria(text)
-  pr_body = stdout of `gh pr view {session.pr.number if session.pr else ""} --json body --jq .body` run from {session.review_root} if session.gh_ok, else ""   # no PR or an error → ""
+  # deferral marks come only from text outside the diff: the issue, and the story file as it is on the target branch
+  marks = [issue.body if issue else "", `git -C "{session.review_root}" show "origin/{target_branch}:{story_file}"` if story_file else ""]   # a missing file → ""
   for i, ac in enumerate(session.ticket_acs, start=1):
-    if a line of text or pr_body marks criterion i deferred to another issue, story or PR (`- [ ] AC-N — <text> — deferred to <#issue or CODE>`, or a note naming its number or text as deferred):
+    if a line of marks, outside the criteria's own text, says "deferred to <#N | CODE>" (an optional "PR …" after it) and names criterion i by its AC number (alone, in a list or in a range) or quotes it whole:
       session.deferred_acs[i] = "deferred to {that target} — \"{the marking line, verbatim}\""
-  if session.ticket_acs and len(session.deferred_acs) == len(session.ticket_acs):
-    session.ac_conformance = "skipped — every criterion of {session.ticket_key} is deferred"
-  else:
-    session.ac_conformance = "pending" if session.ticket_acs else "skipped — {session.ticket_key} states no acceptance criteria"
+  session.ac_conformance = "pending" if session.ticket_acs else "skipped — {session.ticket_key} states no acceptance criteria"
 
-deferred_rows() = [{index: i, ac: session.ticket_acs[i - 1], status: "deferred", evidence: why} for i, why in session.deferred_acs]   # never judged, never gating
+deferred_rows() = [{index: i, ac: session.ticket_acs[i - 1], status: "deferred", evidence: why} for i, why in session.deferred_acs.items()]   # never judged
+deferred_findings() = [legitimacy-gate.md § Acceptance-criteria conformance's unmet-criterion finding for i, with severity: INFO, description: "{one-line ac} — {why}", recommendation: "Deliver it in the PR it is deferred to.", verification_receipt: why]
+                      for i, why in session.deferred_acs.items()   # same fixed identity: the ledger keeps it OPEN, never gating, and an un-deferred criterion returns as HIGH without a reopen
 ```

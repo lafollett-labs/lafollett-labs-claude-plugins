@@ -58,7 +58,7 @@ for attempt in [1, 2]:
 if exit == 3: ❌ Error — /code-review's reply could not be read twice ({r.error}); delete tmp; restore_stash(); STOP
 delete tmp
 
-consolidated = r.findings                          # unmet criteria are already the fixed-identity Phase 5.5 findings
+consolidated = r.findings + (deferred_findings() if acs else [])   # unmet criteria are already the fixed-identity Phase 5.5 findings
 session.ac_results = sorted(r.ac_results + deferred_rows(), by index) if acs else []
 session.native.ran_effort = a.effort; session.model_by_tier = false; session.model_by_tier_source = "native engine"
 session.category_fallbacks = []; session.coverage_gaps = []; dismissed_findings = []; receipts = []
