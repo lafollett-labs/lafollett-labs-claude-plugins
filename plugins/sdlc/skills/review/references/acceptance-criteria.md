@@ -34,10 +34,11 @@ elif session.story is null:       session.ac_conformance = "skipped — no issue
 else:
   session.ticket_acs = story_acs if story_acs else criteria(text)
   # deferral marks come only from text outside the diff: the issue, and the story file as it is on the target branch
-  marks = [issue.body if issue else "", `git -C "{session.review_root}" show "origin/{target_branch}:{story_file}"` if story_file else ""]   # a missing file → ""
-  for i, ac in enumerate(session.ticket_acs, start=1):
-    if a line of marks, outside the criteria's own text, says "deferred to <#N | CODE>" (an optional "PR …" after it) and names criterion i by its AC number (alone, in a list or in a range) or quotes it whole:
-      session.deferred_acs[i] = "deferred to {that target} — \"{the marking line, verbatim}\""
+  for src in [issue.body if issue else null, `git -C "{session.review_root}" show "origin/{target_branch}:{story_file}"` if story_file else null]:   # a missing file → null
+    for j, c in enumerate(criteria(src), start=1):
+      mark = c's own " — deferred to <#N | CODE>…" suffix, else a line of src naming AC-{j} (alone, in a list or in a range) as "deferred to <#N | CODE>…", else null
+      i = the index of the session.ticket_acs item whose text equals c's, both without a deferral suffix (none → null)   # matched by text, so renumbering on the branch moves nothing
+      if mark and i: session.deferred_acs[i] = "deferred to {mark's target} — \"{mark's line, verbatim}\""
   session.ac_conformance = "pending" if session.ticket_acs else "skipped — {session.ticket_key} states no acceptance criteria"
 
 deferred_rows() = [{index: i, ac: session.ticket_acs[i - 1], status: "deferred", evidence: why} for i, why in session.deferred_acs.items()]   # never judged
