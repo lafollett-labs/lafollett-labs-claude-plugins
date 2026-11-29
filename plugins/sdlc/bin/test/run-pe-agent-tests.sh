@@ -289,6 +289,7 @@ check_build_output() {
   grep -qF "that m.issues maps to session.issue_number" "$root/skills/pull-request/SKILL.md" || echo "pull-request: an issue-keyed branch never finds its story file"
   grep -qF 'acceptance-criteria.md` and run it' "$root/skills/review/SKILL.md" || echo "review: Phase 1 does not load acceptance-criteria.md"
   grep -qF 'if session.branch_diff and review_type != "Branch Diff": ⚠️ Warning' "$root/skills/review/SKILL.md" || echo "review: an ignored --branch-diff is silent"
+  grep -qF 'if session.engine == "pe": ⚠️ Deprecated' "$root/skills/review/references/native-engine.md" || echo "review: the PE engine runs without its deprecation warning"
   grep -qF 'github-preflight.md and run it with labels = false' "$root/skills/review/SKILL.md" || echo "review: preflight creates status labels"
   grep -qF 'if not labels: return' "$root/references/github-preflight.md" || echo "preflight: labels = false still creates labels"
   docs_section '^## Collect' "$dc" | grep -qF 'name in awaiting_direction' \
@@ -991,6 +992,8 @@ mutant ac-no-issue-fallback \
   'grepvall "elif issue:        text = issue.body"' 'review: no fallback to the issue when the story file states no criteria'
 mutant ac-file-not-loaded \
   'grepvall "acceptance-criteria.md\` and run it"' 'review: Phase 1 does not load acceptance-criteria.md'
+mutant pe-not-deprecated \
+  'grepvall "if session.engine == \"pe\": ⚠️ Deprecated"' 'review: the PE engine runs without its deprecation warning'
 mutant branch-diff-silent \
   'grepvall "if session.branch_diff and review_type != \"Branch Diff\": ⚠️ Warning"' 'review: an ignored --branch-diff is silent'
 mutant ac-title-only \
