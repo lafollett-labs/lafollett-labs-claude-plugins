@@ -142,7 +142,7 @@ match session.key_kind:
         else:
           ⚠️ Warning — gh unavailable; {session.ticket_key} proceeds without labelling or commenting on #{n}
 
-preflight_ok():                          # runs once; later calls return the first result
+preflight_ok():                          # runs once per sdlc:implement run; later calls in that run return the first result
   read ${CLAUDE_PLUGIN_ROOT}/references/github-preflight.md and run it   # binds session.gh_ok, session.repo, session.status_labels_ok
   return session.gh_ok and session.repo is not null
 

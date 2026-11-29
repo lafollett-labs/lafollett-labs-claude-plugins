@@ -274,6 +274,23 @@ check_build_output() {
   grep -qF 'message: "build_direction answer: {answer}"' "$dc" || echo "review: lead's build direction reply is not a string"
   grep -qF 'the value after "--builds"' "$root/skills/review/SKILL.md" || echo "review: no --builds flag"
   grep -qF -- '--builds worktree|checkout|off' "$root/skills/review/SKILL.md" || echo "review: argument-hint missing --builds"
+  grep -qF 'case "review my branch" | "review this PR" | "/sdlc:review" if session.branch_diff:' "$root/skills/review/SKILL.md" || echo "review: --branch-diff does not force a Branch Diff"
+  grep -qF -- '[--branch-diff]' "$root/skills/review/SKILL.md" || echo "review: argument-hint missing --branch-diff"
+  ac="$root/skills/review/references/acceptance-criteria.md"
+  grep -qF 'if story_acs:      text = contents(story_file)' "$ac" || echo "review: acceptance criteria not read from the branch's story file first"
+  grep -qF 'elif issue:        text = issue.body' "$ac" || echo "review: no fallback to the issue when the story file states no criteria"
+  grep -qF '(each whole scenario, its steps included)' "$ac" || echo "review: a Gherkin criterion is judged by its title alone"
+  grep -qF "session.base_pr if session.base_pr else" "$root/skills/review/SKILL.md" || echo "review: --branch-diff ignores the open PR's base"
+  grep -qF 'session.branch_diff = ("--branch-diff" in tokenize(user_request)); session.base_pr = null' "$root/skills/review/SKILL.md" || echo "review: a stale base_pr outlives its review"
+  grep -qF 'if exit != 0 and session.base_pr:' "$root/skills/review/SKILL.md" || echo "review: an unreadable PR base stops the review"
+  grep -qF 'one item per row, in row order, marked per § AC checklist' "$root/assets/pr-description-template.md" || echo "pull-request: the PR checklist is not built from the review's AC rows"
+  grep -qF 'Each skill runs it before its first step that reads these bindings' "$root/references/github-preflight.md" || echo "preflight: a skill reuses another skill's bindings"
+  grep -qF '#{r.index} {one-line r.ac}' "$root/skills/review/references/review-store.md" || echo "review: AC rows lose the #N prefix the PR checklist strips"
+  grep -qF "that m.issues maps to session.issue_number" "$root/skills/pull-request/SKILL.md" || echo "pull-request: an issue-keyed branch never finds its story file"
+  grep -qF 'acceptance-criteria.md` and run it' "$root/skills/review/SKILL.md" || echo "review: Phase 1 does not load acceptance-criteria.md"
+  grep -qF 'if session.branch_diff and review_type != "Branch Diff": ⚠️ Warning' "$root/skills/review/SKILL.md" || echo "review: an ignored --branch-diff is silent"
+  grep -qF 'github-preflight.md and run it with labels = false' "$root/skills/review/SKILL.md" || echo "review: preflight creates status labels"
+  grep -qF 'if not labels: return' "$root/references/github-preflight.md" || echo "preflight: labels = false still creates labels"
   docs_section '^## Collect' "$dc" | grep -qF 'name in awaiting_direction' \
     || echo "review: a PE awaiting build direction is nudged as stalled"
   docs_section '^## Collect' "$dc" | grep -qF 'if session.auto: answer = "skip"' \
@@ -530,6 +547,7 @@ copy_tree() {
   cp -R "$PLUGIN/agents" "$dir/agents"
   cp "$PLUGIN/skills/review/SKILL.md" "$dir/skills/review/SKILL.md"
   mkdir -p "$dir/skills/deliver" && cp "$PLUGIN/skills/deliver/SKILL.md" "$dir/skills/deliver/SKILL.md"
+  mkdir -p "$dir/skills/pull-request" && cp "$PLUGIN/skills/pull-request/SKILL.md" "$dir/skills/pull-request/SKILL.md"
   cp -R "$PLUGIN/assets" "$dir/assets"
   cp "$PLUGIN/README.md" "$dir/README.md"
   cp -R "$PLUGIN/skills/review/references" "$dir/skills/review/references"
@@ -965,6 +983,34 @@ mutant builds-auto-prompts \
   'sedall "s/elif session.auto:/elif False:/"' 'review: --auto does not build in a disposable worktree'
 mutant builds-choice-dropped \
   'grepvall "(checkout) \"My checkout, no install"' 'review: build choice missing: (checkout)'
+mutant branch-diff-dropped \
+  'grepvall "if session.branch_diff:"' 'review: --branch-diff does not force a Branch Diff'
+mutant ac-issue-first \
+  'sedall "s/^if story_acs:      text = contents(story_file)/if issue:      text = issue.body/"' "review: acceptance criteria not read from the branch's story file first"
+mutant ac-no-issue-fallback \
+  'grepvall "elif issue:        text = issue.body"' 'review: no fallback to the issue when the story file states no criteria'
+mutant ac-file-not-loaded \
+  'grepvall "acceptance-criteria.md\` and run it"' 'review: Phase 1 does not load acceptance-criteria.md'
+mutant branch-diff-silent \
+  'grepvall "if session.branch_diff and review_type != \"Branch Diff\": ⚠️ Warning"' 'review: an ignored --branch-diff is silent'
+mutant ac-title-only \
+  'sedall "s/(each whole scenario, its steps included)/(each scenario title line)/"' 'review: a Gherkin criterion is judged by its title alone'
+mutant base-pr-stale \
+  'sedall "s/; session.base_pr = null   # deliver/   # deliver/"' 'review: a stale base_pr outlives its review'
+mutant base-pr-no-fallback \
+  'grepvall "if exit != 0 and session.base_pr:"' 'review: an unreadable PR base stops the review'
+mutant preflight-per-skill \
+  'grep -vF "Each skill runs it before its first step" references/github-preflight.md > t && mv t references/github-preflight.md' "preflight: a skill reuses another skill's bindings"
+mutant ac-row-no-index \
+  'sedall "s/#{r.index} {one-line r.ac}/{one-line r.ac}/"' 'review: AC rows lose the #N prefix the PR checklist strips'
+mutant ac-checklist-from-ticket \
+  'sed "s/one item per row, in row order, marked per § AC checklist/one item per ticket criterion/" assets/pr-description-template.md > t && mv t assets/pr-description-template.md' "pull-request: the PR checklist is not built from the review's AC rows"
+mutant branch-diff-base \
+  'grepvall "session.base_pr if session.base_pr else"' "review: --branch-diff ignores the open PR's base"
+mutant pr-issue-story-file \
+  'grep -vF "that m.issues maps to session.issue_number" skills/pull-request/SKILL.md > t && mv t skills/pull-request/SKILL.md' 'pull-request: an issue-keyed branch never finds its story file'
+mutant preflight-labels \
+  'grep -vF "if not labels: return" references/github-preflight.md > t && mv t references/github-preflight.md' 'preflight: labels = false still creates labels'
 mutant builds-flag-dropped \
   'grepvall "the value after \"--builds\""' 'review: no --builds flag'
 mutant builds-not-remembered \

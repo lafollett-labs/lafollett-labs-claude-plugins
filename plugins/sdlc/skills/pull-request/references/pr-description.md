@@ -8,7 +8,7 @@ render its Template per its Variable Reference, § AC checklist and § Rules, bi
 
   {summary_bullets}   ← clustered from `git log --no-merges 'origin/{session.base_branch}..HEAD' --format=%s`;
                         also session.summary_bullets (Phase 8 reuses it)
-  {ac_checklist}      ← body_md's `## Acceptance Criteria`, marked from {session.review_file}'s latest AC conformance table
+  {ac_checklist}      ← the AC conformance table rows of {session.review_file}'s round g (the latest Gate 1 round) when it has one, else ac_md's acceptance criteria, unchecked
   {review_line}       ← session.review_present, session.review_round_n, session.review_verdict;
                         review_url = https://github.com/{session.repo}/blob/{session.branch}/{session.review_file}
   {advisory_findings} ← session.review_advisory, one "- [{f.severity}] {f.id}: {f.title} — `{f.location}`" line each
@@ -24,7 +24,8 @@ session.pr_title       = session.first_commit_subject     # squash-merge uses th
 The issue (or story file) is the single source of truth: `build_test_plan()` emits its authored `## Test Plan` section verbatim (written by `sdlc:plan`'s `render-test-plan.js`, never re-derived from the ACs).
 
 ```text
-body_md = fetch_ticket_body_md()                   # fetched once; {ac_checklist} reads it too
+body_md = fetch_ticket_body_md()                   # fetched once
+ac_md   = contents(session.story_file) if session.story_file and it states acceptance criteria (an "Acceptance Criteria" / "Expected Behavior" section's items, or Gherkin scenarios) else body_md
 
 fetch_ticket_body_md() -> markdown or null:
   if session.issue_number:

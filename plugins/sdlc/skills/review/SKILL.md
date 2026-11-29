@@ -1,7 +1,7 @@
 ---
 name: review
 description: Code review run by the built-in /code-review (default engine; the story's acceptance criteria and prior findings ride in its arguments) or by stack-specialized PE dispatch, with a two-gate model (Gate 1 local lock decided by a deterministic findings-ledger controller; Gate 2 independent peer review, deprecated: use sdlc:copilot-review for an outside review). This skill should be used when the engineer says "review my branch", "review PR #N", "code review", "/sdlc:review", or invokes review via the deliver orchestrator. PEs run a five-pass protocol with mandatory Pass 4 (Adversarial Re-read) and Pass 5 (Self-Adversarial). Skill enforces severity-gated verdict (every in-scope MEDIUM+ finding requires remediation; LOW/INFO are advisory and listed, never gating), per-finding legitimacy validation, one-agent-per-matched-PE dispatch (all 5 lens augmentations folded into each prompt; classifier-chosen TRIVIAL/STANDARD/DEEP depth tier), bug-shape grep on PATTERN findings, acceptance-criteria conformance against the linked GitHub issue or local story, and append-only multi-round reviews (Gate 1 committed under ./docs/code-reviews/; Gate 2 posted on the PR).
-argument-hint: "[cleanup] [--auto] [--engine native|pe] [--effort low|medium|high|xhigh|max] [--max-findings <n>|all] [--fix] [--comment] [--model-by-review-tier | --no-model-by-review-tier] [--builds worktree|checkout|off]"
+argument-hint: "[cleanup] [--auto] [--branch-diff] [--engine native|pe] [--effort low|medium|high|xhigh|max] [--max-findings <n>|all] [--fix] [--comment] [--model-by-review-tier | --no-model-by-review-tier] [--builds worktree|checkout|off]"
 ---
 
 # Review (sdlc:review)
@@ -72,16 +72,16 @@ restore_stash():                     # every exit after checkout.md § In-place 
 ```text
 session.review_root = repo_root = `git rev-parse --show-toplevel`   # worktree mode (PR reviews) may override below
 session.isolation   = "in-place"
-session.auto        = ("--auto" in tokenize(user_request))          # deliver passes it for unattended runs
+session.auto        = ("--auto" in tokenize(user_request)); session.branch_diff = ("--branch-diff" in tokenize(user_request)); session.base_pr = null   # deliver passes --auto for unattended runs
 tokens = tokenize(user_request)
 session.model_by_tier_cli = true if "--model-by-review-tier" in tokens else false if "--no-model-by-review-tier" in tokens else null
 session.builds_flag = the value after "--builds" in tokens, else null   # worktree, checkout, or off; anything else: ❌ Error naming the flag and its values; STOP
-user_request = user_request minus those flags (and the --builds value), whitespace collapsed
+user_request = user_request minus --auto, --branch-diff, --model-by-review-tier, --no-model-by-review-tier and --builds with its value, whitespace collapsed
 session.session_model = the model class this skill is executing as (opus | sonnet | haiku | fable)   # self-identified, not shell-probed
 
 read ${CLAUDE_PLUGIN_ROOT}/references/settings.md and run load_settings()        # binds session.settings
 read ${CLAUDE_PLUGIN_ROOT}/skills/review/references/native-engine.md and run § Flags   # binds session.engine, session.native; strips their flags
-read ${CLAUDE_PLUGIN_ROOT}/references/github-preflight.md and run it             # binds session.gh_ok, session.repo
+read ${CLAUDE_PLUGIN_ROOT}/references/github-preflight.md and run it with labels = false   # binds session.gh_ok, session.repo
 session.reviewer_username = `gh api user --jq .login` if session.gh_ok else the local part of `git config user.email`
 current_branch = `git rev-parse --abbrev-ref HEAD`
 safe_branch = current_branch matches ^[A-Za-z0-9._/-]+$ and does not start with "-"   # git allows $( ), backticks, quotes and ; in names
@@ -90,6 +90,8 @@ match user_request:
   case "cleanup" | "/sdlc:review cleanup" | "clean up review worktrees":
     read ${CLAUDE_PLUGIN_ROOT}/skills/review/references/worktree-cleanup.md and run its Cleanup procedure
     exit                                        # no review runs
+  case "review my branch" | "review this PR" | "/sdlc:review" if session.branch_diff:
+    review_type = "Branch Diff"; session.base_pr = `gh pr list --head "{current_branch}" --state open --json number --jq '.[0].number // empty'` if session.gh_ok and safe_branch, else null   # empty or an error → null
   case "review my branch" | "review this PR" | "/sdlc:review":
     open_prs = `gh pr list --head "{current_branch}" --state open --json number,title,baseRefName` parsed as an array if session.gh_ok and safe_branch (error or bad JSON → []), else []
     {number, title, baseRefName} = open_prs[0]
@@ -99,7 +101,7 @@ match user_request:
       AskUserQuestion → "Branch {current_branch} has open PR #{number} '{title}' → {baseRefName} — review which?"; options:
         (a) "PR Review — review PR #{number} (gate per Gate detection; Gate 2 if you are not the author)"
         (b) "Branch Diff — local diff vs its base (Gate 1)"
-      review_type = "PR Review" (pr_number = number) if (a) else "Branch Diff"
+      review_type = "PR Review" (pr_number = number) if (a) else "Branch Diff"; session.base_pr = number if (b) else null
     else:
       review_type = "Branch Diff"
   case "review PR #N" | <GitHub pull-request URL>:  review_type = "PR Review"; pr_number = parse(N)
@@ -108,6 +110,7 @@ match user_request:
   case "review the {path} folder":        review_type = "Folder";         targets = [path]
   case <pasted code>:                     review_type = "Ad-hoc"; session.adhoc_code = the pasted block verbatim; session.engine = "pe"   # no path for /code-review
 
+if session.branch_diff and review_type != "Branch Diff": ⚠️ Warning — --branch-diff applies to a branch review only; ignored for this {review_type}
 if review_type == "PR Review" and (pr_number does not match ^[0-9]+$ or not session.gh_ok or not session.repo):
   ❌ Error — a PR review needs a numeric PR and gh signed in to this repo's GitHub remote; STOP
 if review_type != "PR Review" and not safe_branch:
@@ -137,7 +140,10 @@ if review_type == "PR Review":
   if session.isolation == "in-place":
     run checkout.md § In-place checkout
 else:
-  b = node "${CLAUDE_PLUGIN_ROOT}/bin/git-conventions.js" base --branch "{current_branch}"   # {base, source}: sdlc-base config, origin/HEAD, main
+  b = node "${CLAUDE_PLUGIN_ROOT}/bin/git-conventions.js" base {'--pr ' + session.base_pr if session.base_pr else '--branch "' + current_branch + '"'}   # {base, source}: the open PR's base, else sdlc-base config, origin/HEAD, main
+  if exit != 0 and session.base_pr:
+    ⚠️ Warning — cannot read PR #{session.base_pr}'s base ({b.error}); using this branch's base
+    b = node "${CLAUDE_PLUGIN_ROOT}/bin/git-conventions.js" base --branch "{current_branch}"
   if exit != 0: ❌ Error — {b.error}; STOP
   target_branch = b.base
   if review_type == "Branch Diff" and current_branch == target_branch:
@@ -165,36 +171,7 @@ session.name = kb.key_slug if kb.key_slug   # file and worktree names
 
 ### Ticket + acceptance criteria
 
-Resolve acceptance criteria for Phase 5.5 from the GitHub issue, else the local story file in `docs/epics/`. All reads run from `{session.review_root}`.
-
-```text
-session.story = null; session.ticket_type = null; session.ticket_acs = []
-code = session.ticket_key if session.ticket_key and not session.ticket_key.startswith("#") else null
-story_file = null
-if code:
-  story_file = first of `grep -rlE '^\*\*Code:\*\* +{code} *$' docs/epics` (none → null)
-for map in `docs/epics/*/.github-state.json` files:             # {"epic": <N>, "issues": {"<filename>": <issueNumber>}}
-  if story_file and map.issues[basename(story_file)] and dirname(map) == dirname(story_file): session.issue_number = that number
-  if not story_file and session.issue_number in map.issues.values(): story_file = the file in dirname(map) mapped to it
-if story_file and not code: code = the story file's **Code:** value
-
-issue = `gh issue view {session.issue_number} --json title,body,labels,state` if session.issue_number and session.gh_ok, else null   # failure → ⚠️ warn, null
-text  = issue.body if issue else contents(story_file) if story_file else null
-session.story = {text, state: issue.state if issue else null} if text else null
-session.ticket_type = "Bug" if issue and any label name equals "bug" (case-insensitive) else "Story"
-
-done_at_target = (issue and issue.state == "CLOSED")
-  or `git -C "{session.review_root}" grep -qE '{DONE_RE}' "origin/{target_branch}" -- docs/epics` exits 0
-  # DONE_RE: ^[[:space:]]*-[[:space:]]*\[[xX]\][[:space:]]*(#[0-9]+[[:space:]]*(—|-)[[:space:]]*)?(\*\*|\[)?{code}([^0-9A-Za-z]|$)   (code set)
-  #          or ^[[:space:]]*-[[:space:]]*\[[xX]\][[:space:]]*#{session.issue_number}([^0-9]|$)                                       (issue set)
-
-if session.ticket_key is null:    session.ac_conformance = "skipped — no ticket key resolvable from the branch"
-elif done_at_target:              session.ac_conformance = "skipped — {session.ticket_key} is already done at {target_branch}"
-elif session.story is null:       session.ac_conformance = "skipped — no issue or story file found for {session.ticket_key}"
-else:
-  session.ticket_acs = criteria parsed from text's "Acceptance Criteria" / "Expected Behavior" section (checklist or numbered items) or Gherkin scenarios, in order — never invented
-  session.ac_conformance = "pending" if session.ticket_acs else "skipped — {session.ticket_key} states no acceptance criteria"
-```
+Read `${CLAUDE_PLUGIN_ROOT}/skills/review/references/acceptance-criteria.md` and run it: it binds `session.story`, `session.ticket_type`, `session.ticket_acs`, `session.ac_source` and `session.ac_conformance`.
 
 ### Scope classification
 
@@ -256,7 +233,7 @@ else:
 
 ### Banner
 
-Display before any review work. The PR / Source / Target / Merge-base rows render only for PR Review, Isolation only in worktree mode, Routing only when judgment re-routed a file. `ac_check_row` is `"{len(session.ticket_acs)} criteria from {session.ticket_key}"` when `session.ac_conformance == "pending"`, else the skip-reason verbatim.
+Display before any review work. The PR / Source / Target / Merge-base rows render only for PR Review, Isolation only in worktree mode, Routing only when judgment re-routed a file. `ac_check_row` is `"{len(session.ticket_acs)} criteria from {session.ticket_key} ({session.ac_source})"` when `session.ac_conformance == "pending"`, else the skip-reason verbatim.
 
 ```text
 ┌─ REVIEW SCOPE ──────────────────────────
