@@ -1,6 +1,6 @@
 {
   "name": "live-stock",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "herd: a goal-driven conductor that runs GitHub issues or local story codes from a work plan as parallel Claude Code lanes in herdr, merges approved pull requests behind a head-SHA guard and closes each issue as completed. Needs the sdlc plugin from this marketplace.",
   "author": {
     "name": "LaFollett Labs"
