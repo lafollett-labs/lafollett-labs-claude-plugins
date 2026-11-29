@@ -306,7 +306,7 @@ function record(opts, stdin) {
   const skip = parseSkip(opts.skip);
   const gate = opts.gate ?? 'Gate 1';
   if (!GATES.has(gate)) throw new ControllerError(`--gate must be "Gate 1" or "Gate 2", got "${gate}"`);
-  if (opts.engine !== undefined && !(opts.engine in LOCK_BY_ENGINE)) throw new ControllerError(`--engine must be native or pe, got "${opts.engine}"`);
+  if (opts.engine !== undefined && !Object.hasOwn(LOCK_BY_ENGINE, opts.engine)) throw new ControllerError(`--engine must be native or pe, got "${opts.engine}"`);
   const lockAt = opts.engine === undefined ? LOCK_AT : LOCK_BY_ENGINE[opts.engine];
   const { findings: incoming, notes } = parseFindings(stdin);
   const ledger = loadLedger(opts.ledger) ?? { schema_version: 1, target: opts.target, rounds: [] };

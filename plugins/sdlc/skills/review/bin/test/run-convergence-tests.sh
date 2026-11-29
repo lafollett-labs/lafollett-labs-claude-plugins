@@ -540,7 +540,7 @@ L="$WORK/lockpe.json"
 printf '[]' | node "$CTL" record --ledger "$L" --target feat/42-t --round 1 --sha sha1 --engine pe >/dev/null 2>&1
 OUT="$(printf '[]' | node "$CTL" record --ledger "$L" --target feat/42-t --round 2 --sha sha2 --engine pe 2>/dev/null)"
 check "engine pe: two clean rounds lock, recorded as lock_at 2" "$(jget "$OUT" 'j.decision'):$(jget "$(cat "$L")" 'j.rounds[0].lock_at')" "LOCKED:2"
-for bad in x 1 NATIVE; do
+for bad in x 1 NATIVE toString __proto__ constructor; do
   printf '[]' | node "$CTL" record --ledger "$WORK/lockbad.json" --target t --round 1 --sha s --engine "$bad" >/dev/null 2>&1
   check "engine $bad fails closed (exit 2)" "$?" "2"
 done
