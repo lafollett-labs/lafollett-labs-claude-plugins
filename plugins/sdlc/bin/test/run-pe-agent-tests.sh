@@ -1001,6 +1001,8 @@ mutant base-pr-no-fallback \
   'grepvall "if exit != 0 and session.base_pr:"' 'review: an unreadable PR base stops the review'
 mutant preflight-per-skill \
   'grep -vF "Each skill runs it before its first step" references/github-preflight.md > t && mv t references/github-preflight.md' "preflight: a skill reuses another skill's bindings"
+mutant ac-row-no-index \
+  'sedall "s/#{r.index} {one-line r.ac}/{one-line r.ac}/"' 'review: AC rows lose the #N prefix the PR checklist strips'
 mutant ac-checklist-from-ticket \
   'sed "s/one item per row, in row order, marked per § AC checklist/one item per ticket criterion/" assets/pr-description-template.md > t && mv t assets/pr-description-template.md' "pull-request: the PR checklist is not built from the review's AC rows"
 mutant branch-diff-base \
