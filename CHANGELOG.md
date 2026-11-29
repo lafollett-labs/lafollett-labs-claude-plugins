@@ -9,6 +9,13 @@ from the `changelog.d/` fragments: the heading is the marketplace version, and
 **Plugins** lists the plugin versions it bumped. Unreleased work lives in
 `changelog.d/`; never edit this file by hand.
 
+## [1.35.14] — 2026-11-29
+
+**Plugins:** sdlc 1.4.1
+
+### Fixed
+- **sdlc** native review reads prior findings only from the current branch's rounds. A split story's second PR, which shares the first PR's review record, no longer inherits that PR's open findings (which the prior-severity floor would otherwise make gate).
+
 ## [1.35.13] — 2026-11-29
 
 **Plugins:** sdlc 1.4.0
