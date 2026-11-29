@@ -53,7 +53,13 @@ The pull-request description `sdlc:pull-request` renders (and `sdlc:deliver` thr
 | `not-verifiable` | `- [ ] {ac} — ⚠️ not verifiable: {evidence}` |
 | no review, or the AC is absent from its table | `- [ ] {ac}` |
 
-`{ac}` is the criterion on one line (a scenario's title); `{evidence}` is the table's `file:line` evidence. A scenario title matches the table row whose AC starts with `Scenario: {title}` (or the title itself), else the row at its position.
+`{ac}` is the criterion on one line (a scenario's title); `{evidence}` is the table's `file:line` evidence. The table row for the item at position i:
+
+```text
+KW = "Scenario:" | "Scenario Outline:" | "Scenario Template:" | "Example:"   # optional before the title
+row = the first row whose AC, whitespace collapsed, is "[KW ]{ac}" alone or followed by " Given" | " When" | " Then" | " And" | " But"
+if none: row = rows[i] if i < len(rows) else null
+```
 
 ## Rules
 
