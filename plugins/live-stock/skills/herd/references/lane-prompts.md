@@ -74,5 +74,5 @@ Fix each finding that is in scope for <KEY>, test first, and push. For Copilot t
 
 <files>
 
-Copy each from the path or branch the conductor names; change nothing in them. If the PR's Gate 1 lock covers the head, commit them as a docs-only change, run /sdlc:review --auto --branch-diff <reviewers-flag> once to re-lock, and report; if it does not lock, report its open findings and gate status instead of changing the carried files. Stop and report when pushed.
+Copy each from the path or branch the conductor names; change nothing in them. If the PR's Gate 1 lock covers the head, commit them as a docs-only change, run /sdlc:review <reviewers-flag> once as Branch Diff, without --auto, to re-lock, and report. Stop and report when pushed.
 ```
