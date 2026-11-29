@@ -9,6 +9,13 @@ from the `changelog.d/` fragments: the heading is the marketplace version, and
 **Plugins** lists the plugin versions it bumped. Unreleased work lives in
 `changelog.d/`; never edit this file by hand.
 
+## [1.35.8] — 2026-11-29
+
+**Plugins:** live-stock 0.2.1
+
+### Fixed
+- **live-stock** `herd refresh` updates the marketplace with `claude plugin marketplace update` instead of typing it into a pane, so a working refresh is no longer reported as failed; reloads are sent only to idle panes with an empty prompt.
+
 ## [1.35.7] — 2026-11-29
 
 **Plugins:** live-stock 0.2.0
