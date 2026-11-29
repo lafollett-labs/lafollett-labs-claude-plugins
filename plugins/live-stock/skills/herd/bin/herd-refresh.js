@@ -7,12 +7,15 @@
  *   node herd-refresh.js run [--marketplace <name>]
  *
  * marketplace defaults to the one this script was installed from (.../plugins/cache/<name>/live-stock/...).
- * Runs `claude plugin marketplace update <name>`; on a non-zero exit it stops and reloads nothing. Then each herdr
+ * Runs `claude plugin marketplace update <name>`; on a non-zero exit it stops and reloads nothing. That refreshes only
+ * the catalog, so each installed plugin from the marketplace (`claude plugin list --json`) gets `claude plugin update
+ * <id> --scope <its scope> --json`, run in its projectPath when it has one; a failed one is reported, the rest go on. Then each herdr
  * claude agent that is idle, done or working (a working one queues the command for its next turn), with an empty
  * prompt line (the last visible line starting with ❯), gets /reload-plugins, this pane ($HERDR_PANE_ID) last. Status
  * and draft are read right before each send; a blocked or unknown pane (an approval or question dialog would take the
  * keys) or one holding draft text is never typed into.
- * Prints { marketplace, update: { ok, output }, panes: [{ pane, name, self, reload, reason? }] }
+ * Prints { marketplace, update: { ok, output }, plugins: [{ id, from, to, ok, output? }],
+ *          panes: [{ pane, name, self, reload, reason? }] }
  * reload ∈ sent | skipped | failed.
  * Env:  HERD_HERDR_TIMEOUT_MS (120000), HERD_CLAUDE_TIMEOUT_MS (180000).
  * Exit codes: 0 — ran (per-pane results are in the result); 2 — { error } or a failed update.
@@ -20,6 +23,7 @@
 'use strict';
 
 const { spawnSync } = require('child_process');
+const fs = require('fs');
 const path = require('path');
 const { HerdError, parseArgs, emit, cli } = require('./lib/common');
 
@@ -83,23 +87,43 @@ function marketplaceOf(opts) {
   return m;
 }
 
+function claude(args, cwd) {
+  return spawnSync('claude', args, { cwd, encoding: 'utf8', timeout: num('HERD_CLAUDE_TIMEOUT_MS', 180000), killSignal: 'SIGKILL' });
+}
+const tail = (r) => `${r.stdout || ''}${r.stderr || ''}`.trim().split('\n').slice(-2).join(' ') || (r.error ? r.error.message : '');
+
 function run(opts) {
   const marketplace = marketplaceOf(opts);
-  const u = spawnSync('claude', ['plugin', 'marketplace', 'update', marketplace], {
-    encoding: 'utf8', timeout: num('HERD_CLAUDE_TIMEOUT_MS', 180000), killSignal: 'SIGKILL',
-  });
-  const output = `${u.stdout || ''}${u.stderr || ''}`.trim().split('\n').slice(-2).join(' ') || (u.error ? u.error.message : '');
-  const update = { ok: u.status === 0, output };
+  const u = claude(['plugin', 'marketplace', 'update', marketplace]);
+  const update = { ok: u.status === 0, output: tail(u) };
   if (!update.ok) {
-    emit({ marketplace, update, panes: [] }, 2);
+    emit({ marketplace, update, plugins: [], panes: [] }, 2);
     return;
   }
+  // The marketplace update only refreshes the catalog: each installed plugin from it is updated on its own.
+  const listed = claude(['plugin', 'list', '--json']);
+  let installed;
+  try {
+    installed = JSON.parse(listed.stdout).filter((p) => typeof p.id === 'string' && p.id.endsWith(`@${marketplace}`));
+  } catch {
+    throw new HerdError(`claude plugin list --json gave no JSON: ${tail(listed)}`);
+  }
+  const plugins = installed.map((p) => {
+    // A project or local install resolves against its own project, so it updates from there.
+    if (p.projectPath && !fs.existsSync(p.projectPath)) return { id: p.id, from: p.version ?? null, to: null, ok: false, output: `project ${p.projectPath} not found` };
+    const r = claude(['plugin', 'update', p.id, '--scope', p.scope || 'user', '--json'], p.projectPath || undefined);
+    let res = {};
+    try {
+      res = JSON.parse((r.stdout || '').trim().split('\n').pop());
+    } catch { /* no JSON line: the exit code decides */ }
+    return { id: p.id, from: res.oldVersion ?? p.version ?? null, to: res.newVersion ?? null, ok: r.status === 0, ...(r.status === 0 ? {} : { output: tail(r) }) };
+  });
   const self = process.env.HERDR_PANE_ID || null;
   const agents = (herdrJson(['agent', 'list']).agents || []).filter((a) => a.agent === 'claude' && a.pane_id);
   // This pane last: mid-turn, its reload queues behind the turn that ran this script.
   const ordered = [...agents.filter((a) => a.pane_id !== self), ...agents.filter((a) => a.pane_id === self)];
   const panes = ordered.map((a) => ({ pane: a.pane_id, name: a.name ?? null, self: a.pane_id === self, ...reload(a.pane_id) }));
-  emit({ marketplace, update, panes });
+  emit({ marketplace, update, plugins, panes });
 }
 
 const COMMANDS = {
