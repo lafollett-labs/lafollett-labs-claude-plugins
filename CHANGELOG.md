@@ -9,6 +9,13 @@ from the `changelog.d/` fragments: the heading is the marketplace version, and
 **Plugins** lists the plugin versions it bumped. Unreleased work lives in
 `changelog.d/`; never edit this file by hand.
 
+## [1.35.7] — 2026-11-29
+
+**Plugins:** live-stock 0.2.0
+
+### Added
+- **live-stock** `/live-stock:herd refresh` updates the plugin marketplace once and reloads plugins in every idle herdr Claude session, the conductor's own pane last; busy panes and drafts are skipped.
+
 ## [1.35.6] — 2026-11-29
 
 **Plugins:** sdlc 1.3.1
