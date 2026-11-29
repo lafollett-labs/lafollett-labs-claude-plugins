@@ -1,5 +1,0 @@
-❯ /reload-plugins
-  ⎿  Reloaded: 15 plugins
-❯ /plugin marketplace update lafollett-labs-claude-plugins
-  ⎿  ✔ Updated 1 marketplace
-❯ 
