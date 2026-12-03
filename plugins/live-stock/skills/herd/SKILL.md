@@ -52,7 +52,7 @@ Run a work plan's stories as lanes until the run file's Done-when holds. herd de
 | `node <skill-dir>/bin/herd-pr.js rerequest --pr <project>#<n> --user <login>` | Re-request a reviewer, keeping every current one |
 | `node <skill-dir>/bin/herd-lane.js start --lane <n> --project <p> --key <KEY> --branch <b> [--base <ref>] [--model m] [--effort e] < prompt` | Worktree (new, or the story's existing branch or worktree adopted), session, first prompt. Without `--base` it cuts a new branch from origin/HEAD's branch and records `branch.<b>.sdlc-base`; `base` is the ref it cut from, or null when it adopted the branch |
 | `node <skill-dir>/bin/herd-lane.js restart --lane <n> [--pane <id>] [--resume <uuid>] [--model m] [--effort e] < prompt` | Fresh or resumed session in the lane's pane |
-| `node <skill-dir>/bin/herd-lane.js adopt --lane <n> --session <newest session> [--model m] [--effort e]` | Take back a lane herdr restored: writes the lane settings and names the pane, then `present` or `renamed` (it already runs the lane flags) or `relaunched` (any other: a running turn is interrupted, then `/exit` and the lane flags with `--resume`); every result carries the pane's `status`; never prompts |
+| `node <skill-dir>/bin/herd-lane.js adopt --lane <n> --session <newest session> [--model m] [--effort e]` | Take back a lane herdr restored: writes the lane settings and names the pane, then `present` or `renamed` (it already runs the lane flags) or `relaunched` (any other: a running turn is interrupted, then `/exit` and the lane flags with `--resume`); `present` and `renamed` carry the pane's `status`, `relaunched` reports `idle` once claude is up; every result carries `pane_id`; never prompts |
 | `node <skill-dir>/bin/herd-lane.js close --lane <n> --project <p> --key <KEY> --pr <n>` | Exit and remove the worktree, only when worktree-cleanup classifies it `safe` |
 | `node <skill-dir>/bin/herd-refresh.js run [--marketplace <name>]` | `claude plugin marketplace update` and `claude plugin update` for each of its installed plugins, then `/reload-plugins` sent to each idle or working herdr Claude pane with an empty prompt (a working one queues it; blocked panes and drafts skipped), this session's pane last; `panes[]` gives each result |
 | `node <skill-dir>/bin/herd-usage.js --session <uuid> [--session <uuid>]...` | A lane's tokens (input, cache write, cache read, output) and assistant turns, in total and by model, subagents included |
@@ -100,10 +100,10 @@ for row in run.lanes where row.State not in (queued, closed):
     row.State == finished                                -> finished    # close it if its lane is still open
     pr.state == MERGED                                   -> merged
     pr.state == CLOSED                                   -> parked; Hold "PR closed unmerged"; escalate (Escalate table)
-    snap.lanes[row.Lane].status == gone                  -> route as lane_gone (Event routing)
     pr.state == OPEN                                     -> pr-open
     else                                                 -> row.State
   if state != row.State: set it and log the correction in Decisions
+  if row.State not in (finishing, parked, finished, merged) and snap.lanes[row.Lane].status == gone: route as lane_gone (Event routing)
   if row has a Hold "<KEY> adopted (...)": Adopted Hold (Lane restart)
   if state == merged and main_ci is false: Main green (below)
   elif state == merged or (state == parked and the row has a "<KEY> base CI" Hold):
@@ -314,11 +314,15 @@ Adopt:
 
 ```text
 r = herd-lane.js adopt --lane <n> --session <newest session> --model <row model> --effort <row effort>
-if r.error and `herdr agent get <n>` shows it working or blocked:
-  Hold "<KEY> adopted (retry) since <now>"
+if r.pane_id: set the row's Session cell pane id to r.pane_id
+tries = the n of a "(retry n)" Hold the row held, else 0
+if r.error and `herdr agent get <n>` shows it working or blocked and tries < 3:
+  Hold "<KEY> adopted (retry <tries + 1>) since <now>"
 elif r.error:
-  restart --lane <n> --pane <pane> --resume <newest session> with lane-prompts "resume"
-  if that fails: State parked; Hold "lane lost"
+  restart --lane <n> --pane <the row's pane> --resume <newest session> with lane-prompts "resume"
+  if that fails:
+    State parked; Hold "<KEY> lane lost: <error>" (unparks when the stand-in restarts the lane or clears it)
+    add it to the "For <stand-in>" list; escalate once (Escalation message)
 else:
   match r.status:
     working     -> nothing; its next settle routes as usual
@@ -333,16 +337,16 @@ Adopted Hold (from a `lane_settled` on the row, or Reconcile):
 
 ```text
 match the Hold:
-  "(retry)"   -> on lane_settled, or once older than 5 min: drop it; Adopt
+  "(retry n)" -> on lane_settled, or once older than 5 min: drop it; Adopt
   "(unknown)" -> lane idle or done: drop it; lane-prompts "adopted"; Hold "<KEY> adopted (asked) since <now>"
-                 still unknown and older than 5 min: drop it; Lane restart "wedged"
+                 still unknown and older than 5 min: drop it; restart --lane <n> --resume <newest session> with lane-prompts "resume"
   "(asked)"   -> on lane_settled (the reply):
                    drop it
                    route the report through the lane_settled rows, skipping each row whose effect the run file
                      already records (PR, Announcement, State, a rerequest logged for that review)
                    if row State == pr-open: Merge, unless routing ran it
                    elif no prompt was sent and row State in (implementing, reviewing): lane-prompts "resume"
-                 on Reconcile, lane idle and Hold older than 10 min: lane-prompts "adopted" again; set its since to now
+                 on Reconcile, lane idle or done and Hold older than 10 min: lane-prompts "adopted" again; set its since to now
 ```
 
 Every restart passes the row's model and effort as `--model` and `--effort`, fills `<reviewers-flag>` from the row's reviewers, and appends `r.session_id` to the row's Session cell, also when it exits 2 with one; then read the pane and answer per gate-answers before sending the prompt again. `restart` refuses a lane that is working or blocked; answer or interrupt it first.
