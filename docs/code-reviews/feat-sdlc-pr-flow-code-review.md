@@ -436,4 +436,180 @@ None.
 
 ---
 
+## Review Round 2
+
+| | |
+| - | - |
+| **Engineer Reviewer** | @clafollett |
+| **Agent Reviewers** | `native /code-review` — opus (xhigh) |
+| **SDLC Version** | 1.4.1 |
+| **Reviewed SHA** | `28fd1e07f71ab587ca42f78d2440d27e401ccab7` |
+| **Gate Status** | OPEN — need 1 more consecutive clean round(s) |
+| **Tier** | DEEP (classifier) · model-by-review-tier: off (native engine) |
+| **Routing** | classifier globs — no judgment re-route |
+| **Verdict** | 🚫 BLOCKED |
+| **Date** | 2026-12-02 |
+
+### Summary
+
+Fix round for round 1 (22 findings) under conductor rulings (a), (b) and (c). 17 prior findings are resolved; P14 and P15 are still present as nits; 5 new HIGH (a same-story branch can overwrite ledger history, a person cannot dismiss a Gate 2 judgment finding, the body read by the judge is not bound into the PASS, deliver ignores pr_error, and a template comment link fails blob-links) and 3 new LOW.
+
+### Acceptance-Criteria Conformance
+
+skipped — no ticket key resolvable from the branch
+
+### Findings Overview
+
+| Severity | In Scope | Out of Scope |
+| - | - | - |
+| 🔴 CRITICAL | 0 | 0 |
+| 🟠 HIGH | 5 | 0 |
+| 🟡 MEDIUM | 0 | 0 |
+| 🟢 LOW | 5 | 0 |
+| ℹ️ INFO | 0 | 0 |
+
+### In Scope Findings
+
+#### 🟠 HIGH-001: A second branch for the same story wipes the findings-ledger history it inherited from main
+
+**Domains:** [native] · **Category:** data-integrity
+**Location:** `plugins/sdlc/skills/review/references/round-state.md:46`
+
+A second branch for the same story wipes the findings-ledger history it inherited from main. `ledger_last` calls `convergence.js status --target <current branch>`, and the new `last_round` counts only that branch's rounds, so `round_n = max(p.next_round, 0 + 1) = 1`. But `convergence.js record` replaces every round numbered at or above `--round`, whatever branch recorded it. Fix: compute `ledger_last` from the whole ledger (drop `--target` from that call, or add an unscoped max-round field).
+
+Story 42's first PR (feat/42-a) merges with `42-findings-ledger.json` holding rounds 1-3. The native engine committed no review doc. A follow-up branch feat/42-b has the same key_slug, so it uses the same ledger. Its new PR has no round records, so `p.next_round = 1`, and `last_round` for target feat/42-b is 0, so `round_n = 1`. `record --round 1` prints 'replacing ledger round(s) 1, 2, 3' and drops the earlier history, including the reopen and verified-fix data. Before this branch, the inherited committed doc made `next_round` 4.
+
+**Recommendation:** compute `ledger_last` from the whole ledger (drop `--target` from that call, or add an unscoped max-round field).
+
+#### 🟠 HIGH-002: A person can no longer dismiss a Gate 2 judgment finding
+
+**Domains:** [native] · **Category:** correctness
+**Location:** `plugins/sdlc/bin/pr-gate.js:384`
+
+A person can no longer dismiss a Gate 2 judgment finding. `priorJudgment` now carries every finding from the newest gate2 record, even one whose thread a person resolved. syncThreads then treats that resolved thread as reopened and posts it again, so the finding fails Gate 2 on every run until a judge lists it as verified. A judge that thinks it was a false positive has no honest way to clear it. Fix: drop a record finding whose gate2 thread exists and was resolved by someone, and carry forward only findings with an open thread or no thread (as round 1 recommended: 'unresolved judgment findings').
+
+Run 1's judge reports a false-positive drift finding J on src/app.js:7. The author replies and resolves the thread. On run 2, J comes back from the run-1 record in `prior`. The judge neither re-reports nor 'verifies' it, so it is carried forward, the result is FAIL, and syncThreads re-posts J as a new thread. Every later run repeats this, so `ready` and merge-ready can never pass for a valid PR.
+
+**Recommendation:** drop a record finding whose gate2 thread exists and was resolved by someone, and carry forward only findings with an open thread or no thread (as round 1 recommended: 'unresolved judgment findings').
+
+#### 🟠 HIGH-003: A Gate 2 PASS can be bound to a PR body the judge never read
+
+**Domains:** [native] · **Category:** concurrency
+**Location:** `plugins/sdlc/bin/pr-gate.js:501`
+
+A Gate 2 PASS can be bound to a PR body the judge never read. `gate2-context` gives the judge one load of the PR, but `gate2 --post` calls `load()` again and stores `body_sha` (and the tree) from that second load. If the body is edited while the judge runs (minutes), the script checks run on the new body, the judgment covers the old one, and the PASS matches the current body. Fix: have gate2-context return the head and body sha256, pass them to `gate2 --post` (or echo them in the judgment JSON), and refuse with exit 2 when either has moved.
+
+gate2-context reads body B1. While the judge agent runs, the author edits the Summary on GitHub to claim behaviour the diff lacks (body B2). `gate2 --post` loads B2; the script checks pass and the judgment (made on B1) is empty. The record stores `body_sha = sha256(B2)` with result PASS, so `ready` and merge-ready accept it even though no judgment pass ever read B2.
+
+**Recommendation:** have gate2-context return the head and body sha256, pass them to `gate2 --post` (or echo them in the judgment JSON), and refuse with exit 2 when either has moved.
+
+#### 🟠 HIGH-004: deliver still treats a GitHub failure as 'never reviewed'
+
+**Domains:** [native] · **Category:** error-handling
+**Location:** `plugins/sdlc/skills/deliver/SKILL.md:96`
+
+deliver still treats a GitHub failure as 'never reviewed'. review-file.js now reports a failed PR lookup as `pr_error`, but deliver's `read_review()` never checks `r.pr_error`. It uses the committed doc alone, which a PR branch doesn't have, so `gate1.state` is `none`. Fix: in read_review, stop (or retry) when `r.pr_error` is set, as pull-request at least warns, rather than acting on the rounds without the PR's.
+
+The gh token expires mid-run. `gh pr view` returns HTTP 401, and parse returns `{rounds: [], gate1: none, pr_error: 'gh pr view failed: HTTP 401…'}` with exit 0. Phase 0 sets `review_present = false` and offers the 'never reviewed' menu, and `--auto` re-runs review. During the fix loop, `parse_latest_round` sees no locked round and keeps looping, though Gate 1 is locked on the PR.
+
+**Recommendation:** in read_review, stop (or retry) when `r.pr_error` is set, as pull-request at least warns, rather than acting on the rounds without the PR's.
+
+#### 🟠 HIGH-005: Gate 2 fails every PR built from ToneGeek's template because of a placeholder link inside an HTML comment
+
+**Domains:** [native] · **Category:** correctness
+**Location:** `plugins/sdlc/bin/pr-gate.js:285`
+
+Gate 2 fails every PR built from ToneGeek's template because of a placeholder link inside an HTML comment. blobCheck, and pr-body.js `repin` at line 262, scan the whole body, comments included. The template's Manual checks comment holds `https://github.com/lafollett-labs/tonegeek/blob/<sha>/docs/design/evidence/<dir>/<file>`, which `pr-body.js render` keeps. Fix: strip HTML comments (except sdlc markers) before scanning for blob links, and likewise for closing keywords and criterion lines.
+
+Reproduced: rendering ToneGeek's `.github/pull_request_template.md` leaves that comment in the body, and the blob regex matches ref `<sha>`, path ``docs/design/evidence/<dir>/<file>`,``. `sameSha('<sha>', head)` is false, so the blob-links check FAILs on every ready and merge run. `pr-body.js update` reports the link as stale ('<sha> is not readable here') every time. A draft never becomes ready until someone deletes the template comment by hand.
+
+**Recommendation:** strip HTML comments (except sdlc markers) before scanning for blob links, and likewise for closing keywords and criterion lines.
+
+#### 🟢 LOW-001: Filling ToneGeek's real template leaves its `Closes #<issue>` placeholder in the body
+
+**Domains:** [native] · **Category:** correctness
+**Location:** `plugins/sdlc/bin/pr-body.js:252`
+
+Filling ToneGeek's real template leaves its `Closes #<issue>` placeholder in the body
+
+Reproduced: for a story-code ticket with no GitHub issue (`vars.issue: null`, ToneGeek's usual case), `render` adds `closes` to the regions it fills only when `vars.issue` is set. CLOSES_LINE never runs, and the rendered body still ends with 'Closes #<issue>', which the template says to delete when there's no issue. When `settings.pullRequest.draft` is false, create is followed directly by finalize with no `update`, so the placeholder stays in the ready PR and the squash commit. Fix: always place the closes region when the template has a closes placeholder line, with empty text when there's no issue.
+
+**Recommendation:** always place the closes region when the template has a closes placeholder line, with empty text when there's no issue.
+
+#### 🟢 LOW-002: `Closes #N` is written whenever no criteria are known, because `[].every(...)` is true
+
+**Domains:** [native] · **Category:** correctness
+**Location:** `plugins/sdlc/bin/pr-body.js:160`
+
+`Closes #N` is written whenever no criteria are known, because `[].every(...)` is true
+
+pr-body.js now closes an empty criteria list only when `no_criteria` is true. But pr-description.md:26 sets `no_criteria: (ticket_criteria(ac_md) == [])`, the same extraction that produced the empty list. A ticket whose criteria sit under a heading `ticket_criteria` doesn't recognise still gets `criteria: []` and `no_criteria: true`, so the draft carries 'Closes #42' with no criterion lines. Gate 2's script checks pass it; only the nondeterministic judge prompt is now asked to catch it. Fix: decide `no_criteria` from the ticket itself (no Acceptance Criteria / Expected Behavior section and no Gherkin), not from extraction yielding nothing.
+
+**Recommendation:** decide `no_criteria` from the ticket itself (no Acceptance Criteria / Expected Behavior section and no Gherkin), not from extraction yielding nothing.
+
+#### 🟢 LOW-003: The header's check list has two entries merged onto one line: 'story (gate2) the story was found, or --no-story * gate1 the newest Gate 1…
+
+**Domains:** [native] · **Category:** docs
+**Location:** `plugins/sdlc/bin/pr-gate.js:15`
+
+The header's check list has two entries merged onto one line: 'story (gate2) the story was found, or --no-story * gate1 the newest Gate 1 round…'. A reader can't tell where the story check ends and the gate1 check begins. Fix: split it so `story` and `gate1` each start their own ` *` line.
+
+Documentation only: the gate1 entry is hidden inside the story line, so someone reading the script check list can miss that gate1 is its own check.
+
+**Recommendation:** split it so `story` and `gate1` each start their own ` *` line.
+
+#### 🟢 LOW-004: Doc comments still say only records from an OWNER, MEMBER or COLLABORATOR count
+
+**Domains:** [native] · **Category:** docs
+**Location:** `plugins/sdlc/bin/lib/github.js:10`
+
+Doc comments still say only records from an OWNER, MEMBER or COLLABORATOR count. `records()` now also trusts the signed-in user's own reviews. The stale wording is in lib/github.js:9-10 and pr-threads.js:29 ('records prints … from an OWNER, MEMBER or COLLABORATOR'). Fix: add 'or the signed-in user' to both.
+
+Someone debugging why a CONTRIBUTOR-association record counts in gate1Check or lastPass reads that it can't, and misdiagnoses the trust rule.
+
+**Recommendation:** add 'or the signed-in user' to both.
+
+#### 🟢 LOW-005: The fix adds justification comments to governance pseudocode that don't change what the model does
+
+**Domains:** [native] · **Category:** maintainability
+**Location:** `plugins/sdlc/skills/review/references/round-state.md:47`
+
+The fix adds justification comments to governance pseudocode that don't change what the model does. Example: round-state.md:47 `# never re-records a ledger round the review records cannot see`. Others: round-state.md:29 `# a PE round keeps the committed review doc`, pr-description.md:26 `# the ticket states none: Closes needs no criterion line`, pull-request SKILL.md:304 `# where a person reads the round` and :381 `# refuses unless that PASS is bound…`. Fix: delete these trailing why-comments.
+
+Breaks /Users/clafollett/.claude/CLAUDE.md § Authoring Agent Governance Files: 'CUT: "Why X" justification bullets … any "this works because…" paragraph' and 'if removing it does NOT change what the model does: cut it'. These lines are loaded on every invocation and don't change behaviour.
+
+**Recommendation:** delete these trailing why-comments.
+
+### Advisory Findings
+
+- [LOW] LOW-001: Filling ToneGeek's real template leaves its `Closes #<issue>` placeholder in the body — `plugins/sdlc/bin/pr-body.js:252`
+- [LOW] LOW-002: `Closes #N` is written whenever no criteria are known, because `[].every(...)` is true — `plugins/sdlc/bin/pr-body.js:160`
+- [LOW] LOW-003: The header's check list has two entries merged onto one line: 'story (gate2) the story was found, or --no-story * gate1 the newest Gate 1… — `plugins/sdlc/bin/pr-gate.js:15`
+- [LOW] LOW-004: Doc comments still say only records from an OWNER, MEMBER or COLLABORATOR count — `plugins/sdlc/bin/lib/github.js:10`
+- [LOW] LOW-005: The fix adds justification comments to governance pseudocode that don't change what the model does — `plugins/sdlc/skills/review/references/round-state.md:47`
+
+### Action Items
+
+#### Must Fix (blocks merge)
+
+- [ ] HIGH-001: A second branch for the same story wipes the findings-ledger history it inherited from main — `plugins/sdlc/skills/review/references/round-state.md:46`
+- [ ] HIGH-002: A person can no longer dismiss a Gate 2 judgment finding — `plugins/sdlc/bin/pr-gate.js:384`
+- [ ] HIGH-003: A Gate 2 PASS can be bound to a PR body the judge never read — `plugins/sdlc/bin/pr-gate.js:501`
+- [ ] HIGH-004: deliver still treats a GitHub failure as 'never reviewed' — `plugins/sdlc/skills/deliver/SKILL.md:96`
+- [ ] HIGH-005: Gate 2 fails every PR built from ToneGeek's template because of a placeholder link inside an HTML comment — `plugins/sdlc/bin/pr-gate.js:285`
+
+#### Should Fix
+
+- None
+
+#### Consider
+
+- [ ] LOW-001: Filling ToneGeek's real template leaves its `Closes #<issue>` placeholder in the body — `plugins/sdlc/bin/pr-body.js:252`
+- [ ] LOW-002: `Closes #N` is written whenever no criteria are known, because `[].every(...)` is true — `plugins/sdlc/bin/pr-body.js:160`
+- [ ] LOW-003: The header's check list has two entries merged onto one line: 'story (gate2) the story was found, or --no-story * gate1 the newest Gate 1… — `plugins/sdlc/bin/pr-gate.js:15`
+- [ ] LOW-004: Doc comments still say only records from an OWNER, MEMBER or COLLABORATOR count — `plugins/sdlc/bin/lib/github.js:10`
+- [ ] LOW-005: The fix adds justification comments to governance pseudocode that don't change what the model does — `plugins/sdlc/skills/review/references/round-state.md:47`
+
+---
+
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
