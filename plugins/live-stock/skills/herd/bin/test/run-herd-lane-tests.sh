@@ -770,8 +770,10 @@ adopt_case() {
   printf '{"result":{"process_info":{"foreground_processes":[{"argv":%s,"argv0":"%s"}]}}}' "$2" "${3:-claude}" > "$CASE/fx/proc.json"
   route "agent get lane-42" "ERR:err-not-found.json"; route "agent get w5:p1" "ERR:err-not-found.json"
   route "agent list" "agent-list.json"; route "pane process-info" "proc.json"
-  route "agent rename" "ok.json"; route "agent prompt" "ok.json"; route "agent start" "ok.json"
+  route "agent rename" "ok.json"; route "agent prompt" "ok.json"; route "agent start" "ok.json"; route "agent send-keys" "ok.json"
 }
+# lane_gets <fixture,...> — what agent get lane-42 answers after the rename
+lane_gets() { grep -v '^agent get lane-42	' "$CASE/fx/herdr-routes" > "$CASE/fx/r.tmp"; mv "$CASE/fx/r.tmp" "$CASE/fx/herdr-routes"; route "agent get lane-42" "ERR:err-not-found.json,$1"; }
 GUARDED='["claude","--permission-mode","auto","--settings","{}","--resume","'$SID'"]'
 BARE='["claude","--resume","'$SID'"]'
 BYPASS='["claude","--dangerously-skip-permissions","--permission-mode","auto","--settings","{}","-r"]'
@@ -795,20 +797,26 @@ adopt_case idle "$BYPASS"
 run $ADOPT
 check "adopt relaunches a pane running with --dangerously-skip-permissions" 0 "o.action === 'relaunched'"
 
-adopt_case working "$BARE"
+adopt_case working "$BARE"; lane_gets "agent-working.json"
 run $ADOPT
-check "adopt names a working unguarded pane and reports it" 0 "o.action === 'unguarded' && o.status === 'working'"
-named "adopt unguarded names the pane so herd-watch sees it" logged '"agent","rename","w5:p1","lane-42"'
-named "adopt unguarded neither exits nor starts claude" not logged '"agent","(prompt|start)"'
-named "adopt unguarded still writes the deny rules a running session reloads" sfile_push "$LANE_WT/.claude/settings.local.json" deny 'git push origin main'
+check "adopt of a working unguarded pane whose turn never ends is an error naming the pane" 2 "/did not settle/.test(o.error) && o.pane_id === 'w5:p1'"
+named "adopt of a working unguarded pane interrupts it with esc" logged '"agent","send-keys","lane-42","esc"'
+named "an unsettled interrupt neither exits nor starts claude" not logged '"agent","(prompt|start)"'
+named "adopt of a working unguarded pane still writes the deny rules a running session reloads" sfile_push "$LANE_WT/.claude/settings.local.json" deny 'git push origin main'
+
+adopt_case working "$BARE"; lane_gets "agent-working.json,agent-idle.json,ERR:err-not-found.json"
+run $ADOPT
+check "adopt interrupts a working unguarded pane, then relaunches it" 0 "o.action === 'relaunched' && o.status === 'idle' && o.interrupted === 'working'"
+named "an interrupted lane is exited, then started with --resume" logged '"agent","start","lane-42","--kind","claude","--pane","w5:p1","--",.*"--resume","'$SID'"'
 
 adopt_case unknown "$GUARDED"
 run $ADOPT
 check "adopt of a guarded pane in unknown status renames it and reports unknown" 0 "o.action === 'renamed' && o.status === 'unknown'"
 
 adopt_case blocked "$BARE"
+lane_gets "agent-idle.json,ERR:err-not-found.json"
 run $ADOPT
-check "adopt names a blocked unguarded pane, so its gate is seen" 0 "o.action === 'unguarded' && o.status === 'blocked'"
+check "adopt interrupts a blocked unguarded pane, then relaunches it" 0 "o.action === 'relaunched' && o.interrupted === 'blocked'"
 
 adopt_case idle "$GUARDED"; route "agent get lane-42" "agent-idle.json"
 : > "$CASE/fx/herdr-routes.tmp"; grep -v '^agent get lane-42	ERR' "$CASE/fx/herdr-routes" > "$CASE/fx/herdr-routes.tmp"; mv "$CASE/fx/herdr-routes.tmp" "$CASE/fx/herdr-routes"

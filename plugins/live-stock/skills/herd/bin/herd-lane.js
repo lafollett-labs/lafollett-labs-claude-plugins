@@ -44,9 +44,10 @@
  * adopt   takes the lane back after a herdr restore: the lane's own agent, else the pane whose agent session is
  *         --session, which is renamed to the lane. The settings file is written first (Claude Code reloads it in a
  *         running session). Then: claude runs with --settings and --permission-mode auto and without
- *         --dangerously-skip-permissions → "present" (already named) or "renamed"; else idle or done → /exit and start
- *         claude again with the lane flags and --resume <session> ("relaunched"); else → "unguarded" with its status,
- *         to adopt again once it settles. Never prompts. Prints { lane, pane_id, session_id, action, status, settings_file }.
+ *         --dangerously-skip-permissions → "present" (already named) or "renamed", with the pane's status; else a working,
+ *         blocked or unknown turn is interrupted (esc, then wait for idle; interrupted = its status), and claude is
+ *         started again with the lane flags and --resume <session> ("relaunched", status idle). Never prompts.
+ *         Prints { lane, pane_id, session_id, action, status, interrupted?, settings_file }.
  *         The settings file also sets permissions.disableBypassPermissionsMode; it cannot set auto mode (Claude Code
  *         ignores defaultMode there), which only the lane flags give.
  * close   reads the PR (gh pr view <n> -R <repo> --json state,headRefOid) and its commits (repos/<repo>/pulls/<n>/commits),
@@ -238,6 +239,18 @@ function getAgent(lane) {
   } catch (e) {
     if (e.code === 'agent_not_found') return null;
     throw e;
+  }
+}
+
+// Wait until the lane is idle or done.
+function waitSettled(lane) {
+  const deadline = Date.now() + num('HERD_EXIT_TIMEOUT_MS', 30000);
+  for (;;) {
+    const a = getAgent(lane);
+    if (!a) throw new HerdError(`lane ${lane} exited while being interrupted`);
+    if (a.agent_status === 'idle' || a.agent_status === 'done') return;
+    if (Date.now() > deadline) throw new HerdError(`lane ${lane} did not settle after an interrupt; it is ${a.agent_status}`);
+    sleep(num('HERD_POLL_MS', 1000));
   }
 }
 
@@ -477,10 +490,14 @@ function adopt(opts) {
   try {
     // Written first: a running session reloads it, so the deny rules hold whatever happens next.
     rec.settings_file = persistAt(agent.cwd, settings, lm);
-    // Named, so herd-watch sees the lane again (settled, blocked) even when it cannot be relaunched yet.
     if (!named) herdr(['agent', 'rename', pane, lane]);
     if (guarded(pane)) return emit({ ...rec, action: named ? 'present' : 'renamed', status: agent.agent_status });
-    if (agent.agent_status !== 'idle' && agent.agent_status !== 'done') return emit({ ...rec, action: 'unguarded', status: agent.agent_status });
+    // Unguarded: a working or blocked turn is interrupted (the conversation survives --resume), then relaunched.
+    if (agent.agent_status !== 'idle' && agent.agent_status !== 'done') {
+      herdr(['agent', 'send-keys', lane, 'esc']);
+      rec.interrupted = agent.agent_status;
+      waitSettled(lane);
+    }
     exitLane(lane);
     startClaude(lane, pane, { settings, ...lm, resume: session });
   } catch (e) {
