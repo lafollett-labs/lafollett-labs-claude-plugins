@@ -9,6 +9,13 @@ from the `changelog.d/` fragments: the heading is the marketplace version, and
 **Plugins** lists the plugin versions it bumped. Unreleased work lives in
 `changelog.d/`; never edit this file by hand.
 
+## [1.35.16] — 2026-12-03
+
+**Plugins:** live-stock 0.3.1
+
+### Fixed
+- **live-stock** herd lanes may push with `--force-with-lease` to their own branch, which a project that rebases before merge needs. Bare `--force` and `-f` (quoted, redirected or bundled), `--all`, `--mirror`, `+refspec` pushes and any push naming a protected branch stay denied. Protected branches are main, master, each configured project's default branch and the lane's base, in every form: a plain name, a `:` refspec, `refs/heads/`, or quoted. The settings merge drops the broader force rules an earlier version wrote into `.claude/settings.local.json`. A lane that is still running keeps its old rules until it is restarted.
+
 ## [1.35.15] — 2026-12-03
 
 **Plugins:** live-stock 0.3.0
