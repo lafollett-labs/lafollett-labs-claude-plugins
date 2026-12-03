@@ -1,13 +1,13 @@
 # Push + Create PR
 
-Loaded by `sdlc:pull-request` Phase 6. Binds `session.intent_gate` (reused by Phases 7–9), `session.pr_url`, `session.pr_number`, and `session.ci_validation`.
+Loaded by `sdlc:pull-request` Phase 6. Binds `session.intent_gate` (reused by Phases 7–9), `session.pr_url`, `session.pr_number`, and `session.ci_validation`. The draft path (`session.draft`) ends after the create step.
 
 ## Contents
 
 - Pre-push — version-collision guard
 - Intent gate
 - Push
-- Create the PR
+- Create, update or finalize the PR
 - Post-create verification
 - CI validation gate
 
@@ -22,16 +22,14 @@ if file_exists(".claude-plugin/marketplace.json"):     # marketplaces only; the 
 ## Intent gate
 
 ```text
-write session.pr_description to a temp file <desc_tmpfile>   # both the executed and the skip-mode command read it
-
 if session.intent_gate not set:
   if session.auto:
     session.intent_gate = "(a) auto"
-    🤖 Auto-resolved — PR intent → auto (push + create PR + Copilot + label + Slack when enabled, unattended)
+    🤖 Auto-resolved — PR intent → auto ({"push + draft PR" if session.draft else "push + create or finalize the PR + Copilot + label + Slack when enabled"}, unattended)
   else:
     🟡 Waiting on you — PR creation intent
-    AskUserQuestion → "How should the PR be opened for {session.branch}?"; options:
-      (a) "Auto — push, create the PR, run Copilot, label the issue and announce on one confirm"
+    AskUserQuestion → "How should the PR be {"opened as a draft" if session.draft else "opened"} for {session.branch}?"; options:
+      (a) "Auto — run every step below on one confirm"
       (b) "Manual — confirm at EACH downstream step"
       (c) "Skip — print the prepared commands; I run them"
     session.intent_gate = (a) | (b) | (c)
@@ -39,9 +37,10 @@ if session.intent_gate not set:
 if session.intent_gate == "(c) skip":
   print, paste-runnable from bash:
     - git push -u origin '{session.branch}'
-    - the gh pr create command (built below) with <desc_tmpfile> resolved to its real path
-    - gh issue edit {session.issue_number} --add-label status:in-review --remove-label status:in-progress   (when session.issue_number)
-    - the rendered Slack PR Announcement, when session.slack_on
+    - the pr-body.js create (or update) command below, with its VARS heredoc filled in
+    - gh pr ready {session.existing_pr}   (when finalizing a draft, after Gate 2 passes)
+    - gh issue edit {session.issue_number} --add-label status:in-review --remove-label status:in-progress   (when session.issue_number and not session.draft)
+    - the rendered Slack PR Announcement, when session.slack_on and not session.draft
   ✅ Done — skip mode; exit
 ```
 
@@ -61,53 +60,47 @@ if push fails:
   STOP — print stderr; ask the user to resolve (likely an upstream rewrite or permissions)
 ```
 
-## Create the PR
+## Create, update or finalize the PR
 
 ```text
-if session.existing_pr:                                  # bound in SKILL.md Phase 2
-  ⚠️ Warning — PR #{session.existing_pr} is already open for {session.branch}; using it
-  session.pr_number = session.existing_pr; session.pr_url = `gh pr view {session.existing_pr} --json url --jq .url`
+BODY = node "${CLAUDE_PLUGIN_ROOT}/bin/pr-body.js"
+
+if session.existing_pr and session.draft:                 # implement re-running --draft: the push above was the update
+  ✅ Done — pushed {session.branch} to draft PR #{session.existing_pr}; exit
+
+if session.existing_pr:                                    # bound in SKILL.md Phase 2
+  session.pr_number = session.existing_pr; session.pr_url = session.existing_url
+  u = BODY update --pr {session.pr_number} <<'VARS' … VARS    # session.pr_vars minus title: regions only, from GitHub's body
+  for s in u.stale: ⚠️ Warning — {s.path} is linked at {s.ref}: {s.reason}; Gate 2 fails it until the link is fixed
+  if session.existing_draft:
+    run SKILL.md § Finalize a draft      # Gate 2 ready phase, then gh pr ready and the reviewers; stops on FAIL
   skip to Post-create verification
 
 if session.intent_gate == "(b) manual":
   🟡 Waiting on you — create the PR?
-  AskUserQuestion → "Run gh pr create for {session.branch}?"; options:
+  AskUserQuestion → "Create the {"draft " if session.draft else ""}PR for {session.branch}?"; options:
     (yes) "Create now (recommended)"
     (no) "Skip — exit"
   if no: exit
 ```
 
-The title reaches gh through a quoted heredoc, never as an interpolated shell argument:
+The vars reach the script through a quoted heredoc; it runs `gh pr create … --body-file -` with the body on stdin, `--assignee @me`, and on a refused reviewer re-creates without `--reviewer`, then adds each reviewer alone:
 
 ```bash
-title="$(cat <<'PR_TITLE'
-{session.pr_title}
-PR_TITLE
-)"
-gh pr create --base '{session.base_branch}' --head '{session.branch}' \
-  --title "$title" --body-file '<desc_tmpfile>' --assignee @me \
-  [--reviewer '{csv of session.reviewers}'] [--draft]     # --reviewer when session.reviewers; --draft when settings.pullRequest.draft
+node "${CLAUDE_PLUGIN_ROOT}/bin/pr-body.js" create --base '{session.base_branch}' --head '{session.branch}' \
+  [--draft] [--reviewers '{csv of session.reviewers}'] <<'VARS'
+{session.pr_vars as JSON}
+VARS
+# --draft when session.draft or settings.pullRequest.draft; --reviewers only when not session.draft and session.reviewers
 ```
 
 ```text
-run it, capturing stdout + stderr + exit code
-url = the https://github.com/<owner>/<repo>/pull/<N> line of stdout, else null   # printed even when a step after the create fails
-if url:
-  session.pr_url    = url
-  session.pr_number = its trailing integer
-  if exit != 0:                                  # the PR is open; a reviewer or assignee step failed
-    ⚠️ Warning — PR opened, but gh could not finish it: {first stderr line}
-    for r in session.reviewers:
-      `gh pr edit {session.pr_number} --add-reviewer '{r}'`; on failure ⚠️ Warning — could not request {r}: {stderr}
-elif session.reviewers and stderr names a reviewer (not found, not a collaborator, cannot request):
-  ⚠️ Warning — a reviewer could not be requested; creating the PR without --reviewer
-  re-run the command without --reviewer; exit != 0 → ❌ Error — gh pr create failed; STOP, print stderr
-  parse session.pr_url + session.pr_number as above
-  for r in session.reviewers:
-    `gh pr edit {session.pr_number} --add-reviewer '{r}'`; on failure ⚠️ Warning — could not request {r}: {stderr}
-else:
-  ❌ Error — gh pr create failed (exit {exit})
-  STOP — print stderr verbatim
+(c, ec) = that command
+if ec != 0: ❌ Error — {c.error}; STOP
+session.pr_url = c.url; session.pr_number = c.number
+for f in c.reviewers_failed: ⚠️ Warning — could not request {f.login}: {f.error}
+if session.draft:
+  ✅ Done — draft PR #{session.pr_number} {session.pr_url} (criteria open; finalize with /sdlc:pull-request once Gate 1 locks); exit
 ```
 
 ## Post-create verification

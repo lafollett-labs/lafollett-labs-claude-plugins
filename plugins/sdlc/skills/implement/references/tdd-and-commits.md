@@ -94,6 +94,14 @@ commit message body (when the commit implements one or more ticket ACs):
 
 PR title composition is owned by `sdlc:pull-request` — /implement does NOT
   constrain the first commit's wording.
+
+after each commit, until this run has a PR:          # the branch reaches GitHub early, so no commit lives only here
+  if session.draft_pr is unset:
+    (v, ec) = `gh pr view --json number,state`
+    if ec == 0 and v.state == "OPEN": session.draft_pr = v.number          # the branch already has a PR
+    else:
+      invoke skill sdlc:pull-request with $ARGUMENTS = join_nonempty(["--draft", ("--auto" if session.auto else "")], " ")
+      session.draft_pr = the draft PR number it reports, else "declined"   # a declined push is never re-asked this run
 ```
 
 ## Scope expansion

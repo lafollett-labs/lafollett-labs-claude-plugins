@@ -1,8 +1,8 @@
 ---
 name: pull-request
 description: >-
-  Takes a branch with committed code through review-verdict consumption, branch/commit validation, reviewer resolution (settings, then CODEOWNERS, then ask), push, gh pr create (assignee and reviewers set at create time), the head's CI checks, a Copilot code review evaluated locally, the issue's status:in-review label and progress comment, and an optional Slack announcement (when slack.enabled; skippable with --no-slack). Standalone — does not require deliver and never invokes PE agents (the review verdict is read through review-file.js parse). Also nudges an idle PR: a Slack thread reply when Slack is enabled, else a PR comment. This skill should be used when the engineer says "Open the PR", "Create the pull request", "Ship this branch", "/sdlc:pull-request", or "Nudge PR #N", or when invoked by sdlc:deliver.
-argument-hint: "[PR#|URL to nudge | --auto for the unattended author path] [--no-slack] [--no-copilot]"
+  Takes a branch with committed code through review-verdict consumption, branch/commit validation, reviewer resolution (settings, then CODEOWNERS, then ask), push, gh pr create (assignee and reviewers set at create time) or, with --draft, a draft PR with open criteria (sdlc:implement opens one after its first commit) that a later run finalizes with gh pr ready, the head's CI checks, a Copilot code review evaluated locally, the issue's status:in-review label and progress comment, and an optional Slack announcement (when slack.enabled; skippable with --no-slack). Standalone — does not require deliver and never invokes PE agents (the review verdict is read through review-file.js parse). Also nudges an idle PR: a Slack thread reply when Slack is enabled, else a PR comment. This skill should be used when the engineer says "Open the PR", "Create the pull request", "Ship this branch", "/sdlc:pull-request", or "Nudge PR #N", or when invoked by sdlc:deliver.
+argument-hint: "[PR#|URL to nudge | --auto for the unattended author path] [--draft] [--no-slack] [--no-copilot]"
 ---
 
 # Pull Request (sdlc:pull-request)
@@ -17,8 +17,8 @@ phases:
   2 — Branch + commit validation  branch pattern, base branch, Conventional Commits
   3 — Review verdict             read the review via review-file.js parse (no PE dispatch)
   4 — Reviewers                  settings → CODEOWNERS → ask
-  5 — PR description             render assets/pr-description-template.md
-  6 — Push + create PR           gh pr create --assignee @me --reviewer …; CI via pr-checks.js
+  5 — PR description             pr-body.js vars (assets/pr-description-template.md)
+  6 — Push + create PR           pr-body.js create (--draft) | update + finalize a draft; CI via pr-checks.js
   7 — Copilot review             request, wait, evaluate locally (sdlc:copilot-review)
   8 — Issue status              status:in-review label + progress comment
   9 — Slack announcement         optional; settings.slack.channel, on the settled head
@@ -96,7 +96,8 @@ session.pr_number = null
 session.auto       = ("--auto" in tokenize($ARGUMENTS))        # deliver passes it on the author path
 session.no_slack   = ("--no-slack" in tokenize($ARGUMENTS))    # skips only the Phase 9 announcement
 session.no_copilot = ("--no-copilot" in tokenize($ARGUMENTS))  # skips Phase 7
-args = remove "--auto", "--no-slack", "--no-copilot" from $ARGUMENTS, collapse whitespace
+session.draft      = ("--draft" in tokenize($ARGUMENTS))       # push + a draft PR only: skips Phases 3, 4, 7–9
+args = remove "--auto", "--no-slack", "--no-copilot", "--draft" from $ARGUMENTS, collapse whitespace
 
 if args.lower() in ("", "create", "open"):
   session.mode = "author"
@@ -151,8 +152,10 @@ conventions = node "${CLAUDE_PLUGIN_ROOT}/bin/git-conventions.js"   # JSON on st
 session.branch   = `git branch --show-current`
 session.head_sha = `git rev-parse HEAD`
 
-(v, ec) = `gh pr view --json number,state`              # the current branch's PR, if any
-session.existing_pr = v.number if ec == 0 and v.state == "OPEN" else null
+(v, ec) = `gh pr view --json number,state,isDraft,url`   # the current branch's PR, if any
+session.existing_pr    = v.number if ec == 0 and v.state == "OPEN" else null
+session.existing_draft = session.existing_pr is not null and v.isDraft
+session.existing_url   = v.url if session.existing_pr else null
 (r, ec) = {conventions} base + (" --pr {session.existing_pr}" if session.existing_pr else "")
 session.default_base = r.base if ec == 0 else "main"   # PR base > branch.<b>.sdlc-base > origin/HEAD > main
 session.base_source  = r.source if ec == 0 else "fallback"
@@ -272,14 +275,16 @@ if not c.ok:
 
 ## Phase 3 — Review Verdict Consumption
 
-`review-file.js parse` is the one reader of the review file; `sdlc:deliver` reads the same fields from it.
+`review-file.js parse` is the one reader of the review; `sdlc:deliver` reads the same fields from it. `--pr auto` adds the round records posted on the branch's PR, so it works on a fresh machine with only GitHub and the branch.
 
 ```text
+if session.draft: skip Phase 3 and Phase 4     # a draft needs no review and requests nobody
 session.name         = session.key_slug if not null else slugify(session.branch)   # one {name}-code-review.md per story; rounds append
 session.slack_caveat = null    # ⚠️ risk line(s) for the Slack post and the progress comment; set by Phase 3 and Phase 6; may be multi-line
 
-(r, ec) = node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/review-file.js" parse --root "$(git rev-parse --show-toplevel)" --name '{session.name}'
+(r, ec) = node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/review-file.js" parse --root "$(git rev-parse --show-toplevel)" --name '{session.name}' --pr auto
 if ec != 0: ⚠️ Warning — could not read the review (exit {ec}): {r.error}; treating it as having no Gate 1 lock; r = {rounds: []}
+if r.pr_error: ⚠️ Warning — the PR's review records are unreadable ({r.pr_error}); using the committed review only
 session.review_file         = "docs/code-reviews/{session.name}-code-review.md"
 session.gate1               = r.gate1 or {state: "none"}   # {state: locked | overridden | open | none, round, sha}: the latest Gate 1 round
 g = the round in r.rounds whose n == session.gate1.round, else null   # Gate 1 only: a legacy Gate 2 round in the doc is never read
@@ -287,6 +292,7 @@ session.review_present      = (g is not null)
 session.review_verdict      = g.verdict      if g else null   # "✅ APPROVED" | "⚠️ CHANGES REQUESTED" | "🚫 BLOCKED"
 session.review_round_n      = g.n            if g else null
 session.review_advisory     = g.advisory     if g else []     # [{id, severity, title, location}]
+session.review_summary_url  = g.url          if g else null   # set when the round was posted on the PR
 session.gate1_closed        = session.gate1.state in ("locked", "overridden")
 
 if session.gate1.state == "overridden":
@@ -346,7 +352,22 @@ Run `references/pr-description.md`.
 
 ## Phase 6 — Push + Create PR
 
-Run `references/push-and-create.md`; its intent gate is set once and reused by Phases 7–9.
+Run `references/push-and-create.md`; its intent gate is set once and reused by Phases 7–9. The draft path ends there.
+
+### Finalize a draft
+
+Reached from push-and-create.md when the branch's open PR is a draft; the body was just updated from GitHub.
+
+```text
+if session.intent_gate == "(b) manual":
+  AskUserQuestion → "Mark draft PR #{session.pr_number} ready for review?"; options:
+    (yes) "Mark it ready (recommended)"
+    (no) "Leave it a draft — exit"
+  if no: exit
+`gh pr ready {session.pr_number}`; on failure ❌ Error — {stderr}; STOP
+for r in session.reviewers:
+  `gh pr edit {session.pr_number} --add-reviewer '{r}'`; on failure ⚠️ Warning — could not request {r}: {stderr}
+```
 
 ## Phase 7 — Copilot Review
 

@@ -1,7 +1,7 @@
 ---
 name: implement
 description: >-
-  Takes one ticket, a GitHub issue (#42) or a local story code (LT-02) from docs/epics, from read to tested, committed code on a conventionally named branch: reads the ticket (gh issue view, or the story file), cuts the branch, labels the issue status:in-progress and writes its progress comment, plans with a scope scout and architect agents behind a hard-stop approval gate, then implements test-first with conventional commits. For a spike it writes and commits a findings doc instead of code. Stops at committed code; review, the PR, and Slack belong to sdlc:review, sdlc:pull-request, and sdlc:deliver. This skill should be used when the engineer says "Implement #42", "Start work on #42", "Implement LT-02", "Pick up this issue and build it", invokes "/sdlc:implement", or when invoked by sdlc:deliver.
+  Takes one ticket, a GitHub issue (#42) or a local story code (LT-02) from docs/epics, from read to tested, committed code on a conventionally named branch: reads the ticket (gh issue view, or the story file), cuts the branch, labels the issue status:in-progress and writes its progress comment, plans with a scope scout and architect agents behind a hard-stop approval gate, then implements test-first with conventional commits, opening a draft PR through sdlc:pull-request --draft after the first commit. For a spike it writes, commits and pushes a findings doc instead of code, with no PR. Stops at committed code; review, finalizing the PR, and Slack belong to sdlc:review, sdlc:pull-request, and sdlc:deliver. This skill should be used when the engineer says "Implement #42", "Start work on #42", "Implement LT-02", "Pick up this issue and build it", invokes "/sdlc:implement", or when invoked by sdlc:deliver.
 argument-hint: "[#ISSUE | STORY-CODE] [--auto] [--incident] [--resume | --start-over]"
 ---
 
@@ -453,7 +453,7 @@ if session.spike == true:
   next steps:
     - Share docs/spikes/{session.key_slug}-{session.slug}.md with the team (link it from the issue)
     - If spike concludes "build it" → create a follow-up issue (sdlc:plan create-standalone)
-    - Optional: `git push -u origin '{session.branch_name}'` for branch-level review
+    - Push the branch if the spike path did not: `git push -u origin '{session.branch_name}'` (no PR: a spike ships nothing)
 
 else:
   print ✅ Done — completion summary:
@@ -466,7 +466,7 @@ else:
 
   next steps:
     - Run sdlc:review on this branch to verify
-    - Run sdlc:pull-request when ready to open the PR
+    - Run sdlc:pull-request once Gate 1 locks, to finalize the draft PR opened after the first commit
     - Or run sdlc:deliver to chain implement → review → PR
 ```
 

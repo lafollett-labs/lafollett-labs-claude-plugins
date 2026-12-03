@@ -93,7 +93,7 @@ Invoke AskUserQuestion only when the user must act, one call per decision, in th
 finish(line):    # every terminal path before End: the line, then the auto log, then exit
   print line; if session.auto_decisions: print "Auto log:\n" + join(session.auto_decisions, "\n"); exit
 read_review():   # binds session.review_file
-  (r, ec) = node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/review-file.js" parse --root "$(git rev-parse --show-toplevel)" --name '{session.name}'
+  (r, ec) = node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/review-file.js" parse --root "$(git rev-parse --show-toplevel)" --name '{session.name}' --pr auto   # + the PR's round records
   if ec != 0: finish("🛑 Hard stop — cannot read the review (exit {ec}): {r.error}; fix it, then re-run sdlc:deliver {session.ticket_key}")   # 127 = no Node; 2 = unreadable
   session.review_file = "docs/code-reviews/" + session.name + "-code-review.md"; return r
 gate1_round(r): return the round in r.rounds whose n == r.gate1.round, else null   # never a legacy Gate 2 round
@@ -453,13 +453,14 @@ There is no cap on Phase 6.5 ↔ review/fix-loop cycles; inside the loop, `sdlc:
 notice "Invoking sdlc:pull-request ..."
 invoke skill sdlc:pull-request with $ARGUMENTS = join_nonempty([("--auto" if session.auto else ""), ("--no-slack" if session.no_slack else "")], " ")
 # pull-request owns ALL of: gh pre-flight, branch/commit validation, review-verdict consumption, reviewers,
-# PR description, push, gh pr create, the CI check, the Copilot review (it asks only when a Copilot thread
+# PR description, push, gh pr create or finalizing implement's draft, the CI check, the Copilot review (it asks only when a Copilot thread
 # needs a decision), status:in-review + the progress comment, and the optional Slack announcement.
 # deliver adds no gate and re-asks nothing here.
 
-(v, ec) = `gh pr view --json number,url,state,headRefOid`   # the current branch's PR; no branch name reaches the shell
+(v, ec) = `gh pr view --json number,url,state,headRefOid,isDraft`   # the current branch's PR; no branch name reaches the shell
 if ec != 0 or v.state != "OPEN":
   finish("✅ Done — stopped before the PR: sdlc:pull-request exited without opening one (see its output above)")
+if v.isDraft: finish("⚠️ PR #{v.number} {v.url} is still a draft — sdlc:pull-request stopped before ready (see its output above)")
 if v.headRefOid != `git rev-parse HEAD`:
   finish("⚠️ PR #{v.number} {v.url} is open but HEAD is not on it — see sdlc:pull-request's output above for why the push stopped")
 session.pr_number = v.number; session.pr_url = v.url

@@ -49,5 +49,13 @@ git add '{spike_doc}'
 write commit_msg_file with content:
   "chore(spike): {short_description}\n\nRefs: {session.ticket_key}"
 git commit -F '<commit_msg_file>'
+
+# A spike ships nothing, so it opens no PR; the push keeps the findings doc off this machine only.
+if not session.auto:
+  AskUserQuestion → "Push {session.branch_name} so the findings doc is on GitHub? (no PR opens for a spike)"; options:
+    (yes) "Push it (recommended)"
+    (no) "Keep it local"
+if session.auto or yes:
+  `git push -u origin '{session.branch_name}'`; on failure ⚠️ Warning — not pushed: {stderr}
 goto End (SKILL.md)
 ```
