@@ -385,6 +385,17 @@ threads_file threads.json "$(printf '%s' "$OTHER" | jq -c '.comments.nodes[0].au
 post <<< '{"findings": [], "verified": []}'
 check "an untrusted author's resolved thread dismisses nothing" 1 'o.result === "FAIL" && o.findings[0].key === "'"$KEY"'"'
 newcase
+threads_file threads.json "$(mine G1 "$KEY" | jq -c '.comments.nodes[0].author.login = "teammate" | .comments.nodes[0].authorAssociation = "MEMBER"')"
+post <<< '{"findings": [], "verified": ["'"$KEY"'"]}'
+check "a verified judgment thread another trusted account started is resolved, and Gate 2 passes" 0 'o.result === "PASS" && c("threads").ok && o.threads.resolved[0] === "G1"'
+newcase
+printf '[%s,%s]' "$(locked)" "$(rec 8 gate2 "$PRIOR")" > "$CASE/reviews.json"
+threads_file threads.json "$(mine G1 "$KEY")"
+post <<< '{"findings": [{"key": "'"$KEY"'", "kind": "drift", "title": "x", "comment": "still there", "location": "src/app.js:7"}], "verified": []}'
+check "a finding kept on an earlier run's thread" 1 'o.run === 2 && o.threads.kept[0] === "G1"'
+posted "records that thread's run, so resolving it later dismisses the finding" \
+  '(() => { const r = JSON.parse(/<!-- sdlc:gate2 (\{[\s\S]*?\}) -->/.exec(p.body)[1]); return r.run === 2 && r.findings[0].key === "'"$KEY"'" && r.findings[0].thread_run === 1; })()'
+newcase
 post <<< '{"findings": [{"kind": "vibes", "title": "x", "comment": "y"}]}'
 check "a judgment with an unknown kind is refused before anything is posted" 2 '/kind must be evidence \| drift \| claim/.test(o.error)'
 

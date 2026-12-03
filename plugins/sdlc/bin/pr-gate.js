@@ -338,7 +338,7 @@ function threadsCheck(ctx, plan) {
     if (t.resolved) return false;
     if (!plan) return true;
     const first = t.comments[0];
-    const m = first && first.author === me ? lib.markerOf(first.body, 'finding') : null;
+    const m = lib.bySdlc(first, me) ? lib.markerOf(first.body, 'finding') : null;
     if (!m || m.source !== 'gate2') return true;
     return !(plan.keys.has(m.key) || m.resolveOnAbsence === true || plan.verified.has(m.key));
   });
@@ -387,7 +387,7 @@ function priorJudgment(ctx) {
   const JKEY = /^judgment:[0-9a-f]{16}$/;
   const me = lib.me({ cwd: ctx.root });
   const gate2 = lib.threads(ctx.pr, { cwd: ctx.root })
-    .filter((t) => t.comments[0] && (t.comments[0].author === me || lib.TRUSTED.has(t.comments[0].association)))
+    .filter((t) => lib.bySdlc(t.comments[0], me))
     .map((t) => ({ t, m: lib.markerOf(t.comments[0].body, 'finding') }))
     .filter(({ m }) => m && m.source === 'gate2' && JKEY.test(m.key || ''));
   const open = new Map(gate2.filter(({ t }) => !t.resolved).map((x) => [x.m.key, x]));

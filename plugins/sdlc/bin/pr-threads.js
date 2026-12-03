@@ -13,7 +13,8 @@
  *   in-scope counts, advisory list, findings off the diff) ending in the round record marker
  *   <!-- sdlc:review-round {record} -->. Each in-scope finding on a RIGHT-side diff line (gh's pulls/N/files patches)
  *   becomes an inline comment: severity, id, title, description, recommendation and <!-- sdlc:finding {source, key} -->,
- *   key = convergence.js's ledger fingerprint. Then, for this source's unresolved threads the signed-in user started:
+ *   key = convergence.js's ledger fingerprint. Then, for this source's unresolved threads the signed-in user or a
+ *   trusted author (OWNER, MEMBER, COLLABORATOR) started:
  *     key still among the round's findings          → kept open, never re-posted
  *     key RESOLVED + verified in --ledger round n    → reply "Fixed in <sha7>." and resolveReviewThread
  *     otherwise (absent but unverified)              → one reply asking for verification; the thread stays open (once the
@@ -144,7 +145,7 @@ function syncThreads(opts, payload) {
   const me = lib.me();
   const source = payload.source;
   const locked = /^(LOCKED|OVERRIDDEN)/.test((payload.record && payload.record.gate_status) || '');
-  const mine = (ts) => ts.filter((t) => t.comments[0] && t.comments[0].author === me)
+  const mine = (ts) => ts.filter((t) => lib.bySdlc(t.comments[0], me))
     .map((t) => ({ t, m: lib.markerOf(t.comments[0].body, 'finding') }))
     .filter(({ m }) => m && m.source === source && m.key);
   const before = mine(lib.threads(opts.pr));
@@ -167,7 +168,7 @@ function syncThreads(opts, payload) {
     } else {
       out.unverified.push(t.id);
       const asked = t.comments.slice(1).some((c) => {
-        const u = c.author === me ? lib.markerOf(c.body, 'unverified') : null;
+        const u = lib.bySdlc(c, me) ? lib.markerOf(c.body, 'unverified') : null;
         return u && (!locked || u.locked === true);
       });
       const ask = locked
@@ -318,7 +319,7 @@ function override(opts) {
     const me = lib.me();
     for (const t of lib.threads(opts.pr)) {
       const first = t.comments[0];
-      const m = first && first.author === me ? lib.markerOf(first.body, 'finding') : null;
+      const m = lib.bySdlc(first, me) ? lib.markerOf(first.body, 'finding') : null;
       if (t.resolved || !m || m.source !== 'review' || !keys.has(m.key)) continue;
       try {
         lib.reply(t.id, `Overridden by @${record.overridden.reviewer}: ${reason}.`);

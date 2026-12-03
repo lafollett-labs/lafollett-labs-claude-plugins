@@ -121,6 +121,9 @@ const THREADS_QUERY = oneLineQuery(`query($owner: String!, $repo: String!, $numb
         comments(first: 50) { nodes { databaseId body author { login } authorAssociation } } } } } } }`);
 
 // Every review thread on the PR: { id, resolved, outdated, path, line, comments: [{ id, author, association, body }] }.
+// A comment sdlc acts on as its own: the signed-in user's, or a trusted author's (the records() rule).
+const bySdlc = (c, me) => Boolean(c && (c.author === me || TRUSTED.has(c.association)));
+
 function threads(pr, opts) {
   const pages = graphql(THREADS_QUERY, ['--paginate', '-F', 'owner={owner}', '-F', 'repo={repo}', '-F', `number=${pr}`], opts);
   return pages.flatMap((d) => {
@@ -241,6 +244,6 @@ const blobId = (ref, file, cwd) => {
 };
 
 module.exports = {
-  GhError, TRUSTED, SHA40, gh, ghOk, ghJson, ghList, graphql, prView, me, repoOf, threads, reply, resolve,
+  GhError, TRUSTED, SHA40, gh, ghOk, ghJson, ghList, graphql, prView, me, repoOf, threads, bySdlc, reply, resolve,
   marker, markers, markerOf, records, git, hasCommit, remoteFor, ensureHead, sameSha, sameCode, showFile, blobId, firstLine,
 };

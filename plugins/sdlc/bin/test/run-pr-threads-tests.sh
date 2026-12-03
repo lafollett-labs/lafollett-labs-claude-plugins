@@ -147,6 +147,13 @@ calls_lack "another author's thread is never touched" 'PRRT_other'
 posted "a clean round still posts its record" 'p.comments.length === 0 && /<!-- sdlc:review-round /.test(p.body)'
 
 newcase
+jq -n --arg h "$K_HIGH" '{schema_version: 1, target: "feat/42-x", rounds: [{round: 2, gate: "Gate 1", clean: true, verified: [$h], findings: [{fingerprint: $h, status: "RESOLVED", verified: true}]}]}' > "$CASE/ledger.json"
+page "$(thread PRRT_lead false lead "$K_HIGH" | jq -c '.comments.nodes[0].authorAssociation = "MEMBER"')" > "$CASE/t0.json"
+threads_are t0.json; post_is 0 created.json
+run sync --pr 7 --head "$HEAD" --source review --ledger "$CASE/ledger.json" <<< "$(printf '%s' "$ROUND" | jq '.n = 2 | .findings = []')"
+check "a verified fix resolves the thread a trusted teammate's sdlc run started" 0 'o.resolved.length === 1 && o.resolved[0] === "PRRT_lead"'
+
+newcase
 page "$(thread PRRT_med false me "$K_MED" 'Not reported in round 2 <!-- sdlc:unverified {"round":2} -->')" > "$CASE/t0.json"
 threads_are t0.json; post_is 0 created.json
 printf '%s' '{"schema_version":1,"rounds":[]}' > "$CASE/ledger.json"
