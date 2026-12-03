@@ -404,6 +404,7 @@ Run Phase 9 of `references/announce-and-transition.md`.
   - PR:        #{session.pr_number} {session.pr_url}
   - Assignee:  @{session.author}
   - Reviewers: {csv of session.reviewers, or "none"}
+  - Gate 2:    {session.gate2.result} ({session.gate2.phase}) {session.gate2.url}  OR "not run (left a draft)"
   - CI:        {session.ci_validation}
   - Copilot:   {session.copilot_line}
   - Slack:     posted to #{channel.name} (ts={session.slack_message_ts})
@@ -414,4 +415,6 @@ next steps:
   - Wait for reviewer activity
   - Nudge with `/sdlc:pull-request #{session.pr_number}` if idle > 2-3 days
   - Reviewers review on GitHub; after pushing fixes, re-run `sdlc:copilot-review` for Copilot's review of the new head
+  - Before merging: a pushed code change needs a Gate 1 round (`sdlc:review`) and `/sdlc:pull-request gate2`; then
+    `node "${CLAUDE_PLUGIN_ROOT}/bin/pr-checks.js" merge-ready --pr {session.pr_number}` and, on exit 0, its `merge_command`
 ```

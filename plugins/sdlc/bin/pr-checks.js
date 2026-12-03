@@ -4,7 +4,7 @@
  *
  * Usage (run inside a checkout of the repository, so gh resolves it):
  *   node pr-checks.js check --pr <N> --head <sha> [--settle <seconds>]
- *   node pr-checks.js gate2-context | gate2 | ready …      (Gate 2: pr-gate.js)
+ *   node pr-checks.js gate2-context | gate2 | ready | merge-ready …      (Gate 2 and merge readiness: pr-gate.js)
  *
  * Confirms --head is the PR's head (gh pr view <N> --json headRefOid), then reads the head's checks
  * (gh pr checks <N> --json name,workflow,state,bucket,link) and classifies them by gh's bucket:

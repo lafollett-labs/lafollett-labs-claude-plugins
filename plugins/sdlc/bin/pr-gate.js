@@ -1,11 +1,12 @@
 /**
- * Gate 2: checks the pull request, not the code. Loaded by pr-checks.js, which is the CLI.
+ * Gate 2 and merge readiness: checks the pull request, not the code. Loaded by pr-checks.js, which is the CLI.
  * Run inside any checkout of the PR's repository (the author's, or the default branch's): the PR head and base are
  * fetched, so nothing needs to be checked out.
  *
  *   gate2-context --pr <N> [--issue <N> | --story <path>]
  *   gate2         --pr <N> --phase ready|merge [--post]                    (--post reads judgment.json on stdin)
  *   ready         --pr <N>
+ *   merge-ready   --pr <N>
  *
  * Script checks (no LLM), each { name, ok, detail }:
  *   gate1       the newest Gate 1 round (the PR's sdlc:review-round records, else a docs/code-reviews/*-code-review.md
@@ -36,7 +37,9 @@
  *   line (pr-threads.js syncThreads, source gate2; script findings resolve once absent, judgment findings only when
  *   verified). PASS = every check ok and no judgment finding.
  * ready: gh pr ready, only when the newest gate2 record is a judged PASS on the head's code.
- * Exit codes: 0 PASS / readied; 1 FAIL / not readied (JSON as usual); 2 error, { error } on stdout.
+ * Exit codes: 0 PASS / ready; 1 FAIL / not ready (JSON as usual); 2 error, { error } on stdout.
+ * merge-ready: OPEN, not a draft, mergeStateStatus CLEAN, the newest gate2 record a judged PASS on the head's code,
+ *   and every merge-phase script check. Prints { ready, pr, head, reasons, checks, merge_command }; exit 1 when not.
  */
 'use strict';
 
@@ -449,10 +452,35 @@ function ready(opts) {
   return { pr: ctx.pr, head: ctx.head, readied: true, reason: p.why };
 }
 
+function mergeReady(opts) {
+  let ctx = load(opts.pr);
+  const wait = Number(process.env.SDLC_MERGE_STATE_WAIT_S ?? 10) * 1000;
+  const start = Date.now();
+  while (ctx.view.mergeStateStatus === 'UNKNOWN' && Date.now() - start < wait) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2000);
+    ctx = { ...ctx, view: lib.prView(opts.pr, VIEW, { cwd: ctx.root }) };
+  }
+  if (ctx.view.headRefOid !== ctx.head) throw new GateError(`PR #${opts.pr} head moved to ${short(ctx.view.headRefOid)} while it was judged; run again`);
+  const reasons = [];
+  if (ctx.view.state !== 'OPEN') reasons.push(`the PR is ${ctx.view.state}`);
+  if (ctx.view.isDraft) reasons.push('the PR is a draft');
+  if (ctx.view.mergeStateStatus !== 'CLEAN') reasons.push(`mergeStateStatus is ${ctx.view.mergeStateStatus || 'missing'}, not CLEAN`);
+  const p = lastPass(ctx);
+  if (!p.ok) reasons.push(p.why);
+  const checks = scriptChecks(ctx, 'merge', null).map(({ name, ok, detail }) => ({ name, ok, detail }));
+  for (const c of checks) if (!c.ok) reasons.push(`${c.name}: ${c.detail}`);
+  return {
+    ready: reasons.length === 0, pr: ctx.pr, head: ctx.head, reasons,
+    gate2: p.rec ? { run: p.rec.run, phase: p.rec.phase, result: p.rec.result, head: p.rec.head, url: p.rec.url } : null,
+    checks, merge_command: `gh pr merge ${ctx.pr} --squash --match-head-commit ${ctx.head}`,
+    exit: reasons.length ? 1 : 0,
+  };
+}
+
 // --- cli (through pr-checks.js) ----------------------------------------------------------
 
-const COMMANDS = ['gate2', 'gate2-context', 'ready'];
-const FLAGS = { gate2: ['pr', 'phase', 'post'], 'gate2-context': ['pr', 'issue', 'story'], ready: ['pr'] };
+const COMMANDS = ['gate2', 'gate2-context', 'ready', 'merge-ready'];
+const FLAGS = { gate2: ['pr', 'phase', 'post'], 'gate2-context': ['pr', 'issue', 'story'], ready: ['pr'], 'merge-ready': ['pr'] };
 
 function parseArgs(cmd, rest) {
   const opts = {};
@@ -473,7 +501,7 @@ function main(cmd, rest) {
   try {
     const opts = parseArgs(cmd, rest);
     const stdin = () => fs.readFileSync(0, 'utf8');
-    const out = cmd === 'gate2' ? gate2(opts, stdin) : cmd === 'gate2-context' ? context(opts) : ready(opts);
+    const out = cmd === 'gate2' ? gate2(opts, stdin) : cmd === 'gate2-context' ? context(opts) : cmd === 'ready' ? ready(opts) : mergeReady(opts);
     const exit = out.exit ?? (cmd === 'gate2' && out.result === 'FAIL' ? 1 : 0);
     delete out.exit;
     process.stdout.write(`${JSON.stringify(out, null, 2)}\n`);

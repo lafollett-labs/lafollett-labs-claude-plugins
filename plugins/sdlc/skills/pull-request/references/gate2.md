@@ -5,7 +5,7 @@ Loaded by `sdlc:pull-request` for § Finalize a draft and the `gate2 [#N]` mode.
 | Phase | When | Adds |
 | - | - | - |
 | `ready` | before a draft is marked ready (CI does not run on drafts) | — |
-| `merge` | on a ready PR, after any push or rebase | required checks SUCCESS, `merge.extraChecks` with `when: merge` |
+| `merge` | on a ready PR, after any push or rebase; `merge-ready` runs its checks before every merge | required checks SUCCESS, `merge.extraChecks` with `when: merge` |
 
 ```text
 GATE = node "${CLAUDE_PLUGIN_ROOT}/bin/pr-checks.js"      # run from the repo root
@@ -56,12 +56,20 @@ if session.pr_number is null:
   (v, ec) = `gh pr view --json number`
   if ec != 0: ❌ Error — no PR for this branch; run /sdlc:pull-request gate2 <N>; STOP
   session.pr_number = v.number
-v = `gh pr view {session.pr_number} --json state,isDraft`
+v = `gh pr view {session.pr_number} --json state,isDraft,headRefOid`
 if v.state != "OPEN": 🛑 Hard stop — PR #{session.pr_number} is {v.state}; STOP
 phase = "ready" if v.isDraft else "merge"
+if phase == "merge":                                     # the merge phase judges CI: wait for it rather than post a FAIL
+  (c, ec) = GATE check --pr {session.pr_number} --head {v.headRefOid} --settle 20
+  if ec == 0 and c.state == "pending": 🛑 Hard stop — CI is still running on {v.headRefOid[:8]}; run /sdlc:pull-request gate2 when it finishes; STOP
 result = run_gate2(session.pr_number, phase)
 if result == "error": STOP
-next = ("/sdlc:pull-request marks it ready" if phase == "ready" else "merge") if result == "PASS"
+next = ("/sdlc:pull-request marks it ready" if phase == "ready"
+        else "`node ${CLAUDE_PLUGIN_ROOT}/bin/pr-checks.js merge-ready --pr {session.pr_number}`, then its merge_command") if result == "PASS"
        else "fix what Gate 2 lists, then /sdlc:pull-request gate2"
 ✅ Done — Gate 2 ({phase}) {result} on PR #{session.pr_number} · {session.gate2.url}; next: {next}
 ```
+
+## Merge readiness
+
+`pr-checks.js merge-ready --pr <N>` needs no checkout of the PR: OPEN, not a draft, `mergeStateStatus` CLEAN, the newest Gate 2 a judged PASS on the head's code, and every merge-phase script check. Exit 0 prints `merge_command` (`gh pr merge <N> --squash --match-head-commit <head>`); exit 1 lists `reasons`.

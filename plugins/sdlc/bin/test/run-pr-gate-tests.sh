@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Fixture tests for pr-checks.js gate2-context, gate2 and ready (pr-gate.js): each Gate 2 script check passing and
-# failing (project extra checks read from the base branch), the judgment pass's input, the PASS/FAIL post and its
-# threads, and the ready guard. git is a real bare origin plus a clone; gh is the
+# Fixture tests for pr-checks.js gate2-context, gate2, ready and merge-ready (pr-gate.js): each Gate 2 script check
+# passing and failing, the judgment pass's input, the PASS/FAIL post and its threads, the ready guard, and
+# merge-ready with project extra checks read from the base branch. git is a real bare origin plus a clone; gh is the
 # shared stub-gh.sh. SDLC_TEST_TMP=<dir> keeps the case dirs there instead of a self-cleaning mktemp dir.
 # Exit 0 = all checks pass, 1 = any fail.
 set -u
@@ -317,6 +317,49 @@ view '.isDraft = true'
 printf '[%s,%s]' "$(locked)" "$(pass_rec PASS "$BASE")" > "$CASE/reviews.json"
 run ready --pr 7
 check "ready refuses a PASS judged on other code" 1 '/code changed since Gate 2 passed/.test(o.reason)'
+
+# --- merge-ready --------------------------------------------------------------------------------------------------
+newcase
+printf '[%s,%s]' "$(locked)" "$(pass_rec PASS "$REVIEWED")" > "$CASE/reviews.json"
+run merge-ready --pr 7
+check "merge-ready: ready, with the judged head and the guarded merge command" 0 \
+  'o.ready === true && o.head === "'$HEAD'" && o.merge_command === "gh pr merge 7 --squash --match-head-commit '$HEAD'" && o.reasons.length === 0 && c("extra:receipt").ok && c("required").ok'
+newcase
+view '.isDraft = true | .mergeStateStatus = "BLOCKED"'
+printf '[%s,%s]' "$(locked)" "$(pass_rec PASS "$REVIEWED")" > "$CASE/reviews.json"
+printf '[{"name":"gate","state":"SKIPPED","bucket":"skipping","link":"l"}]' > "$CASE/required.json"
+run merge-ready --pr 7
+check "merge-ready lists every reason it is not ready" 1 \
+  'o.ready === false && o.reasons.includes("the PR is a draft") && o.reasons.includes("mergeStateStatus is BLOCKED, not CLEAN") && o.reasons.some((r) => /^required: not SUCCESS: gate: SKIPPED/.test(r))'
+newcase
+run merge-ready --pr 7
+check "merge-ready needs a Gate 2 PASS" 1 'o.reasons.includes("Gate 2 has not run on this PR")'
+newcase
+printf '[%s,%s]' "$(locked)" "$(pass_rec PASS "$REVIEWED")" > "$CASE/reviews.json"
+NEXT=1; [ "${HEAD:7:1}" = 1 ] && NEXT=2
+printf '{"merge": {"extraChecks": [{"name": "receipt", "command": "echo passed at %s%s", "expect": "passed at {head}"}]}}' "${HEAD:0:7}" "$NEXT" > "$CASE/sdlc.json"
+g checkout -q main && cp "$CASE/sdlc.json" "$REPO/.claude/sdlc.json" && g commit -qam "chore: stricter receipt" && g push -q origin main 2>/dev/null
+g checkout -q feat/42-lock
+run merge-ready --pr 7
+check "merge-ready fails a receipt naming another commit (a prefix followed by more hex)" 1 \
+  '!c("extra:receipt").ok && o.reasons.some((r) => /^extra:receipt: .*does not match/.test(r))'
+g checkout -q main && g reset -q --hard "$BASE" && g push -qf origin main 2>/dev/null && g checkout -q feat/42-lock
+
+# --- review fixes: no criteria, deferral wording, malformed links ------------------------------------------------
+newcase
+with_body "$(printf '%s\n' '## Summary' '' '- Tidy the build' '' '## Test Plan' '' '<!-- sdlc:test-plan -->' '- [ ] Verify the changes locally and in the deployed environment' '<!-- /sdlc:test-plan -->' '' '`cargo audit`: clean')"
+run gate2 --pr 7 --phase ready
+check "a PR with no criteria passes criteria; Test Plan checkboxes are not criteria" 0 'c("criteria").ok && c("criteria").detail === "no criterion lines" && c("closing").ok'
+newcase
+with_body "$(good_body | sed 's/^- \[ \] AC-2 — Emails the owner — deferred to #43/- [ ] AC-2 — Fix the login redirect — deferred to #45/' | sed 's/^- Lock the account after five failed attempts/- Fixes flaky retry seen in #12; resolve: GH-3 next/')"
+run gate2 --pr 7 --phase ready
+check "a deferral or a mention is not a closing keyword; a keyword then a reference is" 1 \
+  '!c("closing").ok && /resolve: GH-3/.test(c("closing").detail) && c("criteria").ok && (c("closing").detail.match(/closes an issue/g) || []).length === 1'
+newcase
+with_body "$(good_body)
+[cov](https://github.com/o/r/blob/$BASE/docs/100%-coverage.md)"
+run gate2 --pr 7 --phase ready
+check "a malformed escape in a blob link is reported, not a crash" 1 '!c("blob-links").ok && /100%-coverage\.md/.test(c("blob-links").detail)'
 
 # --- units ------------------------------------------------------------------------------------------------------
 out="$(node -e '
