@@ -39,7 +39,7 @@ You are <lane>; your session was interrupted. Check git status and the last comm
 
 ## adopted
 
-Sent once after Adopt to an idle or done lane.
+Sent after Adopt to an idle or done lane, and again when 10 minutes pass with no reply.
 
 ```text
 You are <lane>; your session was restored after a restart. Do not run any command or continue any step. Reply with one paragraph: where <KEY> stands, the last step you finished, and any gate, question or approval you are waiting on, quoted as you asked it.

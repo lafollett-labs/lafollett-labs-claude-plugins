@@ -135,7 +135,7 @@ Main green:
   clear the row's "<KEY> base CI" Hold if it has one
   finish(row) per references/finish.md     # sets finishing, then closed, finished (lane kept) or parked; finish closes the lane
   remove <project>:<base>@<sha> from Watch CI if it is there
-  tell dependent lanes (lane-prompts "merge main") and clear their holds
+  tell dependent lanes (lane-prompts "merge main") and clear their dependency holds, never a "<KEY> adopted" Hold
 Park on main:
   State parked; Hold "<KEY> base CI <status> for <sha>" (unparks when the pinned commit's CI succeeds); keep the pin
   add it to the "For <stand-in>" list; escalate once (Escalation message)
@@ -235,7 +235,7 @@ The first matching row wins. For `lane_settled`, match on what the lane's last r
 | `pr_checks` | PR of a lane row | Merge (below); `failed` or `incomplete` reaches the lane through the verdict's reasons |
 | `review_request` | allowlisted author | Add to the run file's "For <stand-in>" list; never approve |
 | `ci_done` | `success` on a `<project>:<base>@<sha>` pinned for a merged row, or for a row parked on that commit's Hold | Main green (Reconcile) |
-| `ci_done` | `success` on another ref a lane waits for | Tell dependent lanes (lane-prompts "merge main"); clear the hold |
+| `ci_done` | `success` on another ref a lane waits for | Tell dependent lanes (lane-prompts "merge main"); clear the dependency hold, never a "<KEY> adopted" Hold |
 | `ci_done` | `failed` or `canceled` on a pinned base commit for a merged row | Park on main (Reconcile), with the failed runs in the escalation |
 | `ci_done` | `none` on a pinned base commit for a merged row | Park on main (Reconcile) with status "no CI run" when the PR merged > 15 min ago, else nothing; the `heartbeat` Reconcile asks again |
 | `ci_done` | `failed`, `canceled` or `none` on another watched ref, pinned or not | Escalate once with the failed runs; leave the dependent lanes' holds as they are |
@@ -315,6 +315,7 @@ Adopt:
 ```text
 r = herd-lane.js adopt --lane <n> --session <newest session> --model <row model> --effort <row effort>
 if r.error:
+  drop any "<KEY> adopted" Hold, sending its pending prompts after the resume
   restart --lane <n> --pane <pane> --resume <newest session> with lane-prompts "resume"
   if that fails: State parked; Hold "lane lost"
 else:
@@ -322,7 +323,7 @@ else:
   Adopted
 ```
 
-A row has at most one "<KEY> adopted" Hold; setting one replaces it. While it holds one, the lane gets gate answers and the prompts below, no other lane prompt (Merge, `pr_change`, `ci_done` included).
+A row has at most one "<KEY> adopted" Hold; setting one replaces it and keeps its pending prompts. While the Hold is "(unguarded)", every other lane prompt for the row (from Merge, `pr_change`, `ci_done`) is added to the Hold's pending prompts instead of sent; gate answers still go. Dropping the Hold sends its pending prompts, in order.
 
 Adopted (event = the `lane_settled` or `lane_blocked` that ran it, else none):
 
@@ -335,13 +336,12 @@ match the lane's current status:
     match the Hold:
       "(unguarded)" -> Adopt
       "(asked)"     ->
-        if event is not a lane_settled: if the Hold is older than 10 min, lane-prompts "adopted" again and reset its time; stop
+        if event is not a lane_settled: if the Hold is older than 10 min, lane-prompts "adopted" again and reset its time; nothing more
         drop the Hold
         route the reply through the lane_settled rows, skipping each row whose effect the run file already records
           (PR, Announcement, State, a rerequest logged for that review)
-        if no row sent a prompt:
-          row State in (implementing, reviewing) -> lane-prompts "resume"
-          row State == pr-open                   -> Merge (below)
+        if row State == pr-open: Merge
+        elif no prompt was sent and row State in (implementing, reviewing): lane-prompts "resume"
       else          -> lane-prompts "adopted"; Hold "<KEY> adopted (asked) since <now>"
 ```
 
