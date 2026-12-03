@@ -473,7 +473,7 @@ Move a conductor task to a smaller model only when it is fully specified, a scri
 | A right-column replanning item | reviewer or stand-in, per the item | As above; the lane waits on that item only |
 | A lane stops converging in review (Model routing: Not converging) | stand-in | The lane is parked; AskUserQuestion with the evidence and the Not converging choices |
 | The reviewer requests changes a second time on the same PR (Merge: Reviewer changes twice) | stand-in | The row is parked with a Hold; tell the stand-in once (Escalation message) with the reviewer's rounds and open findings |
-| A lane reports a secret finding, or asks to run a force-push, a settings change or production access | stand-in | Stop that item; tell the stand-in now (Escalation message) |
+| A lane reports a secret finding, or asks to run a force-push (other than `--force-with-lease` to its own branch), a settings change or production access | stand-in | Stop that item; tell the stand-in now (Escalation message) |
 
 ## Authority
 

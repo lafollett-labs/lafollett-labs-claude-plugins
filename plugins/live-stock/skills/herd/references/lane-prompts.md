@@ -72,7 +72,7 @@ Fix each finding that is in scope for <KEY>, test first, and push. For Copilot t
 ## merge main
 
 ```text
-<lane>: <branch> needs <base>'s changes (<reason>). Run git fetch, then git merge origin/<base> into the branch; do not rebase and do not force-push. Resolve a conflict only inside your own change; a conflict in someone else's work: stop and report the files. Re-run the story's tests and the build, then push. Stop and report when the merge is pushed and the tests pass.
+<lane>: <branch> needs <base>'s changes (<reason>). Run git fetch, then git merge origin/<base> into the branch; do not rebase or force-push unless the project's instructions require a rebase, then push with `--force-with-lease` to this branch only. Resolve a conflict only inside your own change; a conflict in someone else's work: stop and report the files. Re-run the story's tests and the build, then push. Stop and report when the merge is pushed and the tests pass.
 ```
 
 ## carry files

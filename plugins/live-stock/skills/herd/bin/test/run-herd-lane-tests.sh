@@ -228,6 +228,13 @@ named "the lane deny rules catch a force push in any position and a +refspec" la
   'git push --force origin feat/42-x' 'git push origin feat/42-x --force' 'git push -f origin feat/42-x' \
   'git push origin feat/42-x -f' 'git push origin +HEAD:feat/42-x' 'git push --force' 'git push -fu origin feat/42-x' \
   'git push --force-with-lease origin main' 'git push origin main --force-with-lease'
+named "the lane deny rules catch a lease to main by full ref, quoted, or through --all and --mirror" lane_push deny \
+  'git push --force-with-lease origin refs/heads/main' 'git push origin refs/heads/main' \
+  "git push --force-with-lease origin 'main'" 'git push --force-with-lease origin "HEAD:main"' \
+  'git push --force-with-lease --all origin' 'git push --mirror origin' 'git push --force-with-lease origin master'
+named "the lane deny rules catch a quoted, redirected or bundled bare force" lane_push deny \
+  'git push origin feat/42-x "--force"' "git push origin feat/42-x '--force'" 'git push origin feat/42-x --force>/dev/null' \
+  'git push -uf origin feat/42-x' 'git push origin feat/42-x -vf'
 named "the lane deny rules allow the lane's own branch push, with --force-with-lease after a rebase" lane_push allow \
   "git push -u origin 'feat/42-x'" 'git push -u origin feat/42-maintenance-fix' 'git push origin HEAD' \
   'git push --force-with-lease origin feat/42-x' 'git push origin feat/42-x --force-with-lease' \
