@@ -778,14 +778,14 @@ BYPASS='["claude","--dangerously-skip-permissions","--permission-mode","auto","-
 
 adopt_case idle "$GUARDED"
 run $ADOPT
-check "adopt renames a restored pane that already has the lane flags" 0 "o.action === 'renamed' && o.pane_id === 'w5:p1' && o.session_id === '$SID'"
+check "adopt renames a restored pane that already has the lane flags, with its status" 0 "o.action === 'renamed' && o.status === 'idle' && o.pane_id === 'w5:p1' && o.session_id === '$SID'"
 named "adopt rename calls herdr agent rename on that pane" logged '"agent","rename","w5:p1","lane-42"'
 named "adopt rename neither exits nor starts claude" not logged '"agent","(prompt|start)"'
 named "adopt writes the settings file even on rename" sfile "$LANE_WT/.claude/settings.local.json" 's.permissions.deny.includes("Bash(git push origin main*)")'
 
 adopt_case idle "$BARE"
 run $ADOPT
-check "adopt relaunches an idle restored pane that runs without the lane flags" 0 "o.action === 'relaunched'"
+check "adopt relaunches an idle restored pane that runs without the lane flags" 0 "o.action === 'relaunched' && o.status === 'idle'"
 named "adopt relaunch names the pane, then sends /exit to the lane" logged '"agent","rename","w5:p1","lane-42"'
 named "adopt relaunch sends /exit" logged '"agent","prompt","lane-42","/exit"\]'
 named "adopt relaunch starts claude with the lane flags and --resume" logged '"agent","start","lane-42","--kind","claude","--pane","w5:p1","--","--permission-mode","auto","--settings",".*","--model","sonnet","--effort","medium","--resume","'$SID'"'

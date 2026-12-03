@@ -46,7 +46,7 @@
  *         running session). Then: claude runs with --settings and --permission-mode auto and without
  *         --dangerously-skip-permissions → "present" (already named) or "renamed"; else idle or done → /exit and start
  *         claude again with the lane flags and --resume <session> ("relaunched"); else → "unguarded" with its status,
- *         to adopt again once it settles. Never prompts. Prints { lane, pane_id, session_id, action, status?, settings_file }.
+ *         to adopt again once it settles. Never prompts. Prints { lane, pane_id, session_id, action, status, settings_file }.
  *         The settings file also sets permissions.disableBypassPermissionsMode; it cannot set auto mode (Claude Code
  *         ignores defaultMode there), which only the lane flags give.
  * close   reads the PR (gh pr view <n> -R <repo> --json state,headRefOid) and its commits (repos/<repo>/pulls/<n>/commits),
@@ -479,7 +479,7 @@ function adopt(opts) {
     rec.settings_file = persistAt(agent.cwd, settings, lm);
     // Named, so herd-watch sees the lane again (settled, blocked) even when it cannot be relaunched yet.
     if (!named) herdr(['agent', 'rename', pane, lane]);
-    if (guarded(pane)) return emit({ ...rec, action: named ? 'present' : 'renamed' });
+    if (guarded(pane)) return emit({ ...rec, action: named ? 'present' : 'renamed', status: agent.agent_status });
     if (agent.agent_status !== 'idle' && agent.agent_status !== 'done') return emit({ ...rec, action: 'unguarded', status: agent.agent_status });
     exitLane(lane);
     startClaude(lane, pane, { settings, ...lm, resume: session });
@@ -487,7 +487,7 @@ function adopt(opts) {
     emit({ error: e instanceof HerdError ? e.message : `internal error: ${e.message}`, ...rec }, 2); // the pane id lets restart retry there
     return;
   }
-  emit({ ...rec, action: 'relaunched' });
+  emit({ ...rec, action: 'relaunched', status: 'idle' });
 }
 
 // A PR head that is not local (a branch rebased or squashed away, a lane never fetched) comes from refs/pull/<n>/head.

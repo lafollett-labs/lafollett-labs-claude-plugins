@@ -318,10 +318,13 @@ match r:
   error                          -> restart --lane <n> --pane <pane> --resume <newest session> with lane-prompts "resume"
                                     if that fails: State parked; Hold "lane lost"
   present | renamed | relaunched -> clear any "<KEY> unguarded" Hold
-                                    match the lane's status:                       # relaunched → idle
+                                    match r.status:
                                       working     -> nothing; its next settle routes as usual
                                       blocked     -> answer per gate-answers
-                                      idle | done -> lane-prompts "adopted"; its reply settles and routes as usual
+                                      unknown     -> wait until it leaves unknown, then match again; still unknown after 5 min: Lane restart "wedged"
+                                      idle | done -> lane-prompts "adopted", then, on its reply (never through the lane_settled rows):
+                                                       quotes a pending gate, question or approval -> answer it per gate-answers
+                                                       else                                        -> lane-prompts "resume"
   unguarded                      -> Hold "<KEY> unguarded"; answer gates only, no other prompt, until Adopt clears it
 ```
 
