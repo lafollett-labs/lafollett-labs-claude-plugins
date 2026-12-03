@@ -7,7 +7,7 @@ Stack-specialized code review with a two-gate model and a severity-gated verdict
 ## When to use it
 
 - You want a rigorous review of your branch before opening a PR (**Gate 1** — author self-review).
-- You're the requested reviewer on someone else's PR (**Gate 2** — independent peer review). **Deprecated:** for an outside review, use [`sdlc:copilot-review`](../copilot-review/README.md). Gate 2 still runs, with a warning, and will be removed in a later release.
+- You're the requested reviewer on someone else's PR (the old **Gate 2** peer review). **Deprecated:** Gate 2 is now `sdlc:pull-request`'s check of the PR itself, and [`sdlc:copilot-review`](../copilot-review/README.md) is the outside review. The peer review still runs, with a warning, and will be removed in a later release.
 - You want a focused review of specific files, a folder, or staged changes.
 
 **Triggers:** `review my branch` · `review PR #7` · `code review` · `review the src/auth folder` · `/sdlc:review`
@@ -18,7 +18,7 @@ Stack-specialized code review with a two-gate model and a severity-gated verdict
 2. **Route** — matches each changed file to its specialist PE (`pe-go`, `pe-vue`, `pe-github-actions`, `pe-governance`, …), falling back to `pe-general-purpose` for anything unclaimed. A `## Stack Map` table in `AGENTS.md` or `CLAUDE.md` (see [`sdlc:init-project`](../init-project/README.md)) routes or skips paths first; branch and PR reviews read it from the target branch. A domain PE (`pe-audio` on audio and DSP paths) reviews its files beside their specialist and runs no suites. A judgment pass refines routing by what the change *does*, not just the filename.
 3. **Dispatch** — one agent per matched PE, in parallel. Each runs all five passes (Architecture → Quality+Tests → Security → Adversarial Re-read → Self-Adversarial).
 4. **Consolidate** — de-dupes findings, validates proof of each actual problem against the code, keeps unproven "cannot happen" claims as non-gating receipts, checks the change against the ticket's acceptance criteria, and computes a severity-gated verdict.
-5. **Record** — Gate 1 appends the round to `docs/code-reviews/` and commits only the review files on your branch (never on the default branch, a detached HEAD, or for pasted code). Gate 2 never commits or pushes to the author's branch: it posts the round as a PR comment plus an approve or request-changes review, and keeps your own running notes in `~/.claude/sdlc/reviews/<owner>/<repo>/`.
+5. **Record** — when your branch has a PR, Gate 1 posts the round on it as one COMMENT review: an inline thread per in-scope finding and a summary carrying the round record. A thread is resolved ("Fixed in <sha>.") only when a later round verifies the fix; only the findings ledger is committed. Without a PR, Gate 1 appends the round to `docs/code-reviews/` and commits only the review files on your branch (never on the default branch, a detached HEAD, or for pasted code). Gate 2 never commits or pushes to the author's branch: it posts the round as a PR comment plus an approve or request-changes review, and keeps your own running notes in `~/.claude/sdlc/reviews/<owner>/<repo>/`.
 
 The mechanical steps are tested scripts in `bin/`, not model judgment: `scope.js` picks the reviewed files, the depth tier, and the PE for each file; `findings.js` validates and de-dupes PE output; `review-file.js` computes the verdict and Gate 2 status, records overrides, and owns the review-file format; `build-plan.js` places front-end builds. Reviews of staged changes, specific files, a folder, or pasted code never touch the branch's findings ledger.
 
@@ -61,7 +61,8 @@ To accept open findings rather than fix them, choose **engineer override** at th
 
 | What | Where |
 | - | - |
-| Gate 1 review document (append-only, committed) | `docs/code-reviews/<key>-code-review.md` |
+| Gate 1 rounds, branch with a PR | the PR: a COMMENT review per round (threads + `<!-- sdlc:review-round -->` record) |
+| Gate 1 review document, no PR (append-only, committed) | `docs/code-reviews/<key>-code-review.md` |
 | Findings ledger (Gate 1 convergence state, committed) | `docs/code-reviews/<key>-findings-ledger.json` |
 | Gate 2 reviewer notes (never committed, one per PR) | `~/.claude/sdlc/reviews/<owner>/<repo>/<key>-pr<N>-code-review.md` |
 | PR verdict | PR comment, plus approve / request changes when you are not the author |

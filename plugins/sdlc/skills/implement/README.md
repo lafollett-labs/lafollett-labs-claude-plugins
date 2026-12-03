@@ -59,7 +59,7 @@ open the PR
 
 - [`sdlc:plan`](../plan/README.md) — write the issues and stories this skill picks up
 - [`sdlc:review`](../review/README.md) — review the branch once it's committed
-- [`sdlc:pull-request`](../pull-request/README.md) — open the PR after review passes
+- [`sdlc:pull-request`](../pull-request/README.md) — opens the draft PR after the first commit; run it again after review locks to finalize it
 - [`sdlc:deliver`](../deliver/README.md) — run implement → review → pull-request in one flow
 
 ---
