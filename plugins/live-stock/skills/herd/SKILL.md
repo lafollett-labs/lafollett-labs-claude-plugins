@@ -317,9 +317,9 @@ r = herd-lane.js adopt --lane <n> --session <newest session> --model <row model>
 match r:
   error                          -> restart --lane <n> --pane <pane> --resume <newest session> with lane-prompts "resume"
                                     if that fails: State parked; Hold "lane lost"
-  present | renamed | relaunched -> clear any "<KEY> unguarded" Hold; read the pane
-                                    route its last report through the lane_settled rows (a gate gets a gate-answers reply)
-                                    if no row matched and the lane is idle: lane-prompts "resume"
+  present | renamed | relaunched -> clear any "<KEY> unguarded" Hold
+                                    if the lane is working: nothing; its next settle routes as usual
+                                    else: wait until it is idle, then lane-prompts "resume" (it reports where it stands)
   unguarded                      -> Hold "<KEY> unguarded"; answer gates only, no other prompt, until Adopt clears it
 ```
 

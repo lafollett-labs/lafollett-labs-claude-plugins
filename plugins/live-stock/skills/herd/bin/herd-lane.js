@@ -473,9 +473,9 @@ function adopt(opts) {
     if (!agent) throw new HerdError(`no herdr pane runs session ${session}; restart the lane with restart --pane <pane> --resume ${session}`);
   }
   const pane = agent.pane_id;
-  // Written first: a running session reloads it, so the deny rules hold whatever happens next.
   const rec = { lane, pane_id: pane, session_id: session };
   try {
+    // Written first: a running session reloads it, so the deny rules hold whatever happens next.
     rec.settings_file = persistAt(agent.cwd, settings, lm);
     // Named, so herd-watch sees the lane again (settled, blocked) even when it cannot be relaunched yet.
     if (!named) herdr(['agent', 'rename', pane, lane]);
@@ -484,8 +484,7 @@ function adopt(opts) {
     exitLane(lane);
     startClaude(lane, pane, { settings, ...lm, resume: session });
   } catch (e) {
-    if (!(e instanceof HerdError)) throw e;
-    emit({ error: e.message, ...rec }, 2);
+    emit({ error: e instanceof HerdError ? e.message : `internal error: ${e.message}`, ...rec }, 2); // the pane id lets restart retry there
     return;
   }
   emit({ ...rec, action: 'relaunched' });

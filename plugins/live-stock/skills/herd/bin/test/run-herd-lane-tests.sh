@@ -829,7 +829,8 @@ check "adopt sees a native-installer claude with the lane flags as guarded" 0 "o
 adopt_case idle "$GUARDED"
 "$NODE" -e 'const f=process.argv[1],fs=require("fs");fs.writeFileSync(f,fs.readFileSync(f,"utf8").split(process.argv[2]).join(process.argv[3]))' "$CASE/fx/agent-list.json" "$LANE_WT" "$CHECKOUT"
 run $ADOPT
-check "adopt refuses a pane in the main checkout" 2 "/main checkout/.test(o.error)"
+check "adopt refuses a pane in the main checkout, naming the pane" 2 "/main checkout/.test(o.error) && o.pane_id === 'w5:p1' && o.session_id === '$SID'"
+named "a refused adopt does not rename the pane" not logged '"agent","rename"'
 named "a refused adopt writes no settings in the main checkout" test ! -e "$CHECKOUT/.claude/settings.local.json"
 
 adopt_case idle "$GUARDED"
