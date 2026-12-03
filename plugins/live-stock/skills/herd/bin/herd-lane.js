@@ -126,11 +126,15 @@ function sendPrompt(lane, prompt) {
 
 // Lane-only settings; the conductor's own session keeps the engineer's settings.
 // Guards on the usual push forms, flags in any position; GitHub branch protection is the hard limit for main.
+// --force-with-lease to the lane's own branch is allowed (a rebase needs it); bare --force and -f are not.
 const LANE_DENY = [
-  'Bash(git push origin main*)', 'Bash(git push origin HEAD:main*)', 'Bash(git push --force*)', 'Bash(git push -f*)',
+  'Bash(git push origin main*)', 'Bash(git push origin HEAD:main*)', 'Bash(git push -f*)',
+  'Bash(git push --force)', 'Bash(git push --force *)', 'Bash(git push * --force)', 'Bash(git push * --force *)',
   'Bash(git push * main)', 'Bash(git push * main *)', 'Bash(git push *:main)', 'Bash(git push *:main *)',
-  'Bash(git push *:refs/heads/main*)', 'Bash(git push *--force*)', 'Bash(git push * -f*)', 'Bash(git push *+*)',
+  'Bash(git push *:refs/heads/main*)', 'Bash(git push * -f*)', 'Bash(git push *+*)',
 ];
+// Rules an earlier herd wrote into settings files; the merge drops them, since a deny union would keep them forever.
+const RETIRED_DENY = new Set(['Bash(git push --force*)', 'Bash(git push *--force*)']);
 
 // A permission rule: a tool name, optionally with a parenthesized specifier. A malformed one could void the file.
 const RULE = /^[A-Za-z][\w-]*(\(.+\))?$/;
@@ -170,7 +174,7 @@ function persistSettings(root, gitDir, settings, { model, effort }) {
   }
   const perms = isObj(cur.permissions) ? cur.permissions : {};
   const out = { ...cur, permissions: { ...perms, ...settings.permissions,
-    deny: [...new Set([...(Array.isArray(perms.deny) ? perms.deny : []), ...settings.permissions.deny])] } };
+    deny: [...new Set([...(Array.isArray(perms.deny) ? perms.deny : []).filter((r) => !RETIRED_DENY.has(r)), ...settings.permissions.deny])] } };
   if (settings.env) out.env = { ...(isObj(cur.env) ? cur.env : {}), ...settings.env };
   if (model) out.model = model;
   if (model && effort) {

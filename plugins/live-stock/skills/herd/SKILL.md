@@ -454,7 +454,7 @@ Move a conductor task to a smaller model only when it is fully specified, a scri
 | SDLC | Every code change goes `sdlc:implement` → `sdlc:review --auto` to a Gate 1 lock → `sdlc:pull-request` → the reviewer's approval → herd's merge |
 | Review | Never approve, self-approve, bypass approvals, merge with `--admin`, or change branch protection, rulesets, code owners or registry settings |
 | Reviewer | Ask the reviewer only what blocks and only they can settle: one question, options, a recommendation, where gate-answers' Escalation message routes it. At most one nudge per PR per working day |
-| Repos | Code repos: PRs only unless the config's `main_push` is `direct`. Never force-push. Sibling repos: worktrees only; never switch branches in a shared checkout. Never put a CI skip token in a commit |
+| Repos | Code repos: PRs only unless the config's `main_push` is `direct`. Never force-push except `--force-with-lease` to the lane's own branch after a rebase. Sibling repos: worktrees only; never switch branches in a shared checkout. Never put a CI skip token in a commit |
 | PR replies | Answer a reviewer's review comment with a new top-level PR comment |
 | Issues | Bodies only through `sdlc:plan` (create, create-standalone or update, which publish the file and read the issue back). Finish closes an issue as completed, never as not planned |
 | Claims | Check every outbound claim (Slack, PR, issue) against evidence from this run before sending |

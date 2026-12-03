@@ -220,15 +220,18 @@ named "start creates the worktree off origin/main" logged '"worktree","create".*
 named "start launches claude with the lane flags" logged '"agent","start","lane-42","--kind","claude","--pane","w5:p1","--","--permission-mode","auto","--settings",".*","--model","sonnet","--effort","medium","--session-id"'
 named "start never bypasses permissions" not logged 'dangerously-skip-permissions'
 named "start gives the lane its own deny rules for pushes to main and force pushes" lane_denies \
-  'Bash(git push origin main*)' 'Bash(git push origin HEAD:main*)' 'Bash(git push --force*)' 'Bash(git push -f*)'
+  'Bash(git push origin main*)' 'Bash(git push origin HEAD:main*)' 'Bash(git push --force *)' 'Bash(git push -f*)'
 named "the lane deny rules catch a push to main with flags anywhere, a full ref, or a trailing redirect" lane_push deny \
   'git push origin main' 'git push -u origin main' 'git push origin HEAD:main' 'git push origin HEAD:refs/heads/main' \
   'git push -u origin main 2>&1'
 named "the lane deny rules catch a force push in any position and a +refspec" lane_push deny \
   'git push --force origin feat/42-x' 'git push origin feat/42-x --force' 'git push -f origin feat/42-x' \
-  'git push origin feat/42-x -f' 'git push --force-with-lease origin feat/42-x' 'git push origin +HEAD:feat/42-x'
-named "the lane deny rules allow the lane's own branch push" lane_push allow \
-  "git push -u origin 'feat/42-x'" 'git push -u origin feat/42-maintenance-fix' 'git push origin HEAD'
+  'git push origin feat/42-x -f' 'git push origin +HEAD:feat/42-x' 'git push --force' 'git push -fu origin feat/42-x' \
+  'git push --force-with-lease origin main' 'git push origin main --force-with-lease'
+named "the lane deny rules allow the lane's own branch push, with --force-with-lease after a rebase" lane_push allow \
+  "git push -u origin 'feat/42-x'" 'git push -u origin feat/42-maintenance-fix' 'git push origin HEAD' \
+  'git push --force-with-lease origin feat/42-x' 'git push origin feat/42-x --force-with-lease' \
+  'git push --force-with-lease=feat/42-x:abc123 origin feat/42-x' 'git push --force-with-lease --force-if-includes origin HEAD'
 named "start without lane_compact_window adds no env to the lane settings" lane_env '!("env" in s)'
 named "start prompts with --wait --until working" logged '"agent","prompt","lane-42","do the story","--wait","--until","working","--timeout","60000"'
 
@@ -418,7 +421,7 @@ write_config "$CHECKOUT" ',"lane_compact_window":277778'
 run $RESTART --pane w9:p2
 check "restart with lane_compact_window starts the lane" 0 "o.pane_id === 'w9:p2'"
 named "restart puts lane_compact_window in the lane settings as a string" lane_env 'env.CLAUDE_CODE_AUTO_COMPACT_WINDOW === "277778"'
-named "restart keeps auto mode and the lane deny rules" lane_denies 'Bash(git push origin main*)' 'Bash(git push --force*)'
+named "restart keeps auto mode and the lane deny rules" lane_denies 'Bash(git push origin main*)' 'Bash(git push --force *)'
 
 newcase; route "agent get lane-42" "ERR:err-not-found.json"; route "agent prompt" "ok.json"; route "agent start" "ok.json"
 write_config "$CHECKOUT" ',"lane_compact_window":0'
@@ -673,7 +676,7 @@ newcase; start_routes
 run $START
 check "start writes the lane settings and starts the lane" 0 "o.pane_id === 'w5:p1'"
 named "start writes settings.local.json in the worktree with the deny rules" sfile "$WT/.claude/settings.local.json" \
-  's.permissions.deny.includes("Bash(git push origin main*)") && s.permissions.deny.includes("Bash(git push --force*)")'
+  's.permissions.deny.includes("Bash(git push origin main*)") && s.permissions.deny.includes("Bash(git push --force *)")'
 named "start writes the lane model and its effort to the settings file" sfile "$WT/.claude/settings.local.json" \
   's.model === "sonnet" && s.modelSettings.sonnet.effortLevel === "medium"'
 named "start keeps the settings file out of git through info/exclude" test "$(excluded)" = 1
@@ -689,11 +692,13 @@ named "no lane model leaves model and modelSettings out of the file" sfile "$WT/
 newcase; route "agent get lane-42" "ERR:err-not-found.json"; route "agent prompt" "ok.json"; route "agent start" "ok.json"
 write_config "$CHECKOUT" ',"lane_compact_window":277778'
 mkdir -p "$LANE_WT/.claude"
-printf '{"permissions":{"deny":["Bash(rm -rf*)"],"allow":["Bash(ls)"]},"env":{"FOO":"1","CLAUDE_CODE_AUTO_COMPACT_WINDOW":"5"},"model":"haiku","modelSettings":{"haiku":{"effortLevel":"low"}},"other":true}' > "$LANE_WT/.claude/settings.local.json"
+printf '{"permissions":{"deny":["Bash(rm -rf*)","Bash(git push --force*)","Bash(git push *--force*)"],"allow":["Bash(ls)"]},"env":{"FOO":"1","CLAUDE_CODE_AUTO_COMPACT_WINDOW":"5"},"model":"haiku","modelSettings":{"haiku":{"effortLevel":"low"}},"other":true}' > "$LANE_WT/.claude/settings.local.json"
 run $RESTART --pane w9:p2
 check "restart merges into an existing settings file" 0 "o.pane_id === 'w9:p2'"
 named "the merge unions deny and keeps the file's other keys" sfile "$LANE_WT/.claude/settings.local.json" \
   's.permissions.deny.includes("Bash(rm -rf*)") && s.permissions.deny.includes("Bash(git push origin main*)") && s.permissions.allow[0] === "Bash(ls)" && s.env.FOO === "1" && s.other === true && s.modelSettings.haiku.effortLevel === "low"'
+named "the merge drops the retired force rules, so --force-with-lease works after an upgrade" sfile_push "$LANE_WT/.claude/settings.local.json" allow 'git push --force-with-lease origin feat/42-x'
+named "the merge keeps denying a bare force push" sfile_push "$LANE_WT/.claude/settings.local.json" deny 'git push --force origin feat/42-x'
 named "the merge takes our compact window, model and effort" sfile "$LANE_WT/.claude/settings.local.json" \
   's.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW === "277778" && s.model === "sonnet" && s.modelSettings.sonnet.effortLevel === "medium"'
 run $RESTART --pane w9:p2
