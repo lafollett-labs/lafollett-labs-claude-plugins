@@ -23,7 +23,7 @@ session.pr_vars = {
           {round: g.n, verdict: g.verdict, url: session.review_summary_url or "https://github.com/{session.repo}/blob/{session.head_sha}/{session.review_file}"},
   advisory: [] if session.draft or g is null else g.advisory,
   notes: [], test_plan: session.pr_test_plan, issue: session.issue_number,
-  no_criteria: (ac_md has no "Acceptance Criteria" or "Expected Behavior" heading and no Gherkin "Scenario:" line),
+  no_criteria: (ac_md is not null and has no "Acceptance Criteria" or "Expected Behavior" heading and no Gherkin "Scenario:" line),
 }
 ticket_criteria(md) = its Gherkin scenario titles if it has any, else its "Acceptance Criteria" / "Expected Behavior" section's items
 ```

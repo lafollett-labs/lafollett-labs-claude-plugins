@@ -366,6 +366,25 @@ if [ -e "$CASE/calls.stdin" ]; then fail "a judgment of an old body was posted";
 run gate2 --pr 7 --phase ready --post <<< '{"findings": [], "verified": []}'
 check "gate2 --post needs the judged tree and body hash" 2 '/--post needs --tree and --body-sha/.test(o.error)'
 newcase
+run gate2 --pr 7 --phase ready --post --tree "$(g rev-parse "$BASE^{tree}")" --body-sha "$(bodysha)" <<< '{"findings": [], "verified": []}'
+check "gate2 --post refuses when the code moved since the judge read it" 2 '/code changed while it was judged/.test(o.error)'
+if [ -e "$CASE/calls.stdin" ]; then fail "a judgment of old code was posted"; else pass "nothing is posted for moved code"; fi
+newcase
+RERAISED='{"v":1,"run":3,"phase":"ready","result":"FAIL","judged":true,"head":"'"$HEAD"'","findings":[{"key":"'"$KEY"'","kind":"drift","title":"AC-3 dropped","location":"AC-3","thread_run":3}]}'
+printf '[%s,%s]' "$(locked)" "$(rec 8 gate2 "$RERAISED")" > "$CASE/reviews.json"
+threads_file threads.json "$(thread G9 true me src/app.js 7 '**x** <!-- sdlc:finding {"source":"gate2","key":"'"$KEY"'","round":1,"kind":"drift","title":"AC-3 dropped"} -->')"
+post <<< '{"findings": [], "verified": []}'
+check "a finding re-raised without a thread is not dismissed by an older resolved thread" 1 'o.result === "FAIL" && o.findings[0].key === "'"$KEY"'"'
+newcase
+printf '[%s,%s]' "$(locked)" "$(rec 8 gate2 "$PRIOR")" > "$CASE/reviews.json"
+OTHER="$(thread G9 true teammate src/app.js 7 '**x** <!-- sdlc:finding {"source":"gate2","key":"'"$KEY"'","round":1} -->' | jq -c '.comments.nodes[0].authorAssociation = "MEMBER"')"
+threads_file threads.json "$OTHER"
+post <<< '{"findings": [], "verified": []}'
+check "a resolved thread another trusted account started dismisses its finding" 0 'o.result === "PASS"'
+threads_file threads.json "$(printf '%s' "$OTHER" | jq -c '.comments.nodes[0].authorAssociation = "NONE"')"
+post <<< '{"findings": [], "verified": []}'
+check "an untrusted author's resolved thread dismisses nothing" 1 'o.result === "FAIL" && o.findings[0].key === "'"$KEY"'"'
+newcase
 post <<< '{"findings": [{"kind": "vibes", "title": "x", "comment": "y"}]}'
 check "a judgment with an unknown kind is refused before anything is posted" 2 '/kind must be evidence \| drift \| claim/.test(o.error)'
 
@@ -461,9 +480,17 @@ check "a malformed escape in a blob link is reported, not a crash" 1 '!c("blob-l
 
 newcase
 with_body "$(good_body)
-<!-- Evidence: https://github.com/o/r/blob/<sha>/docs/evidence/<file> · Fixes #99 · - [ ] AC-9 — placeholder -->"
+<!--
+Evidence: https://github.com/o/r/blob/<sha>/docs/evidence/<file>
+- [ ] AC-9 — placeholder — evidence: <file:line>
+-->"
 run gate2 --pr 7 --phase ready
-check "links, closing keywords and criterion lines inside an HTML comment are not scanned" 0 'c("blob-links").ok && c("closing").ok && c("criteria").ok'
+check "blob links and criterion lines inside an HTML comment are not scanned" 0 'c("blob-links").ok && c("criteria").ok && c("criteria").detail === "2 criteria ticked with evidence or deferred"'
+newcase
+with_body "$(good_body)
+<!-- Fixes #99 -->"
+run gate2 --pr 7 --phase ready
+check "a closing keyword inside an HTML comment still fails: the squash message carries it" 1 '!c("closing").ok && /Fixes #99/.test(c("closing").detail)'
 
 # --- units ------------------------------------------------------------------------------------------------------
 out="$(node -e '

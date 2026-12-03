@@ -31,7 +31,7 @@
  *          reviewer's own, never committed; keyed by PR, so two PRs for one ticket never share it). Both are empty
  *          when the file is absent and add { markdown_path, ledger_path }.
  *          --pr adds the round records sdlc:review posted on the PR (<!-- sdlc:review-round --> markers by an OWNER,
- *          MEMBER or COLLABORATOR; pr-threads.js writes them), merged with the committed file by round number, the
+ *          MEMBER, COLLABORATOR or the signed-in user; pr-threads.js writes them), merged with the committed file by round number, the
  *          PR's record winning; those rounds carry url and source "pr". auto finds the branch's open PR in --root
  *          (none → the committed file alone) and reports a gh failure as pr_error; a number fails closed. Adds { pr }.
  *          Every round also carries ac_results: [{ n, text, verdict, evidence }] | null.

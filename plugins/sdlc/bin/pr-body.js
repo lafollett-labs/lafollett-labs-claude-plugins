@@ -221,7 +221,8 @@ function fill(body, vars, names) {
   const lines = body.split('\n');
   const crlf = lines.length > 1 && lines.slice(0, -1).every((l) => l.endsWith('\r'));
   const plain = crlf ? lines.map((l) => l.replace(/\r$/, '')) : lines;
-  const known = (vars.criteria || []).length ? parseCriteria(vars.criteria.map(criterionLine).join('\n')) : parseCriteria(visible(body));
+  const known = (vars.criteria || []).length || names.includes('criteria')
+    ? parseCriteria((vars.criteria || []).map(criterionLine).join('\n')) : parseCriteria(visible(body));
   for (const name of names) placeRegion(plain, name, regionText(name, vars, known));
   return crlf ? plain.join('\r\n') : plain.join('\n');
 }
@@ -251,8 +252,10 @@ function projectTemplate(root) {
 
 function render(vars, root) {
   const tpl = projectTemplate(root);
-  const placeholder = tpl !== null && tpl.split(/\r?\n/).some((l) => CLOSES_LINE.test(l));   // filled, or emptied when there is no issue
-  const all = ['summary', ...((vars.criteria || []).length ? ['criteria'] : []), 'review', 'test-plan', ...(vars.issue || placeholder ? ['closes'] : [])];
+  const tplLines = tpl === null ? [] : tpl.split(/\r?\n/);
+  const hasCriteria = (vars.criteria || []).length || tplLines.some((l) => new RegExp(`^#{1,6}\\s+${HEADINGS.criteria}\\s*$`, 'i').test(l) || l.trim() === open('criteria'));
+  const hasCloses = vars.issue || tplLines.some((l) => CLOSES_LINE.test(l));   // a template's placeholder section is filled, or emptied
+  const all = ['summary', ...(hasCriteria ? ['criteria'] : []), 'review', 'test-plan', ...(hasCloses ? ['closes'] : [])];
   if (tpl === null) return fill(ownTemplate(vars), vars, all);
   let body = fill(tpl, vars, all);
   if (!body.includes(FOOTER)) body = `${body.replace(/\s+$/, '')}\n\n${FOOTER}\n`;

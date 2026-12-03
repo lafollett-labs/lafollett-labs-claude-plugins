@@ -13,7 +13,8 @@
  *   ready         --pr <N>
  *   merge-ready   --pr <N>
  *
- * Every scan of the body (criteria, closing keywords, blob links, body expects) skips HTML comments, except sdlc's markers.
+ * Body scans for criteria, blob links and body expects skip HTML comments (sdlc's markers kept); the closing scan reads
+ * the raw body, comments included, since a squash commit carries them.
  * Script checks (no LLM), each { name, ok, detail }:
  *   story       (gate2) the story was found, or --no-story
  *   gate1       the newest Gate 1 round (the PR's sdlc:review-round records, else a docs/code-reviews/*-code-review.md
@@ -266,8 +267,8 @@ function criteriaChecks(ctx) {
     ? { name: 'citations', ok: false, detail: citeFindings.map((f) => f.detail).join('; '), findings: citeFindings }
     : { name: 'citations', ok: true, detail: `${cited} cited path:line exist at ${short(ctx.head)}` };
 
-  const closes = region(ctx.text, 'closes');
-  const outside = closes === null ? ctx.text : ctx.text.replace(/<!-- sdlc:closes -->[\s\S]*?<!-- \/sdlc:closes -->/, '');
+  const closes = region(ctx.body, 'closes');
+  const outside = closes === null ? ctx.body : ctx.body.replace(/<!-- sdlc:closes -->[\s\S]*?<!-- \/sdlc:closes -->/, '');
   const closeFindings = outside.split(/\r?\n/).filter((l) => CLOSING.test(l))
     .map((l) => ({ key: `script:closing:${hash(l.trim())}`, title: 'A closing keyword outside the closes region', detail: `closes an issue on merge: "${oneLine(l)}"` }));
   const own = (/#([1-9]\d*)/.exec(closes || '') || [])[1];
@@ -379,28 +380,29 @@ function parseJudgment(text) {
   return { findings, verified };
 }
 
-// The judgment findings still open: the newest gate2 record's (less any whose thread was resolved, by anyone), plus
-// gate2's own unresolved judgment threads.
-// The judge re-reports each (with its key) or lists it as verified; gate2 carries forward any it does neither.
+// The judgment findings still open: the newest gate2 record's, plus the open gate2 judgment threads (started by the
+// signed-in user or a trusted author). A record finding is dismissed when the thread carrying it (its thread_run) was
+// resolved. The judge re-reports each (with its key) or lists it as verified; gate2 carries forward any it does neither.
 function priorJudgment(ctx) {
   const JKEY = /^judgment:[0-9a-f]{16}$/;
-  const byKey = new Map();
-  const last = lib.records(ctx.pr, 'gate2', { cwd: ctx.root }).at(-1);
-  for (const f of (last && Array.isArray(last.findings) ? last.findings : [])) {
-    if (f && JKEY.test(f.key || '') && KINDS[f.kind]) byKey.set(f.key, { key: f.key, kind: f.kind, title: oneLine(f.title) || f.key, location: oneLine(f.location) || null, comment: null });
-  }
   const me = lib.me({ cwd: ctx.root });
-  const mine = lib.threads(ctx.pr, { cwd: ctx.root }).filter((t) => t.comments[0] && t.comments[0].author === me)
+  const gate2 = lib.threads(ctx.pr, { cwd: ctx.root })
+    .filter((t) => t.comments[0] && (t.comments[0].author === me || lib.TRUSTED.has(t.comments[0].association)))
     .map((t) => ({ t, m: lib.markerOf(t.comments[0].body, 'finding') }))
     .filter(({ m }) => m && m.source === 'gate2' && JKEY.test(m.key || ''));
-  const open = new Set(mine.filter(({ t }) => !t.resolved).map(({ m }) => m.key));
-  for (const { m } of mine) if (!open.has(m.key)) byKey.delete(m.key);   // its thread was resolved: dismissed
-  for (const { t, m } of mine) {
-    if (t.resolved) continue;
-    const first = t.comments[0];
-    const prev = byKey.get(m.key) || { key: m.key, kind: KINDS[m.kind] ? m.kind : 'drift', title: oneLine(m.title) || m.key };
-    byKey.set(m.key, { ...prev, location: t.path ? `${t.path}:${t.line ?? ''}` : prev.location || null,
-      comment: first.body.replace(/<!-- sdlc:[\s\S]*?-->/g, '').trim() });
+  const open = new Map(gate2.filter(({ t }) => !t.resolved).map((x) => [x.m.key, x]));
+  const resolved = new Set(gate2.filter(({ t }) => t.resolved).map(({ m }) => `${m.key}@${m.round}`));
+  const last = lib.records(ctx.pr, 'gate2', { cwd: ctx.root }).at(-1);
+  const byKey = new Map();
+  for (const f of (last && Array.isArray(last.findings) ? last.findings : [])) {
+    if (!f || !JKEY.test(f.key || '') || !KINDS[f.kind]) continue;
+    if (!open.has(f.key) && resolved.has(`${f.key}@${f.thread_run ?? last.run}`)) continue;
+    byKey.set(f.key, { key: f.key, kind: f.kind, title: oneLine(f.title) || f.key, location: oneLine(f.location) || null, comment: null });
+  }
+  for (const [key, { t, m }] of open) {
+    const prev = byKey.get(key) || { key, kind: KINDS[m.kind] ? m.kind : 'drift', title: oneLine(m.title) || key };
+    byKey.set(key, { ...prev, location: t.path ? `${t.path}:${t.line ?? ''}` : prev.location || null, thread_run: m.round ?? null,
+      comment: t.comments[0].body.replace(/<!-- sdlc:[\s\S]*?-->/g, '').trim() });
   }
   return [...byKey.values()];
 }
@@ -484,9 +486,11 @@ function gate2(opts, stdin) {
   if (opts.post && digest(ctx.body) !== opts['body-sha']) throw new GateError('the PR description changed while it was judged; run Gate 2 again');
   const s = story(ctx, opts);
   let found = judgment ? judgment.findings : [];
+  const prior = judgment ? priorJudgment(ctx) : [];
+  const threadRun = new Map(prior.filter((p) => p.thread_run != null).map((p) => [p.key, p.thread_run]));
   if (judgment) {
     const seen = new Set(found.map((f) => f.key));
-    const carried = priorJudgment(ctx).filter((p) => !seen.has(p.key) && !judgment.verified.has(p.key)).map((p) => ({
+    const carried = prior.filter((p) => !seen.has(p.key) && !judgment.verified.has(p.key)).map((p) => ({
       key: p.key, kind: p.kind, title: p.title, location: p.location || '',
       comment: `Carried forward: the judgment pass neither reported this again nor verified a fix.${p.comment ? `\n\n${p.comment}` : ''}` }));
     found = [...found, ...carried];
@@ -512,7 +516,8 @@ function gate2(opts, stdin) {
     `| judgment | ${MARK(!found.length)} | ${found.length ? `${found.length} finding(s)` : 'evidence, story and claims agree'} |`];
   const heading = [`### sdlc Gate 2 (${opts.phase}): ${result === 'PASS' ? '✅ PASS' : '❌ FAIL'}`, '', `**Head:** \`${ctx.head}\``, '', ...table].join('\n');
   const record = { v: 1, run, phase: opts.phase, result, head: ctx.head, tree: ctx.tree, body_sha: digest(ctx.body),
-    story: s.skipped ? 'none' : s.story ? s.story.source : null, judged: true, checks: out.checks, findings: out.findings };
+    story: s.skipped ? 'none' : s.story ? s.story.source : null, judged: true, checks: out.checks,
+    findings: out.findings.map((f) => ({ ...f, thread_run: threadRun.get(f.key) ?? run })) };   // the run of the thread carrying it
   const threads = syncThreads({ pr: ctx.pr, head: ctx.head, advisory: 'open' },
     { source: 'gate2', kind: 'gate2', round: run, record, heading, findings: [...scriptFindings, ...judgedFindings], verified: judgment.verified });
   return { ...out, run, url: threads.url, review_id: threads.review_id, threads: { posted: threads.posted, in_body: threads.in_body,

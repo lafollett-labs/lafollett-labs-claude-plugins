@@ -197,6 +197,14 @@ run render <<< '{"summary": ["s"], "issue": null}'
 body_lacks "with no issue, the template's Closes placeholder is emptied" 'Closes #<issue>'
 body_has "into an empty closes region" '<!-- sdlc:closes -->'
 
+newcase; init_repo
+mkdir -p "$CASE/repo/.github"
+printf '%s\n' '## Summary' '' '## Acceptance criteria' '' '<!-- one line per criterion -->' '' '- [ ] AC-1 — <criterion> — evidence: <file:line>' '' '## Feature flags' '' '- [ ] Exempt' '' 'Closes #<issue>' > "$CASE/repo/.github/pull_request_template.md"
+run render <<< '{"summary": ["s"], "criteria": [], "issue": 42, "no_criteria": true}'
+body_lacks "with no criteria, the template's placeholder criterion line is emptied" 'AC-1 — <criterion>'
+body_has "the section after it survives" '- [ ] Exempt'
+body_has "and the ticket that states none closes" 'Closes #42'
+
 # --- update --------------------------------------------------------------------------------
 LIVE_HEAD=1111111111111111111111111111111111111111
 live_view() { # live_view <head> <body file> — writes view.json for gh pr view

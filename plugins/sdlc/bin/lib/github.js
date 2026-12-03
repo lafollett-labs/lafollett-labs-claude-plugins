@@ -118,9 +118,9 @@ const THREADS_QUERY = oneLineQuery(`query($owner: String!, $repo: String!, $numb
   repository(owner: $owner, name: $repo) { pullRequest(number: $number) {
     reviewThreads(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor }
       nodes { id isResolved isOutdated path line
-        comments(first: 50) { nodes { databaseId body author { login } } } } } } } }`);
+        comments(first: 50) { nodes { databaseId body author { login } authorAssociation } } } } } } }`);
 
-// Every review thread on the PR: { id, resolved, outdated, path, line, comments: [{ id, author, body }] }.
+// Every review thread on the PR: { id, resolved, outdated, path, line, comments: [{ id, author, association, body }] }.
 function threads(pr, opts) {
   const pages = graphql(THREADS_QUERY, ['--paginate', '-F', 'owner={owner}', '-F', 'repo={repo}', '-F', `number=${pr}`], opts);
   return pages.flatMap((d) => {
@@ -133,7 +133,7 @@ function threads(pr, opts) {
       path: t.path || null,
       line: t.line ?? null,
       comments: ((t.comments && t.comments.nodes) || []).filter(Boolean)
-        .map((c) => ({ id: c.databaseId ?? null, author: (c.author && c.author.login) || null, body: c.body || '' })),
+        .map((c) => ({ id: c.databaseId ?? null, author: (c.author && c.author.login) || null, association: c.authorAssociation || null, body: c.body || '' })),
     }));
   });
 }
