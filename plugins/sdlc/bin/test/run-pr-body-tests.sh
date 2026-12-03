@@ -77,6 +77,7 @@ body_has "each sdlc section sits in a marked region" '<!-- sdlc:criteria -->'
 body_has "regions close" '<!-- /sdlc:test-plan -->'
 body_has "every criterion ticked or deferred adds the Closes line" 'Closes #42'
 body_has "the review line links the round summary" 'Local sdlc:review (round 2): ✅ APPROVED — see [round 2 summary](https://github.com/o/r/pull/7#pullrequestreview-1)'
+# shellcheck disable=SC2016  # backticks are literal markdown in the expected body
 body_has "advisory findings are listed" '- [LOW] LOW-001: Rename x — `src/widget.js:3`'
 body_has "the footer is verbatim" '🤖 Generated with [Claude Code](https://claude.com/claude-code)'
 body_lacks "an empty Notes section is omitted" '## Notes'
@@ -123,6 +124,7 @@ Receipt: (paste `npm run receipt`)
 TPL
 run render <<< "$VARS"
 body_has "the project's own sections survive" '## Definition of Done'
+# shellcheck disable=SC2016  # backticks are literal markdown in the expected body
 body_has "hand-filled lines survive" 'Receipt: (paste `npm run receipt`)'
 body_has "an owned heading in the template gets the region" '<!-- sdlc:summary -->'
 body_has "a section the template lacks is appended" '## Acceptance Criteria'
@@ -331,6 +333,7 @@ check "criteria parses ticked, deferred and broken lines" 0 '
   o.criteria[5].ok && o.criteria[5].evidence[0].path === "src/c.js"'
 
 newcase; init_repo
+# shellcheck disable=SC2016  # backticks are literal markdown in the expected body
 run render <<< '{"criteria": [
   {"n": 1, "text": "CI", "status": "satisfied", "evidence": "`.github/workflows/ci.yml:12`"},
   {"n": 2, "text": "Build", "status": "satisfied", "evidence": "Makefile:3 and Dockerfile:2"},
@@ -338,6 +341,7 @@ run render <<< '{"criteria": [
 body_has "a dot-directory citation keeps its leading dot" '- [x] AC-1 — CI — evidence: .github/workflows/ci.yml:12'
 body_has "capitalised extensionless files are citations" '- [x] AC-2 — Build — evidence: Makefile:3, Dockerfile:2'
 body_has "host:port and times are not citations" '- [ ] AC-3 — Port — not verifiable: listens on localhost:8080 at 10:30'
+# shellcheck disable=SC2016  # backticks are literal markdown in the expected body
 run criteria <<< '- [x] AC-1 — CI — evidence: `.github/workflows/ci.yml:12`, Makefile:3'
 check "criteria parses a dotfile path and an extensionless file" 0 'o.criteria[0].ok && o.criteria[0].evidence.map((e) => e.path).join() === ".github/workflows/ci.yml,Makefile"'
 

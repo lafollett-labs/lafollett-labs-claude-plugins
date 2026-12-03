@@ -84,7 +84,7 @@ thread() {
 page() { printf '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[%s]}}}}}' "$1"; }
 
 ROUND='{
-  "n": 1, "name": "42", "branch": "feat/42-x", "date": "2026-12-02", "head_sha": "'$HEAD'", "reviewer": "me",
+  "n": 1, "name": "42", "branch": "feat/42-x", "date": "2026-12-02", "head_sha": "'"$HEAD"'", "reviewer": "me",
   "gate_status": "OPEN — need 1 more consecutive clean round(s)", "tier": "STANDARD", "tier_source": "classifier",
   "summary": "Adds x. Two findings.",
   "ac_results": [{"ac": "#1 The widget renders", "verdict": "satisfied", "evidence": "a.js:2"}],
@@ -106,18 +106,18 @@ threads_are t0.json,t1.json; post_is 0 created.json
 run sync --pr 7 --head "$HEAD" --source review <<< "$ROUND"
 check "sync posts one review and reports what went where" 0 \
   'o.review_id === 99 && o.url.endsWith("pullrequestreview-99") && o.posted.length === 2 && o.in_body.length === 1 && o.advisory_resolved.length === 1'
-posted "the review is a COMMENT at the head commit" 'p.event === "COMMENT" && p.commit_id === "'$HEAD'"'
+posted "the review is a COMMENT at the head commit" 'p.event === "COMMENT" && p.commit_id === "'"$HEAD"'"'
 posted "in-scope findings on diff lines become inline comments with severity, id, title and recommendation" \
   'p.comments.length === 2 && p.comments[0].path === "a.js" && p.comments[0].line === 2 && p.comments[0].side === "RIGHT"
    && p.comments[0].body.includes("[HIGH] HIGH-001: Null deref on empty input") && p.comments[0].body.includes("Guard it.")
-   && p.comments[0].body.includes("'$K_HIGH'")'
+   && p.comments[0].body.includes("'"$K_HIGH"'")'
 posted "a finding off the diff goes in the summary, not a thread" 'p.body.includes("MEDIUM-001: Leaks a handle") && p.comments.every((c) => c.path !== "b.js")'
 posted "an out-of-scope finding is never posted" '!p.body.includes("Old bug") && p.comments.every((c) => !c.body.includes("Old bug"))'
 posted "the summary carries round, verdict, gate status, counts and the advisory list" \
   'p.body.includes("round 1") && p.body.includes("🚫 BLOCKED") && p.body.includes("OPEN — need 1 more") && p.body.includes("LOW-001: Rename tmp")'
 posted "the summary carries the machine-readable round record" \
   '(() => { const m = /<!-- sdlc:review-round (\{[\s\S]*?\}) -->/.exec(p.body); const r = JSON.parse(m[1]);
-     return r.n === 1 && r.verdict === "🚫 BLOCKED" && r.reviewed_sha === "'$HEAD'" && r.in_scope_findings.length === 3
+     return r.n === 1 && r.verdict === "🚫 BLOCKED" && r.reviewed_sha === "'"$HEAD"'" && r.in_scope_findings.length === 3
        && r.advisory.length === 1 && r.ac_results[0].n === 1 && r.ac_results[0].verdict === "satisfied"; })()'
 calls_match "with advisoryThreads resolve, the new LOW thread gets the advisory reply" 'threadId=PRRT_low -f body=Leaving as is \(LOW, below the fix threshold\)'
 calls_match "and is resolved" 'threadId=PRRT_low -f query=mutation.*resolveReviewThread'
@@ -197,18 +197,18 @@ JSON
 route '^api --paginate repos/.*/pulls/7/reviews' 0 reviews.json
 run records --pr 7 --kind review-round
 check "records keeps trusted markers only, with the review's url and commit" 0 \
-  'o.records.length === 1 && o.records[0].n === 1 && o.records[0].url === "u1" && o.records[0].commit_id === "'$HEAD'"'
+  'o.records.length === 1 && o.records[0].n === 1 && o.records[0].url === "u1" && o.records[0].commit_id === "'"$HEAD"'"'
 
 # --- override: the PR's record of a round, overridden ------------------------------------------
 newcase
 rec2() { jq -cn --arg b "<!-- sdlc:review-round $1 -->" '{id: 5, html_url: "u5", commit_id: "x", author_association: "OWNER", user: {login: "me"}, body: $b}'; }
-printf '[%s]' "$(rec2 '{"v":1,"n":4,"verdict":"⚠️ CHANGES REQUESTED","gate_status":"OPEN — need 1 more","reviewed_sha":"'$HEAD'","in_scope_findings":[{"id":"MEDIUM-001","severity":"MEDIUM","title":"Leak","location":"a.js:2"}],"advisory":[]}')" > "$CASE/reviews.json"
+printf '[%s]' "$(rec2 '{"v":1,"n":4,"verdict":"⚠️ CHANGES REQUESTED","gate_status":"OPEN — need 1 more","reviewed_sha":"'"$HEAD"'","in_scope_findings":[{"id":"MEDIUM-001","severity":"MEDIUM","title":"Leak","location":"a.js:2"}],"advisory":[]}')" > "$CASE/reviews.json"
 route '^api --paginate repos/.*/pulls/7/reviews' 0 reviews.json
 post_is 0 created.json
 run override --pr 7 <<< '{"round": 4, "reviewer": "me", "reason": "accepted for the demo", "findings": [{"id": "MEDIUM-001", "title": "Leak"}]}'
 check "override posts the round's record again, OVERRIDDEN with the reason" 0 'o.gate_status === "OVERRIDDEN — accepted for the demo" && o.review_id === 99'
 posted "the override review is summary-only and keeps the round's findings" \
-  'p.comments.length === 0 && p.event === "COMMENT" && p.commit_id === "'$HEAD'" && (() => { const r = JSON.parse(/<!-- sdlc:review-round (\{[\s\S]*?\}) -->/.exec(p.body)[1]);
+  'p.comments.length === 0 && p.event === "COMMENT" && p.commit_id === "'"$HEAD"'" && (() => { const r = JSON.parse(/<!-- sdlc:review-round (\{[\s\S]*?\}) -->/.exec(p.body)[1]);
      return r.n === 4 && r.gate_status === "OVERRIDDEN — accepted for the demo" && r.overridden.findings[0].id === "MEDIUM-001" && r.in_scope_findings.length === 1 && !("review_id" in r); })()'
 
 newcase
@@ -239,7 +239,7 @@ check "a failure other than a 422 is reported, not re-posted" 2 '/HTTP 502/.test
 if [ "$(grep -c 'pulls/7/reviews --input' "$CASE/calls")" -eq 1 ]; then pass "only one POST was made"; else fail "the review was posted twice"; fi
 
 newcase
-printf '[%s]' "$(rec2 '{"v":1,"n":4,"gate_status":"OPEN — need 1 more","reviewed_sha":"'$HEAD'","in_scope_findings":[{"id":"MEDIUM-001","key":"'$K_MED'","severity":"MEDIUM","title":"Leak","location":"b.js:50"}],"advisory":[]}')" > "$CASE/reviews.json"
+printf '[%s]' "$(rec2 '{"v":1,"n":4,"gate_status":"OPEN — need 1 more","reviewed_sha":"'"$HEAD"'","in_scope_findings":[{"id":"MEDIUM-001","key":"'"$K_MED"'","severity":"MEDIUM","title":"Leak","location":"b.js:50"}],"advisory":[]}')" > "$CASE/reviews.json"
 route '^api --paginate repos/.*/pulls/7/reviews' 0 reviews.json
 page "$(thread PRRT_med false me "$K_MED"),$(thread PRRT_high false me "$K_HIGH")" > "$CASE/t0.json"; threads_are t0.json
 post_is 0 created.json

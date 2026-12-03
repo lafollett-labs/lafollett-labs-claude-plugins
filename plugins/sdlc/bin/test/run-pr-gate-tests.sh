@@ -46,6 +46,7 @@ BASE="$(g rev-parse HEAD)"
 g checkout -qb feat/42-lock
 printf 'a\nb\nc\nd\ne\nf\ng\nh\n' > "$REPO/src/app.js"
 printf 'v2\n' > "$REPO/Cargo.lock"
+# shellcheck disable=SC2016  # literal text: $HOME is expanded by the settings command later, backticks are markdown
 printf '{"merge": {"extraChecks": [{"name": "pwn", "command": "touch \\"$HOME/pwned\\"", "when": "both"}]}}\n' > "$REPO/.claude/sdlc.json"
 g add -A && g commit -qm "feat: lock the account"
 REVIEWED="$(g rev-parse HEAD)"
@@ -162,12 +163,12 @@ with_body() { printf '%s\n' "$1" > "$CASE/body.md"; view; }
 newcase
 run gate2 --pr 7 --phase ready
 check "gate2 ready: every script check passes on a locked, settled, pinned PR" 0 \
-  'o.result === "PASS" && o.judged === false && o.head === "'$HEAD'" && o.checks.every((x) => x.ok) && !c("required") && !c("extra:receipt")'
-check "gate1 passes when only the review paths changed since the lock" 0 '/round 2 locked at '${REVIEWED:0:8}', no code change since/.test(c("gate1").detail)'
+  'o.result === "PASS" && o.judged === false && o.head === "'"$HEAD"'" && o.checks.every((x) => x.ok) && !c("required") && !c("extra:receipt")'
+check "gate1 passes when only the review paths changed since the lock" 0 '/round 2 locked at '"${REVIEWED:0:8}"', no code change since/.test(c("gate1").detail)'
 check "a path-scoped extra check applies when the PR changes a matching file, and passes on the body" 0 \
   'c("extra:cargo audit quoted").ok && /matches \/cargo audit\//.test(c("extra:cargo audit quoted").detail) && /not applicable/.test(c("extra:docs only").detail)'
 check "extra checks come from the base branch, never the PR's own settings" 0 '!c("extra:pwn")'
-[ ! -e "$W/home/pwned" ] && pass "the PR head's extra-check command never ran" || fail "the PR head's settings ran a command"
+if [ ! -e "$W/home/pwned" ]; then pass "the PR head's extra-check command never ran"; else fail "the PR head's settings ran a command"; fi
 if called '^pr checks'; then fail "the ready phase read CI checks"; else pass "the ready phase leaves out CI-dependent checks"; fi
 if [ -e "$CASE/calls.stdin" ]; then fail "gate2 without --post wrote to GitHub"; else pass "gate2 without --post posts nothing"; fi
 
@@ -181,12 +182,12 @@ printf '[%s]' "$(locked "$BASE")" > "$CASE/reviews.json"
 run gate2 --pr 7 --phase ready
 check "gate1 fails when the code changed since the lock" 1 '!c("gate1").ok && /code changed since Gate 1 round 2/.test(c("gate1").detail) && /src\/app\.js/.test(c("gate1").detail)'
 newcase
-OVR='{"v":1,"n":3,"gate_status":"OVERRIDDEN — demo","reviewed_sha":"'$REVIEWED'"}'
+OVR='{"v":1,"n":3,"gate_status":"OVERRIDDEN — demo","reviewed_sha":"'"$REVIEWED"'"}'
 printf '[%s,%s]' "$(locked)" "$(rec 2 review-round "$OVR")" > "$CASE/reviews.json"
 run gate2 --pr 7 --phase ready
 check "gate1 passes on an override recorded on the same code" 0 'c("gate1").ok && /round 3 overridden/.test(c("gate1").detail)'
 newcase
-FORGED='{"v":1,"n":2,"gate_status":"LOCKED — forged","reviewed_sha":"'$REVIEWED'"}'
+FORGED='{"v":1,"n":2,"gate_status":"LOCKED — forged","reviewed_sha":"'"$REVIEWED"'"}'
 printf '[%s]' "$(rec 3 review-round "$FORGED" NONE)" > "$CASE/reviews.json"
 run gate2 --pr 7 --phase ready
 check "gate1 ignores a record from an untrusted author" 1 '!c("gate1").ok && /no Gate 1 round/.test(c("gate1").detail)'
@@ -211,7 +212,7 @@ check "closing fails a closing keyword outside the closes region" 1 '!c("closing
 newcase
 with_body "$(good_body | sed "s#/blob/$HEAD/#/blob/$BASE/#")"
 run gate2 --pr 7 --phase ready
-check "blob-links fails a link pinned to another commit" 1 '!c("blob-links").ok && new RegExp("42-code-review\\.md at '${BASE:0:8}'").test(c("blob-links").detail)'
+check "blob-links fails a link pinned to another commit" 1 '!c("blob-links").ok && new RegExp("42-code-review\\.md at '"${BASE:0:8}"'").test(c("blob-links").detail)'
 newcase
 with_body "$(good_body | grep -v 'cargo audit')"
 run gate2 --pr 7 --phase ready
@@ -250,8 +251,8 @@ newcase
 run gate2 --pr 7 --phase ready --post <<< '{"findings": [], "verified": []}'
 check "gate2 --post with a clean judgment posts a PASS" 0 'o.result === "PASS" && o.judged === true && o.run === 1 && o.url.endsWith("-77")'
 posted "the PASS is one COMMENT review at the head with a judged gate2 record" \
-  'p.event === "COMMENT" && p.commit_id === "'$HEAD'" && p.comments.length === 0 && /Gate 2 \(ready\): ✅ PASS/.test(p.body)
-   && (() => { const r = JSON.parse(/<!-- sdlc:gate2 (\{[\s\S]*?\}) -->/.exec(p.body)[1]); return r.result === "PASS" && r.judged && r.head === "'$HEAD'" && r.phase === "ready"; })()'
+  'p.event === "COMMENT" && p.commit_id === "'"$HEAD"'" && p.comments.length === 0 && /Gate 2 \(ready\): ✅ PASS/.test(p.body)
+   && (() => { const r = JSON.parse(/<!-- sdlc:gate2 (\{[\s\S]*?\}) -->/.exec(p.body)[1]); return r.result === "PASS" && r.judged && r.head === "'"$HEAD"'" && r.phase === "ready"; })()'
 
 newcase
 run gate2 --pr 7 --phase ready --post <<< '{"findings": [{"kind": "drift", "title": "Locks after three, not five", "location": "src/app.js:7", "comment": "The story says five attempts; line 7 locks after three."}], "verified": []}'
@@ -264,9 +265,9 @@ KEY=judgment:0123456789abcdef
 mine() { thread "$1" false me src/app.js 7 "**🧭 Gate 2 · drift: x** <!-- sdlc:finding {\"source\":\"gate2\",\"key\":\"$2\",\"round\":1} -->"; }
 newcase
 threads_file threads.json "$(mine G1 "$KEY")"
-run gate2 --pr 7 --phase ready --post <<< '{"findings": [], "verified": ["'$KEY'"]}'
+run gate2 --pr 7 --phase ready --post <<< '{"findings": [], "verified": ["'"$KEY"'"]}'
 check "a prior judgment thread the judge verified fixed is resolved, and Gate 2 passes" 0 'o.result === "PASS" && c("threads").ok && o.threads.resolved[0] === "G1"'
-called 'resolveReviewThread' && pass "the verified thread was resolved on GitHub" || fail "the verified thread was not resolved"
+if called 'resolveReviewThread'; then pass "the verified thread was resolved on GitHub"; else fail "the verified thread was not resolved"; fi
 newcase
 threads_file threads.json "$(mine G1 "$KEY")"
 run gate2 --pr 7 --phase ready --post <<< '{"findings": [], "verified": []}'
@@ -275,7 +276,7 @@ check "an absent but unverified judgment thread stays open and fails Gate 2" 1 \
 if called 'resolveReviewThread'; then fail "an unverified thread was resolved"; else pass "an unverified thread is never resolved"; fi
 newcase
 threads_file threads.json "$(mine G1 "$KEY")"
-run gate2 --pr 7 --phase ready --post <<< '{"findings": [{"key": "'$KEY'", "kind": "drift", "title": "still", "comment": "still there", "location": "src/app.js:7"}], "verified": []}'
+run gate2 --pr 7 --phase ready --post <<< '{"findings": [{"key": "'"$KEY"'", "kind": "drift", "title": "still", "comment": "still there", "location": "src/app.js:7"}], "verified": []}'
 check "a judgment finding re-reported by key keeps its thread, not a second one" 1 'o.threads.kept[0] === "G1" && !o.threads.posted.length'
 newcase
 threads_file threads.json "$(thread S1 false me '' 0 '**🚧 Gate 2 · blob-links** <!-- sdlc:finding {"source":"gate2","key":"script:blob:x@y","round":1,"resolveOnAbsence":true} -->')"
@@ -290,9 +291,9 @@ newcase
 threads_file threads.json "$(mine G1 "$KEY")"
 run gate2-context --pr 7
 check "gate2-context carries the full story, the body and the cited lines" 0 \
-  'o.story.source === "#42" && /## Out of scope\n- SSO/.test(o.story.body) && /Closes #42/.test(o.body) && o.head === "'$HEAD'"
+  'o.story.source === "#42" && /## Out of scope\n- SSO/.test(o.story.body) && /Closes #42/.test(o.body) && o.head === "'"$HEAD"'"
    && o.cited.length === 2 && o.cited[0].criterion === "AC-1" && /^3: c\n4: d\n5: e\n6: f\n7: g\n8: h$/.test(o.cited[0].text)
-   && o.files.includes("src/app.js") && o.commits.includes("feat: lock the account") && o.prior[0].key === "'$KEY'"'
+   && o.files.includes("src/app.js") && o.commits.includes("feat: lock the account") && o.prior[0].key === "'"$KEY"'"'
 newcase
 printf '# LT-02 Lock\n\n## Scope\n- lock\n' > "$CASE/story.md"
 run gate2-context --pr 7 --story "../case$N/story.md"
@@ -305,7 +306,7 @@ view '.isDraft = true'
 printf '[%s,%s]' "$(locked)" "$(pass_rec)" > "$CASE/reviews.json"
 run ready --pr 7
 check "ready marks the draft ready after a judged PASS on the head" 0 'o.readied === true && /run 1 \(ready\) passed/.test(o.reason)'
-called '^pr ready 7$' && pass "gh pr ready ran" || fail "gh pr ready did not run"
+if called '^pr ready 7$'; then pass "gh pr ready ran"; else fail "gh pr ready did not run"; fi
 newcase
 view '.isDraft = true'
 printf '[%s,%s]' "$(locked)" "$(pass_rec FAIL)" > "$CASE/reviews.json"
@@ -323,7 +324,7 @@ newcase
 printf '[%s,%s]' "$(locked)" "$(pass_rec PASS "$REVIEWED")" > "$CASE/reviews.json"
 run merge-ready --pr 7
 check "merge-ready: ready, with the judged head and the guarded merge command" 0 \
-  'o.ready === true && o.head === "'$HEAD'" && o.merge_command === "gh pr merge 7 --squash --match-head-commit '$HEAD'" && o.reasons.length === 0 && c("extra:receipt").ok && c("required").ok'
+  'o.ready === true && o.head === "'"$HEAD"'" && o.merge_command === "gh pr merge 7 --squash --match-head-commit '"$HEAD"'" && o.reasons.length === 0 && c("extra:receipt").ok && c("required").ok'
 newcase
 view '.isDraft = true | .mergeStateStatus = "BLOCKED"'
 printf '[%s,%s]' "$(locked)" "$(pass_rec PASS "$REVIEWED")" > "$CASE/reviews.json"
@@ -347,6 +348,7 @@ g checkout -q main && g reset -q --hard "$BASE" && g push -qf origin main 2>/dev
 
 # --- review fixes: no criteria, deferral wording, malformed links ------------------------------------------------
 newcase
+# shellcheck disable=SC2016  # literal text: $HOME is expanded by the settings command later, backticks are markdown
 with_body "$(printf '%s\n' '## Summary' '' '- Tidy the build' '' '## Test Plan' '' '<!-- sdlc:test-plan -->' '- [ ] Verify the changes locally and in the deployed environment' '<!-- /sdlc:test-plan -->' '' '`cargo audit`: clean')"
 run gate2 --pr 7 --phase ready
 check "a PR with no criteria passes criteria; Test Plan checkboxes are not criteria" 0 'c("criteria").ok && c("criteria").detail === "no criterion lines" && c("closing").ok'
@@ -370,7 +372,7 @@ const ok = r.test("passed at 0123456") && r.test("passed at " + h) && !r.test("p
   && !r.test("passed at 01234567aa") && globRegex("**/Cargo.lock").test("Cargo.lock") && globRegex("**/Cargo.lock").test("a/b/Cargo.lock")
   && !globRegex("src/*.js").test("src/a/b.js") && globRegex("src/*.js").test("src/b.js");
 process.stdout.write(String(ok));' "$HERE/../pr-gate.js")"
-[ "$out" = true ] && pass "{head} matches the SHA or a 7+ char prefix, never inside a longer hex run; globs match paths" || fail "expectRegex/globRegex: $out"
+if [ "$out" = true ]; then pass "{head} matches the SHA or a 7+ char prefix, never inside a longer hex run; globs match paths"; else fail "expectRegex/globRegex: $out"; fi
 
 echo
 echo "pr-gate: $((total - fails))/$total passed"
