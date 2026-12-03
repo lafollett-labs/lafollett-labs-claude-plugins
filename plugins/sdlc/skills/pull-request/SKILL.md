@@ -287,7 +287,7 @@ if not c.ok:
 `review-file.js parse` is the one reader of the review; `sdlc:deliver` reads the same fields from it. `--pr auto` adds the round records posted on the branch's PR, so it works on a fresh machine with only GitHub and the branch.
 
 ```text
-if session.draft: skip Phase 3 and Phase 4     # a draft needs no review and requests nobody
+if session.draft: skip Phase 3 and Phase 4
 session.name         = session.key_slug if not null else slugify(session.branch)   # one {name}-code-review.md per story; rounds append
 session.slack_caveat = null    # ⚠️ risk line(s) for the Slack post and the progress comment; set by Phase 3 and Phase 6; may be multi-line
 
@@ -301,7 +301,7 @@ session.review_verdict      = g.verdict      if g else null   # "✅ APPROVED" |
 session.review_round_n      = g.n            if g else null
 session.review_advisory     = g.advisory     if g else []     # [{id, severity, title, location}]
 session.review_summary_url  = g.url          if g else null   # set when the round was posted on the PR
-session.review_file         = session.review_summary_url or "docs/code-reviews/{session.name}-code-review.md"   # where a person reads the round
+session.review_file         = session.review_summary_url or "docs/code-reviews/{session.name}-code-review.md"
 session.gate1_closed        = session.gate1.state in ("locked", "overridden")
 
 if session.gate1.state == "overridden":
@@ -378,7 +378,7 @@ if result != "PASS":
   🛑 Hard stop — Gate 2 {result} on draft PR #{session.pr_number} ({session.gate2.url}); it stays a draft. Fix what it lists
      (the body: re-run /sdlc:pull-request; code: sdlc:review first), then re-run /sdlc:pull-request
   STOP
-(r, ec) = `node "${CLAUDE_PLUGIN_ROOT}/bin/pr-checks.js" ready --pr {session.pr_number}`   # refuses unless that PASS is bound to the head's tree and the current body
+(r, ec) = `node "${CLAUDE_PLUGIN_ROOT}/bin/pr-checks.js" ready --pr {session.pr_number}`
 if ec != 0 or not r.readied: ❌ Error — could not mark PR #{session.pr_number} ready: {r.reason or r.error}; STOP
 for r in session.reviewers:
   `gh pr edit {session.pr_number} --add-reviewer '{r}'`; on failure ⚠️ Warning — could not request {r}: {stderr}

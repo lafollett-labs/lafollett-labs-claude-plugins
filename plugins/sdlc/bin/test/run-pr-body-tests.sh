@@ -190,6 +190,13 @@ body_lacks "no criteria withholds Closes unless the ticket states none" 'Closes 
 run render <<< '{"criteria": [], "issue": 42, "no_criteria": true}'
 body_has "no_criteria: a ticket with no criteria closes" 'Closes #42'
 
+newcase; init_repo
+mkdir -p "$CASE/repo/.github"
+printf '%s\n' '## Summary' '' '<!-- what -->' '' 'Closes #<issue>' > "$CASE/repo/.github/pull_request_template.md"
+run render <<< '{"summary": ["s"], "issue": null}'
+body_lacks "with no issue, the template's Closes placeholder is emptied" 'Closes #<issue>'
+body_has "into an empty closes region" '<!-- sdlc:closes -->'
+
 # --- update --------------------------------------------------------------------------------
 LIVE_HEAD=1111111111111111111111111111111111111111
 live_view() { # live_view <head> <body file> — writes view.json for gh pr view
@@ -315,6 +322,7 @@ NEW="$(git -C "$CASE/repo" rev-parse HEAD)"
 cat > "$CASE/live.md" <<LIVE
 Proof: [same](https://github.com/o/r/blob/$OLD/src/same.js#L2) and [moved](https://github.com/o/r/blob/$OLD/src/moved.js#L1).
 Elsewhere: [other repo](https://github.com/x/y/blob/$OLD/src/same.js#L2).
+<!-- template hint: https://github.com/o/r/blob/<sha>/docs/evidence/<file> and https://github.com/o/r/blob/$OLD/src/same.js -->
 LIVE
 live_view "$NEW" "$CASE/live.md"
 route '^pr view 7 --json ' 0 view.json
@@ -327,6 +335,11 @@ if grep -qF "blob/$NEW/src/same.js#L2" "$CASE/calls.stdin" && grep -qF "blob/$OL
   pass "only this repo's link to an unchanged file moves to the head"
 else
   fail "only this repo's link to an unchanged file moves to the head — $(cat "$CASE/calls.stdin")"
+fi
+if grep -qF "blob/<sha>/docs/evidence/<file> and https://github.com/o/r/blob/$OLD/src/same.js -->" "$CASE/calls.stdin"; then
+  pass "a link inside an HTML comment is neither re-pinned nor reported stale"
+else
+  fail "a link inside an HTML comment was touched — $(cat "$CASE/calls.stdin")"
 fi
 
 # --- criteria ------------------------------------------------------------------------------

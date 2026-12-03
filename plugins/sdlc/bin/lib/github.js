@@ -7,7 +7,7 @@
  * Markers: sdlc writes machine-readable records into GitHub bodies as hidden HTML comments,
  *   <!-- sdlc:<kind> <json> -->
  * The JSON has <, > and & escaped as \u003c, \u003e and \u0026, so "-->" never appears inside it. Only a marker
- * written by an OWNER, MEMBER or COLLABORATOR counts (TRUSTED), so a drive-by comment cannot forge a record.
+ * written by an OWNER, MEMBER or COLLABORATOR (TRUSTED), or by the signed-in user, counts; a drive-by comment cannot forge a record.
  */
 'use strict';
 

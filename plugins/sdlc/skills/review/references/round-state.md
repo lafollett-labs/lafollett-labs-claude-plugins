@@ -26,7 +26,7 @@ read_review(args):
 
 ```text
 session.head_sha = `git -C "{session.review_root}" rev-parse HEAD`   # bound once; reused by Phases 3, 6, 7
-session.thread_pr = (null if session.engine == "pe"                                 # a PE round keeps the committed review doc
+session.thread_pr = (null if session.engine == "pe"
                      else session.pr.number if review_type == "PR Review" and session.gate == "Gate 1"
                      else session.base_pr if review_type == "Branch Diff" else null)   # the PR a Gate 1 round lives on (review-store.md)
 session.review_args = `--root "{session.review_root}" --name "{session.name}"` + (` --pr {session.thread_pr}` if session.thread_pr else "")
@@ -43,8 +43,8 @@ else:                                    # Gate 2: the reviewer's own rounds, un
   if author.version_advisories.gate2: ⚠️ {author.version_advisories.gate2}
 review_file = output_path = (null if session.gate == "Gate 1" and session.thread_pr else p.markdown_path)   # Phase 6 renders here; a PR round is posted instead
 session.prior   = p if p.rounds is non-empty else null
-ledger_last = (`node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/convergence.js" status --ledger "{session.ledger_path}" --target "$(git -C "{session.review_root}" rev-parse --abbrev-ref HEAD)"`).last_round if session.gate == "Gate 1" and session.ledger else 0
-session.round_n = max(p.next_round, ledger_last + 1)   # never re-records a ledger round the review records cannot see
+ledger_last = (`node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/convergence.js" status --ledger "{session.ledger_path}"`).last_round if session.gate == "Gate 1" and session.ledger else 0
+session.round_n = max(p.next_round, ledger_last + 1)
 ```
 
 ## Findings ledger (Gate 1)

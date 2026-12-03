@@ -163,6 +163,8 @@ posted() { # posted <name> <js over p, the POSTed review>
   fi
 }
 called() { grep -Eq -- "$1" "$CASE/calls"; }
+bodysha() { node -e 'process.stdout.write(require("crypto").createHash("sha256").update(require(process.argv[1]).body).digest("hex"))' "$CASE/view.json"; }
+post() { run gate2 --pr 7 --phase ready --post --tree "$(g rev-parse "$HEAD^{tree}")" --body-sha "${1:-$(bodysha)}"; }   # post [judged body sha] < judgment
 with_body() { printf '%s\n' "$1" > "$CASE/body.md"; view; }
 
 # --- every script check passing -----------------------------------------------------------------------------
@@ -305,7 +307,7 @@ rm -f "$W/home/.claude/sdlc.json"
 
 # --- gate2 --post: PASS / FAIL, threads ---------------------------------------------------------------------------
 newcase
-run gate2 --pr 7 --phase ready --post <<< '{"findings": [], "verified": []}'
+post <<< '{"findings": [], "verified": []}'
 check "gate2 --post with a clean judgment posts a PASS" 0 'o.result === "PASS" && o.judged === true && o.run === 1 && o.url.endsWith("-77")'
 posted "the PASS is one COMMENT review at the head with a judged gate2 record" \
   'p.event === "COMMENT" && p.commit_id === "'"$HEAD"'" && p.comments.length === 0 && /Gate 2 \(ready\): ✅ PASS/.test(p.body)
@@ -313,7 +315,7 @@ posted "the PASS is one COMMENT review at the head with a judged gate2 record" \
      && r.tree === "'"$(g rev-parse "$HEAD^{tree}")"'" && /^[0-9a-f]{64}$/.test(r.body_sha) && r.story === "#42"; })()'
 
 newcase
-run gate2 --pr 7 --phase ready --post <<< '{"findings": [{"kind": "drift", "title": "Locks after three, not five", "location": "src/app.js:7", "comment": "The story says five attempts; line 7 locks after three."}], "verified": []}'
+post <<< '{"findings": [{"kind": "drift", "title": "Locks after three, not five", "location": "src/app.js:7", "comment": "The story says five attempts; line 7 locks after three."}], "verified": []}'
 check "a judgment finding fails Gate 2" 1 'o.result === "FAIL" && o.findings[0].kind === "drift" && /^judgment:[0-9a-f]{16}$/.test(o.findings[0].key) && o.threads.posted.length === 1'
 posted "the judgment finding is an inline thread carrying its gate2 key" \
   'p.comments.length === 1 && p.comments[0].path === "src/app.js" && p.comments[0].line === 7 && /drift from the story: Locks after three/.test(p.comments[0].body)
@@ -323,35 +325,48 @@ KEY=judgment:0123456789abcdef
 mine() { thread "$1" false me src/app.js 7 "**🧭 Gate 2 · drift: x** <!-- sdlc:finding {\"source\":\"gate2\",\"key\":\"$2\",\"round\":1,\"kind\":\"drift\",\"title\":\"x\"} -->"; }
 newcase
 threads_file threads.json "$(mine G1 "$KEY")"
-run gate2 --pr 7 --phase ready --post <<< '{"findings": [], "verified": ["'"$KEY"'"]}'
+post <<< '{"findings": [], "verified": ["'"$KEY"'"]}'
 check "a prior judgment thread the judge verified fixed is resolved, and Gate 2 passes" 0 'o.result === "PASS" && c("threads").ok && o.threads.resolved[0] === "G1"'
 if called 'resolveReviewThread'; then pass "the verified thread was resolved on GitHub"; else fail "the verified thread was not resolved"; fi
 newcase
 threads_file threads.json "$(mine G1 "$KEY")"
-run gate2 --pr 7 --phase ready --post <<< '{"findings": [], "verified": []}'
+post <<< '{"findings": [], "verified": []}'
 check "a prior judgment thread neither re-reported nor verified is carried forward and fails Gate 2" 1 \
   'o.result === "FAIL" && o.findings[0].key === "'"$KEY"'" && o.findings[0].title === "x" && o.threads.kept[0] === "G1" && !o.threads.resolved.length'
 if called 'resolveReviewThread'; then fail "an unverified thread was resolved"; else pass "an unverified thread is never resolved"; fi
 newcase
 threads_file threads.json "$(mine G1 "$KEY")"
-run gate2 --pr 7 --phase ready --post <<< '{"findings": [{"key": "'"$KEY"'", "kind": "drift", "title": "still", "comment": "still there", "location": "src/app.js:7"}], "verified": []}'
+post <<< '{"findings": [{"key": "'"$KEY"'", "kind": "drift", "title": "still", "comment": "still there", "location": "src/app.js:7"}], "verified": []}'
 check "a judgment finding re-reported by key keeps its thread, not a second one" 1 'o.threads.kept[0] === "G1" && !o.threads.posted.length'
 newcase
 threads_file threads.json "$(thread S1 false me '' 0 '**🚧 Gate 2 · blob-links** <!-- sdlc:finding {"source":"gate2","key":"script:blob:x@y","round":1,"resolveOnAbsence":true} -->')"
-run gate2 --pr 7 --phase ready --post <<< '{"findings": [], "verified": []}'
+post <<< '{"findings": [], "verified": []}'
 check "a script finding's thread resolves once the check passes" 0 'o.result === "PASS" && o.threads.resolved[0] === "S1"'
 newcase
 PRIOR='{"v":1,"run":1,"phase":"ready","result":"FAIL","judged":true,"head":"'"$HEAD"'","findings":[{"key":"'"$KEY"'","kind":"drift","title":"AC-3 dropped","location":"AC-3"}]}'
 printf '[%s,%s]' "$(locked)" "$(rec 8 gate2 "$PRIOR")" > "$CASE/reviews.json"
 run gate2-context --pr 7
 check "gate2-context lists the newest record's judgment findings as prior, thread or not" 0 'o.prior.length === 1 && o.prior[0].key === "'"$KEY"'" && o.prior[0].location === "AC-3"'
-run gate2 --pr 7 --phase ready --post <<< '{"findings": [], "verified": []}'
+post <<< '{"findings": [], "verified": []}'
 check "a body-only judgment finding the judge drops is carried forward, never cleared" 1 \
   'o.result === "FAIL" && o.findings.length === 1 && o.findings[0].key === "'"$KEY"'" && o.findings[0].title === "AC-3 dropped" && o.run === 2'
-run gate2 --pr 7 --phase ready --post <<< '{"findings": [], "verified": ["'"$KEY"'"]}'
+post <<< '{"findings": [], "verified": ["'"$KEY"'"]}'
 check "the same finding verified fixed clears" 0 'o.result === "PASS" && !o.findings.length'
 newcase
-run gate2 --pr 7 --phase ready --post <<< '{"findings": [{"kind": "vibes", "title": "x", "comment": "y"}]}'
+printf '[%s,%s]' "$(locked)" "$(rec 8 gate2 "$PRIOR")" > "$CASE/reviews.json"
+threads_file threads.json "$(thread G9 true me src/app.js 7 '**x** <!-- sdlc:finding {"source":"gate2","key":"'"$KEY"'","round":1,"kind":"drift","title":"AC-3 dropped"} -->')"
+post <<< '{"findings": [], "verified": []}'
+check "a judgment finding whose thread a person resolved is dismissed, not carried forward" 0 'o.result === "PASS" && !o.findings.length'
+newcase
+OLD="$(bodysha)"
+with_body "$(good_body | sed 's/^- Lock the account after five failed attempts/- Lock the account after three failed attempts/')"
+post "$OLD" <<< '{"findings": [], "verified": []}'
+check "gate2 --post refuses when the body moved since the judge read it" 2 '/description changed while it was judged/.test(o.error)'
+if [ -e "$CASE/calls.stdin" ]; then fail "a judgment of an old body was posted"; else pass "nothing is posted for a moved body"; fi
+run gate2 --pr 7 --phase ready --post <<< '{"findings": [], "verified": []}'
+check "gate2 --post needs the judged tree and body hash" 2 '/--post needs --tree and --body-sha/.test(o.error)'
+newcase
+post <<< '{"findings": [{"kind": "vibes", "title": "x", "comment": "y"}]}'
 check "a judgment with an unknown kind is refused before anything is posted" 2 '/kind must be evidence \| drift \| claim/.test(o.error)'
 
 # --- gate2-context: the judgment pass's input -------------------------------------------------------------------
@@ -361,7 +376,8 @@ run gate2-context --pr 7
 check "gate2-context carries the full story, the body and the cited lines" 0 \
   'o.story.source === "#42" && /## Out of scope\n- SSO/.test(o.story.body) && /Closes #42/.test(o.body) && o.head === "'"$HEAD"'"
    && o.cited.length === 2 && o.cited[0].criterion === "AC-1" && /^3: c\n4: d\n5: e\n6: f\n7: g\n8: h$/.test(o.cited[0].text)
-   && o.files.includes("src/app.js") && o.commits.includes("feat: lock the account") && o.prior[0].key === "'"$KEY"'"'
+   && o.files.includes("src/app.js") && o.commits.includes("feat: lock the account") && o.prior[0].key === "'"$KEY"'"
+   && o.tree === "'"$(g rev-parse "$HEAD^{tree}")"'" && o.body_sha === "'"$(bodysha)"'"'
 newcase
 printf '# LT-02 Lock\n\n## Scope\n- lock\n' > "$CASE/story.md"
 run gate2-context --pr 7 --story "../case$N/story.md"
@@ -442,6 +458,12 @@ with_body "$(good_body)
 [cov](https://github.com/o/r/blob/$BASE/docs/100%-coverage.md)"
 run gate2 --pr 7 --phase ready
 check "a malformed escape in a blob link is reported, not a crash" 1 '!c("blob-links").ok && /100%-coverage\.md/.test(c("blob-links").detail)'
+
+newcase
+with_body "$(good_body)
+<!-- Evidence: https://github.com/o/r/blob/<sha>/docs/evidence/<file> · Fixes #99 · - [ ] AC-9 — placeholder -->"
+run gate2 --pr 7 --phase ready
+check "links, closing keywords and criterion lines inside an HTML comment are not scanned" 0 'c("blob-links").ok && c("closing").ok && c("criteria").ok'
 
 # --- units ------------------------------------------------------------------------------------------------------
 out="$(node -e '

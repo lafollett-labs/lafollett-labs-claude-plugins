@@ -95,8 +95,9 @@ finish(line):    # every terminal path before End: the line, then the auto log, 
 read_review():   # binds session.review_file
   (r, ec) = node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/review-file.js" parse --root "$(git rev-parse --show-toplevel)" --name '{session.name}' --pr auto   # + the PR's round records
   if ec != 0: finish("🛑 Hard stop — cannot read the review (exit {ec}): {r.error}; fix it, then re-run sdlc:deliver {session.ticket_key}")   # 127 = no Node; 2 = unreadable
+  if r.pr_error: finish("🛑 Hard stop — cannot read the PR's review records: {r.pr_error}; fix gh (`gh auth status`), then re-run sdlc:deliver {session.ticket_key}")
   latest = r.latest
-  session.review_file = latest.url if latest and latest.source == "pr" else "docs/code-reviews/" + session.name + "-code-review.md"; return r   # the PR round, else the committed doc
+  session.review_file = latest.url if latest and latest.source == "pr" else "docs/code-reviews/" + session.name + "-code-review.md"; return r
 gate1_round(r): return the round in r.rounds whose n == r.gate1.round, else null   # never a legacy Gate 2 round
 parse_latest_round():
   r = read_review(); g = gate1_round(r); return (g.verdict,        # ✅ APPROVED | ⚠️ CHANGES REQUESTED | 🚫 BLOCKED
@@ -458,7 +459,7 @@ invoke skill sdlc:pull-request with $ARGUMENTS = join_nonempty([("--auto" if ses
 # needs a decision), status:in-review + the progress comment, and the optional Slack announcement.
 # deliver adds no gate and re-asks nothing here.
 
-(v, ec) = `gh pr view --json number,url,state,headRefOid,isDraft`   # the current branch's PR; no branch name reaches the shell
+(v, ec) = `gh pr view --json number,url,state,headRefOid,isDraft`   # the current branch's PR
 if ec != 0 or v.state != "OPEN":
   finish("✅ Done — stopped before the PR: sdlc:pull-request exited without opening one (see its output above)")
 if v.isDraft: finish("⚠️ PR #{v.number} {v.url} is still a draft — sdlc:pull-request stopped before ready (see its output above)")

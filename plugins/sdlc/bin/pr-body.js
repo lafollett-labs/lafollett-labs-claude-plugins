@@ -65,6 +65,8 @@ const TEMPLATES = ['.github/pull_request_template.md', 'pull_request_template.md
 const SEP = ' — ';
 // A lone closing line, real or a template placeholder ("Closes #<issue>"): the closes region's home.
 const CLOSES_LINE = /^\s*(close[sd]?|fix(e[sd])?|resolve[sd]?):? #(\d+|<[^>]*>|\{[^}]*\}|N)\s*$/i;
+// The body a reader sees: HTML comments dropped, sdlc's own region markers kept.
+const visible = (body) => String(body).replace(/<!--(?!\s*\/?sdlc:)[\s\S]*?-->/g, '');
 
 const oneLine = (s) => String(s ?? '').replace(/\s*\r?\n\s*/g, ' ').trim();
 const open = (name) => `<!-- sdlc:${name} -->`;
@@ -157,7 +159,7 @@ function regionText(name, vars, criteriaForCloses) {
     case 'closes': {
       if (!vars.issue) return '';
       const all = criteriaForCloses;
-      if (!all.length) return vars.no_criteria === true ? `Closes #${vars.issue}` : '';   // empty: closes only when the ticket states none
+      if (!all.length) return vars.no_criteria === true ? `Closes #${vars.issue}` : '';
       return all.every((c) => c.ok) ? `Closes #${vars.issue}` : '';
     }
     default: throw new BodyError(`unknown region ${name}`);
@@ -219,7 +221,7 @@ function fill(body, vars, names) {
   const lines = body.split('\n');
   const crlf = lines.length > 1 && lines.slice(0, -1).every((l) => l.endsWith('\r'));
   const plain = crlf ? lines.map((l) => l.replace(/\r$/, '')) : lines;
-  const known = (vars.criteria || []).length ? parseCriteria(vars.criteria.map(criterionLine).join('\n')) : parseCriteria(body);
+  const known = (vars.criteria || []).length ? parseCriteria(vars.criteria.map(criterionLine).join('\n')) : parseCriteria(visible(body));
   for (const name of names) placeRegion(plain, name, regionText(name, vars, known));
   return crlf ? plain.join('\r\n') : plain.join('\n');
 }
@@ -249,7 +251,8 @@ function projectTemplate(root) {
 
 function render(vars, root) {
   const tpl = projectTemplate(root);
-  const all = ['summary', ...((vars.criteria || []).length ? ['criteria'] : []), 'review', 'test-plan', ...(vars.issue ? ['closes'] : [])];
+  const placeholder = tpl !== null && tpl.split(/\r?\n/).some((l) => CLOSES_LINE.test(l));   // filled, or emptied when there is no issue
+  const all = ['summary', ...((vars.criteria || []).length ? ['criteria'] : []), 'review', 'test-plan', ...(vars.issue || placeholder ? ['closes'] : [])];
   if (tpl === null) return fill(ownTemplate(vars), vars, all);
   let body = fill(tpl, vars, all);
   if (!body.includes(FOOTER)) body = `${body.replace(/\s+$/, '')}\n\n${FOOTER}\n`;
@@ -262,11 +265,12 @@ function repin(body, repo, head, root) {
   const re = new RegExp(`https://github\\.com/${repo.replace(/[.]/g, '\\.')}/blob/([^/\\s)]+)/([^\\s)#?]+)`, 'g');
   const repinned = [];
   const stale = [];
-  const links = [...body.matchAll(re)].filter((m) => !lib.sameSha(m[1], head));
+  const links = [...visible(body).matchAll(re)].filter((m) => !lib.sameSha(m[1], head));
   if (!links.length) return { body, repinned, stale };
   if (!lib.hasCommit(head, root)) return { body, repinned, stale: links.map((m) => ({ path: m[2], ref: m[1], reason: 'PR head not in this clone' })) };
-  const out = body.replace(re, (whole, ref, file) => {
-    if (lib.sameSha(ref, head)) return whole;
+  const comments = [...body.matchAll(/<!--(?!\s*\/?sdlc:)[\s\S]*?-->/g)].map((m) => [m.index, m.index + m[0].length]);
+  const out = body.replace(re, (whole, ref, file, at) => {
+    if (lib.sameSha(ref, head) || comments.some(([a, b]) => at >= a && at < b)) return whole;
     const p = decode(file);
     const before = lib.blobId(ref, p, root);
     const after = lib.blobId(head, p, root);
@@ -366,6 +370,6 @@ function main() {
   }
 }
 
-module.exports = { parseCriteria, criterionLine, citations, FOOTER };
+module.exports = { parseCriteria, criterionLine, citations, visible, FOOTER };
 
 if (require.main === module) main();

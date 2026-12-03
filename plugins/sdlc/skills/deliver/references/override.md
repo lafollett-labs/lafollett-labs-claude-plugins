@@ -15,7 +15,7 @@ if not confirmed:
 # confirmed — review-file.js is the single writer of the Overridden Findings block and the Gate Status cell
 r = read_review()
 g = the round in r.rounds whose n == r.gate1.round
-writer = (`node "${CLAUDE_PLUGIN_ROOT}/bin/pr-threads.js" override --pr {r.pr}` if g.source == "pr"      # the round lives on the PR
+writer = (`node "${CLAUDE_PLUGIN_ROOT}/bin/pr-threads.js" override --pr {r.pr}` if g.source == "pr"
           else `node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/review-file.js" override --file "$(git rev-parse --show-toplevel)/{session.review_file}"`)
 (o, ec) = {writer} <<'OVERRIDE_JSON'
 {"round": {r.gate1.round}, "reviewer": {session.engineer as a JSON string}, "reason": {reason as a JSON string},

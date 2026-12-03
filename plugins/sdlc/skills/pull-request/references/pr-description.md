@@ -7,7 +7,7 @@ BODY = node "${CLAUDE_PLUGIN_ROOT}/bin/pr-body.js"
 g = the Gate 1 round Phase 3 bound (null on the draft path or with no review)
 
 session.summary_bullets = clustered from `git log --no-merges 'origin/{session.base_branch}..HEAD' --format=%s`
-session.pr_title        = session.first_commit_subject           # squash-merge uses the PR title as the commit on main
+session.pr_title        = session.first_commit_subject
 ({test_plan_items}, session.pr_test_plan) = build_test_plan()
 
 criteria =
@@ -23,7 +23,7 @@ session.pr_vars = {
           {round: g.n, verdict: g.verdict, url: session.review_summary_url or "https://github.com/{session.repo}/blob/{session.head_sha}/{session.review_file}"},
   advisory: [] if session.draft or g is null else g.advisory,
   notes: [], test_plan: session.pr_test_plan, issue: session.issue_number,
-  no_criteria: (ticket_criteria(ac_md) == []),                   # the ticket states none: Closes needs no criterion line
+  no_criteria: (ac_md has no "Acceptance Criteria" or "Expected Behavior" heading and no Gherkin "Scenario:" line),
 }
 ticket_criteria(md) = its Gherkin scenario titles if it has any, else its "Acceptance Criteria" / "Expected Behavior" section's items
 ```

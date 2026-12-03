@@ -21,7 +21,7 @@ run_gate2(pr, phase):
   reply = Agent(subagent_type "general-purpose", description "Gate 2 judgment", prompt = JUDGE with {ctx as JSON})
   judgment = the last ```json block of reply
   if it is missing or not JSON: ❌ Error — the Gate 2 judgment pass returned no JSON; return "error"
-  (g, ec) = GATE gate2 --pr {pr} --phase {phase} --post {story_flag} <<'JUDGMENT'
+  (g, ec) = GATE gate2 --pr {pr} --phase {phase} --post --tree {ctx.tree} --body-sha {ctx.body_sha} {story_flag} <<'JUDGMENT'
   {judgment}
   JUDGMENT
   if ec == 2: ❌ Error — Gate 2: {g.error}; return "error"
@@ -65,7 +65,7 @@ if session.pr_number is null:
 v = `gh pr view {session.pr_number} --json state,isDraft,headRefOid`
 if v.state != "OPEN": 🛑 Hard stop — PR #{session.pr_number} is {v.state}; STOP
 phase = "ready" if v.isDraft else "merge"
-if phase == "merge":                                     # the merge phase judges CI: wait for it rather than post a FAIL
+if phase == "merge":
   (c, ec) = GATE check --pr {session.pr_number} --head {v.headRefOid} --settle 20
   if ec == 0 and c.state == "pending": 🛑 Hard stop — CI is still running on {v.headRefOid[:8]}; run /sdlc:pull-request gate2 when it finishes; STOP
 result = run_gate2(session.pr_number, phase)

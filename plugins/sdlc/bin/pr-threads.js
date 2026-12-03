@@ -26,7 +26,7 @@
  *   every finding in the summary; any other failure is reported, never retried (the review may have been stored).
  *   Prints { review_id, url, posted: [key], in_body: [key], kept: [thread], resolved: [thread], unverified: [thread],
  *            advisory_resolved: [thread], failed: [{ thread, error }] }.
- * records prints { records: [...] }: each review carrying a <kind> marker from an OWNER, MEMBER or COLLABORATOR,
+ * records prints { records: [...] }: each review carrying a <kind> marker from an OWNER, MEMBER, COLLABORATOR or the signed-in user,
  *   oldest first, the marker's data plus { review_id, url, commit_id, author, submitted_at }.
  *
  * override stdin: { round, reviewer, reason, findings: [{ id, title }] }. Posts the PR's newest record of that round

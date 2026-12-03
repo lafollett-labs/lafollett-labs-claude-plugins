@@ -28,7 +28,8 @@
  *
  * record prints { decision, gate_status, round, counters, reasons } where
  *   decision ∈ LOCKED | HUMAN_GATE | CONTINUE — the controller never waives a finding
- * status prints { rounds, locked, consecutive_clean_rounds, last_clean: {round, sha} | null }
+ * status prints { rounds, locked, consecutive_clean_rounds, last_clean: {round, sha} | null, last_round }
+ *   (last_round: the ledger's newest round number on any target; the next round on any branch is above it)
  *
  * Exit codes:
  *   0 — success
@@ -452,7 +453,8 @@ function status(opts) {
     locked: Boolean(latest && latest.decision === 'LOCKED' && streak >= (latest.lock_at ?? LOCK_AT)),
     consecutive_clean_rounds: streak,
     last_clean: lastClean ? { round: lastClean.round, sha: lastClean.sha } : null,
-    last_round: rounds.reduce((m, r) => (Number.isInteger(r.round) && r.round > m ? r.round : m), 0),
+    // Every target's: rounds are one sequence across branches (record replaces by number; a target change restarts the streak).
+    last_round: all.reduce((m, r) => (Number.isInteger(r.round) && r.round > m ? r.round : m), 0),
   };
 }
 

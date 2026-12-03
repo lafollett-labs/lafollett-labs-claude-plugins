@@ -107,7 +107,7 @@ post_comment(session.ticket_key, body, "bug-rca", session.auto, session.issue_nu
 ## Step 4 — PR comment + verdict (PR Reviews only)
 
 ```text
-if review_type != "PR Review" or output_path is null: skip Step 4    # a round on the PR is already its summary review
+if review_type != "PR Review" or output_path is null: skip Step 4
 session.pr_comment_url = null
 
 if session.auto:
