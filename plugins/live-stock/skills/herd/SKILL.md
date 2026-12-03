@@ -52,7 +52,7 @@ Run a work plan's stories as lanes until the run file's Done-when holds. herd de
 | `node <skill-dir>/bin/herd-pr.js rerequest --pr <project>#<n> --user <login>` | Re-request a reviewer, keeping every current one |
 | `node <skill-dir>/bin/herd-lane.js start --lane <n> --project <p> --key <KEY> --branch <b> [--base <ref>] [--model m] [--effort e] < prompt` | Worktree (new, or the story's existing branch or worktree adopted), session, first prompt. Without `--base` it cuts a new branch from origin/HEAD's branch and records `branch.<b>.sdlc-base`; `base` is the ref it cut from, or null when it adopted the branch |
 | `node <skill-dir>/bin/herd-lane.js restart --lane <n> [--pane <id>] [--resume <uuid>] [--model m] [--effort e] < prompt` | Fresh or resumed session in the lane's pane |
-| `node <skill-dir>/bin/herd-lane.js adopt --lane <n> --session <newest session> [--model m] [--effort e]` | Take back a lane herdr restored: writes the lane settings and names the pane, then `present` or `renamed` (it already runs the lane flags), `relaunched` (idle: `/exit`, then the lane flags with `--resume`) or `unguarded` with its status (working or blocked); never prompts |
+| `node <skill-dir>/bin/herd-lane.js adopt --lane <n> --session <newest session> [--model m] [--effort e]` | Take back a lane herdr restored: writes the lane settings and names the pane, then `present` or `renamed` (it already runs the lane flags), `relaunched` (idle: `/exit`, then the lane flags with `--resume`) or `unguarded` (not idle or done); every result carries the pane's `status`; never prompts |
 | `node <skill-dir>/bin/herd-lane.js close --lane <n> --project <p> --key <KEY> --pr <n>` | Exit and remove the worktree, only when worktree-cleanup classifies it `safe` |
 | `node <skill-dir>/bin/herd-refresh.js run [--marketplace <name>]` | `claude plugin marketplace update` and `claude plugin update` for each of its installed plugins, then `/reload-plugins` sent to each idle or working herdr Claude pane with an empty prompt (a working one queues it; blocked panes and drafts skipped), this session's pane last; `panes[]` gives each result |
 | `node <skill-dir>/bin/herd-usage.js --session <uuid> [--session <uuid>]...` | A lane's tokens (input, cache write, cache read, output) and assistant turns, in total and by model, subagents included |
@@ -104,7 +104,7 @@ for row in run.lanes where row.State not in (queued, closed):
     pr.state == OPEN                                     -> pr-open
     else                                                 -> row.State
   if state != row.State: set it and log the correction in Decisions
-  if row has a Hold "<KEY> unguarded" and snap.lanes[row.Lane].status in (idle, done): Adopt (Lane restart)
+  if row has a Hold "<KEY> adopted": Adopted (Lane restart)
   if state == merged and main_ci is false: Main green (below)
   elif state == merged or (state == parked and the row has a "<KEY> base CI" Hold):
     (base, sha) = (pr.baseRefName, pr.mergeCommit.oid)
@@ -217,7 +217,7 @@ The first matching row wins. For `lane_settled`, match on what the lane's last r
 | - | - | - |
 | `lane_blocked` | any | Answer per [references/gate-answers.md](references/gate-answers.md), or escalate |
 | `review_round` | any | Judge convergence from `ledger` (Model routing: Not converging) |
-| `lane_settled` | row has a Hold "<KEY> unguarded" | Adopt (Lane restart) |
+| `lane_settled`, `lane_blocked` | row has a Hold "<KEY> adopted" | Adopted (Lane restart), before any other row |
 | `lane_settled` | lane reports Gate 1 review started | State reviewing; answer any gate per gate-answers |
 | `lane_settled` | lane reports a gate, question or step | Answer per gate-answers; send the next prompt from lane-prompts |
 | `lane_settled` | lane opened its PR | Set PR and `pr-open`; run the plan's `on opening a pull request`; Announcement = `off` when the project is not Slack on, else the report's Slack link; when Announcement is set, Merge (below), else send lane-prompts "post announcement" |
@@ -314,18 +314,29 @@ Adopt:
 
 ```text
 r = herd-lane.js adopt --lane <n> --session <newest session> --model <row model> --effort <row effort>
-match r:
-  error                          -> restart --lane <n> --pane <pane> --resume <newest session> with lane-prompts "resume"
-                                    if that fails: State parked; Hold "lane lost"
-  present | renamed | relaunched -> clear any "<KEY> unguarded" Hold
-                                    match r.status:
-                                      working     -> nothing; its next settle routes as usual
-                                      blocked     -> answer per gate-answers
-                                      unknown     -> wait until it leaves unknown, then match again; still unknown after 5 min: Lane restart "wedged"
-                                      idle | done -> lane-prompts "adopted", then, on its reply (never through the lane_settled rows):
-                                                       quotes a pending gate, question or approval -> answer it per gate-answers
-                                                       else                                        -> lane-prompts "resume"
-  unguarded                      -> Hold "<KEY> unguarded"; answer gates only, no other prompt, until Adopt clears it
+if r.error:
+  restart --lane <n> --pane <pane> --resume <newest session> with lane-prompts "resume"
+  if that fails: State parked; Hold "lane lost"
+else:
+  Hold "<KEY> adopted (<r.action>) since <now>", replacing any earlier "<KEY> adopted" Hold
+  Adopted
+```
+
+Adopted runs after Adopt, on each `lane_settled` or `lane_blocked` of a row with a "<KEY> adopted" Hold, and in Reconcile for each such row:
+
+```text
+match the lane's current status:
+  working     -> nothing
+  blocked     -> answer per gate-answers
+  unknown     -> if the Hold is older than 5 min: drop it; Lane restart "wedged"
+  idle | done ->
+    match the Hold:
+      "(unguarded)" -> Adopt                                   # now settled, so adopt relaunches it with the lane flags
+      "(asked)"     -> drop the Hold
+                       route the lane's reply through the lane_settled rows, skipping each row whose effect the run file
+                         already records (PR, Announcement, State, a rerequest logged for that review)
+                       if no row sent a prompt and row State in (implementing, reviewing): lane-prompts "resume"
+      else          -> lane-prompts "adopted"; Hold "<KEY> adopted (asked) since <now>"
 ```
 
 Every restart passes the row's model and effort as `--model` and `--effort`, fills `<reviewers-flag>` from the row's reviewers, and appends `r.session_id` to the row's Session cell, also when it exits 2 with one; then read the pane and answer per gate-answers before sending the prompt again. `restart` refuses a lane that is working or blocked; answer or interrupt it first.

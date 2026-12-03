@@ -802,6 +802,10 @@ named "adopt unguarded names the pane so herd-watch sees it" logged '"agent","re
 named "adopt unguarded neither exits nor starts claude" not logged '"agent","(prompt|start)"'
 named "adopt unguarded still writes the deny rules a running session reloads" sfile_push "$LANE_WT/.claude/settings.local.json" deny 'git push origin main'
 
+adopt_case unknown "$GUARDED"
+run $ADOPT
+check "adopt of a guarded pane in unknown status renames it and reports unknown" 0 "o.action === 'renamed' && o.status === 'unknown'"
+
 adopt_case blocked "$BARE"
 run $ADOPT
 check "adopt names a blocked unguarded pane, so its gate is seen" 0 "o.action === 'unguarded' && o.status === 'blocked'"
@@ -809,7 +813,7 @@ check "adopt names a blocked unguarded pane, so its gate is seen" 0 "o.action ==
 adopt_case idle "$GUARDED"; route "agent get lane-42" "agent-idle.json"
 : > "$CASE/fx/herdr-routes.tmp"; grep -v '^agent get lane-42	ERR' "$CASE/fx/herdr-routes" > "$CASE/fx/herdr-routes.tmp"; mv "$CASE/fx/herdr-routes.tmp" "$CASE/fx/herdr-routes"
 run $ADOPT
-check "adopt of a lane herdr already names reports present" 0 "o.action === 'present'"
+check "adopt of a lane herdr already names reports present, with its status" 0 "o.action === 'present' && o.status === 'idle'"
 named "adopt present touches no pane" not logged '"agent","(list|rename|prompt|start)"'
 
 adopt_case idle "$BARE"; route "agent get lane-42" "agent-idle.json,ERR:err-not-found.json"
