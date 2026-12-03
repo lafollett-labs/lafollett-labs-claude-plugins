@@ -231,6 +231,7 @@ named "the lane deny rules catch a force push in any position and a +refspec" la
 named "the lane deny rules catch a lease to main by full ref, quoted, or through --all and --mirror" lane_push deny \
   'git push --force-with-lease origin refs/heads/main' 'git push origin refs/heads/main' \
   "git push --force-with-lease origin 'main'" 'git push --force-with-lease origin "HEAD:main"' \
+  "git push --force-with-lease origin 'refs/heads/main'" \
   'git push --force-with-lease --all origin' 'git push --mirror origin' 'git push --force-with-lease origin master'
 named "the lane deny rules catch a quoted, redirected or bundled bare force" lane_push deny \
   'git push origin feat/42-x "--force"' "git push origin feat/42-x '--force'" 'git push origin feat/42-x --force>/dev/null' \
@@ -259,6 +260,7 @@ newcase; start_routes
 run $START --base origin/develop --model opus --effort high
 check "start honours --base, --model and --effort" 0 "o.model === 'opus' && o.effort === 'high'"
 named "start passes --base through" logged '"--base","origin/develop"'
+named "the lane's base is a protected branch" lane_push deny 'git push --force-with-lease origin develop' 'git push origin refs/heads/develop'
 
 newcase; start_routes; LANE_DEFAULTS='' write_config "$CHECKOUT"
 run $START

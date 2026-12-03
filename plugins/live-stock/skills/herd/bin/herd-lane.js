@@ -142,6 +142,7 @@ const branchDeny = (b) => [
   `Bash(git push *:${b})`, `Bash(git push *:${b} *)`, `Bash(git push *:refs/heads/${b}*)`,
   `Bash(git push * refs/heads/${b})`, `Bash(git push * refs/heads/${b} *)`,
   `Bash(git push *'${b}'*)`, `Bash(git push *"${b}"*)`, `Bash(git push *:${b}'*)`, `Bash(git push *:${b}"*)`,
+  `Bash(git push *'refs/heads/${b}*)`, `Bash(git push *"refs/heads/${b}*)`,
 ];
 // main and master, every configured project's default branch, and the lane's own base.
 function protectedBranches(config, base) {
