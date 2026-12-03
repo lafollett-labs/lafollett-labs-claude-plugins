@@ -104,7 +104,7 @@ for row in run.lanes where row.State not in (queued, closed):
     pr.state == OPEN                                     -> pr-open
     else                                                 -> row.State
   if state != row.State: set it and log the correction in Decisions
-  if row has a Hold "<KEY> adopted": Adopted (Lane restart)
+  if row has a Hold "<KEY> adopted" and Adopt did not run for it in this pass: Adopted (Lane restart)
   if state == merged and main_ci is false: Main green (below)
   elif state == merged or (state == parked and the row has a "<KEY> base CI" Hold):
     (base, sha) = (pr.baseRefName, pr.mergeCommit.oid)
@@ -215,9 +215,9 @@ The first matching row wins. For `lane_settled`, match on what the lane's last r
 
 | Event | Condition | Action |
 | - | - | - |
+| `lane_settled`, `lane_blocked` | row has a Hold "<KEY> adopted" | Adopted (Lane restart) |
 | `lane_blocked` | any | Answer per [references/gate-answers.md](references/gate-answers.md), or escalate |
 | `review_round` | any | Judge convergence from `ledger` (Model routing: Not converging) |
-| `lane_settled`, `lane_blocked` | row has a Hold "<KEY> adopted" | Adopted (Lane restart), before any other row |
 | `lane_settled` | lane reports Gate 1 review started | State reviewing; answer any gate per gate-answers |
 | `lane_settled` | lane reports a gate, question or step | Answer per gate-answers; send the next prompt from lane-prompts |
 | `lane_settled` | lane opened its PR | Set PR and `pr-open`; run the plan's `on opening a pull request`; Announcement = `off` when the project is not Slack on, else the report's Slack link; when Announcement is set, Merge (below), else send lane-prompts "post announcement" |
@@ -318,11 +318,13 @@ if r.error:
   restart --lane <n> --pane <pane> --resume <newest session> with lane-prompts "resume"
   if that fails: State parked; Hold "lane lost"
 else:
-  Hold "<KEY> adopted (<r.action>) since <now>", replacing any earlier "<KEY> adopted" Hold
+  Hold "<KEY> adopted (<r.action>) since <now>"
   Adopted
 ```
 
-Adopted runs after Adopt, on each `lane_settled` or `lane_blocked` of a row with a "<KEY> adopted" Hold, and in Reconcile for each such row:
+A row has at most one "<KEY> adopted" Hold; setting one replaces it. While it holds one, the lane gets gate answers and the prompts below, no other lane prompt (Merge, `pr_change`, `ci_done` included).
+
+Adopted (event = the `lane_settled` or `lane_blocked` that ran it, else none):
 
 ```text
 match the lane's current status:
@@ -331,11 +333,15 @@ match the lane's current status:
   unknown     -> if the Hold is older than 5 min: drop it; Lane restart "wedged"
   idle | done ->
     match the Hold:
-      "(unguarded)" -> Adopt                                   # now settled, so adopt relaunches it with the lane flags
-      "(asked)"     -> drop the Hold
-                       route the lane's reply through the lane_settled rows, skipping each row whose effect the run file
-                         already records (PR, Announcement, State, a rerequest logged for that review)
-                       if no row sent a prompt and row State in (implementing, reviewing): lane-prompts "resume"
+      "(unguarded)" -> Adopt
+      "(asked)"     ->
+        if event is not a lane_settled: if the Hold is older than 10 min, lane-prompts "adopted" again and reset its time; stop
+        drop the Hold
+        route the reply through the lane_settled rows, skipping each row whose effect the run file already records
+          (PR, Announcement, State, a rerequest logged for that review)
+        if no row sent a prompt:
+          row State in (implementing, reviewing) -> lane-prompts "resume"
+          row State == pr-open                   -> Merge (below)
       else          -> lane-prompts "adopted"; Hold "<KEY> adopted (asked) since <now>"
 ```
 
