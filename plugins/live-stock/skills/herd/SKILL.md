@@ -454,11 +454,11 @@ Move a conductor task to a smaller model only when it is fully specified, a scri
 | SDLC | Every code change goes `sdlc:implement` → `sdlc:review --auto` to a Gate 1 lock → `sdlc:pull-request` → the reviewer's approval → herd's merge |
 | Review | Never approve, self-approve, bypass approvals, merge with `--admin`, or change branch protection, rulesets, code owners or registry settings |
 | Reviewer | Ask the reviewer only what blocks and only they can settle: one question, options, a recommendation, where gate-answers' Escalation message routes it. At most one nudge per PR per working day |
-| Repos | Code repos: PRs only unless the config's `main_push` is `direct`. Never force-push. Sibling repos: worktrees only; never switch branches in a shared checkout. Never put a CI skip token in a commit |
+| Repos | Code repos: PRs only unless the config's `main_push` is `direct`. Never force-push except `--force-with-lease` to the lane's own branch after a rebase. Sibling repos: worktrees only; never switch branches in a shared checkout. Never put a CI skip token in a commit |
 | PR replies | Answer a reviewer's review comment with a new top-level PR comment |
 | Issues | Bodies only through `sdlc:plan` (create, create-standalone or update, which publish the file and read the issue back). Finish closes an issue as completed, never as not planned |
 | Claims | Check every outbound claim (Slack, PR, issue) against evidence from this run before sending |
-| Lane permissions | Lanes run in auto mode, which trusts the lane's worktree and its remotes; the stand-in's `autoMode.environment` names other trusted repos and hosts, and `herd-lane.js` adds lane-only deny rules that guard the usual forms of a push to main and a force push. They are guards, not a security boundary: the hard limit for main is GitHub branch protection or a ruleset, and on a `direct` project, where the engineer's account may push to main, the guards are all a lane has. A blocked action goes back to the lane, which reports it: when the story needs it, park the item for the stand-in (a settings change), else tell the lane to take another way. A permission prompt after repeated blocks is declined and handled the same way (gate-answers Blocked UI). Never relaunch a lane with permissions bypassed |
+| Lane permissions | Lanes run in auto mode, which trusts the lane's worktree and its remotes; the stand-in's `autoMode.environment` names other trusted repos and hosts, and `herd-lane.js` adds lane-only deny rules that guard the usual forms of a push to a protected branch and a bare force push; `--force-with-lease` to the lane's own branch is allowed. They are guards, not a security boundary: the hard limit for main is GitHub branch protection or a ruleset, and on a `direct` project, where the engineer's account may push to main, the guards are all a lane has. A blocked action goes back to the lane, which reports it: when the story needs it, park the item for the stand-in (a settings change), else tell the lane to take another way. A permission prompt after repeated blocks is declined and handled the same way (gate-answers Blocked UI). Never relaunch a lane with permissions bypassed |
 | Secrets | Never print a secret |
 
 ## Escalate
@@ -473,7 +473,7 @@ Move a conductor task to a smaller model only when it is fully specified, a scri
 | A right-column replanning item | reviewer or stand-in, per the item | As above; the lane waits on that item only |
 | A lane stops converging in review (Model routing: Not converging) | stand-in | The lane is parked; AskUserQuestion with the evidence and the Not converging choices |
 | The reviewer requests changes a second time on the same PR (Merge: Reviewer changes twice) | stand-in | The row is parked with a Hold; tell the stand-in once (Escalation message) with the reviewer's rounds and open findings |
-| A lane reports a secret finding, or asks to run a force-push, a settings change or production access | stand-in | Stop that item; tell the stand-in now (Escalation message) |
+| A lane reports a secret finding, or asks to run a force-push (other than `--force-with-lease` to its own branch), a settings change or production access | stand-in | Stop that item; tell the stand-in now (Escalation message) |
 
 ## Authority
 

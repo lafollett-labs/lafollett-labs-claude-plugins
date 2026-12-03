@@ -126,18 +126,44 @@ function sendPrompt(lane, prompt) {
 
 // Lane-only settings; the conductor's own session keeps the engineer's settings.
 // Guards on the usual push forms, flags in any position; GitHub branch protection is the hard limit for main.
-const LANE_DENY = [
-  'Bash(git push origin main*)', 'Bash(git push origin HEAD:main*)', 'Bash(git push --force*)', 'Bash(git push -f*)',
-  'Bash(git push * main)', 'Bash(git push * main *)', 'Bash(git push *:main)', 'Bash(git push *:main *)',
-  'Bash(git push *:refs/heads/main*)', 'Bash(git push *--force*)', 'Bash(git push * -f*)', 'Bash(git push *+*)',
+// --force-with-lease to the lane's own branch is allowed (a rebase needs it); bare --force and -f are not,
+// nor any push that names a protected branch or pushes every branch at once.
+const FORCE_DENY = [
+  'Bash(git push --force)', 'Bash(git push --force *)', 'Bash(git push * --force)', 'Bash(git push * --force *)',
+  'Bash(git push * --force>*)', "Bash(git push *'--force'*)", 'Bash(git push *"--force"*)',
+  'Bash(git push -f*)', 'Bash(git push * -f*)', "Bash(git push *'-f*)", 'Bash(git push *"-f*)',
+  ...['u', 'v', 'q', 'n'].flatMap((o) => [`Bash(git push -${o}f*)`, `Bash(git push * -${o}f*)`]),
+  'Bash(git push --all*)', 'Bash(git push * --all*)', 'Bash(git push --mirror*)', 'Bash(git push * --mirror*)',
+  'Bash(git push *+*)',
 ];
+// The push guards for one protected branch b, in every form that names it.
+const branchDeny = (b) => [
+  `Bash(git push origin ${b}*)`, `Bash(git push origin HEAD:${b}*)`, `Bash(git push * ${b})`, `Bash(git push * ${b} *)`,
+  `Bash(git push *:${b})`, `Bash(git push *:${b} *)`, `Bash(git push *:refs/heads/${b}*)`,
+  `Bash(git push * refs/heads/${b})`, `Bash(git push * refs/heads/${b} *)`,
+  `Bash(git push *'${b}'*)`, `Bash(git push *"${b}"*)`, `Bash(git push *:${b}'*)`, `Bash(git push *:${b}"*)`,
+  `Bash(git push *'refs/heads/${b}*)`, `Bash(git push *"refs/heads/${b}*)`,
+];
+// main and master, every configured project's default branch, and the lane's own base.
+function protectedBranches(config, base) {
+  const names = new Set(['main', 'master']);
+  for (const p of Object.values((config && config.projects) || {})) {
+    if (p && typeof p.checkout === 'string' && fs.existsSync(p.checkout)) names.add(baseBranch(resolveBase(p.checkout)));
+  }
+  if (base) names.add(baseBranch(base));
+  return [...names].filter((b) => safeRef(b) && b !== 'HEAD');
+}
+const laneDeny = (config, base) => [...protectedBranches(config, base).flatMap(branchDeny), ...FORCE_DENY];
+// Rules an earlier herd wrote into settings files; the merge drops them, since a deny union would keep them forever.
+const RETIRED_DENY = new Set(['Bash(git push --force*)', 'Bash(git push *--force*)']);
 
 // A permission rule: a tool name, optionally with a parenthesized specifier. A malformed one could void the file.
 const RULE = /^[A-Za-z][\w-]*(\(.+\))?$/;
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 // The lane settings: the deny rules (built-in plus defaults.lane_deny_extra), and the compact window when the config sets one.
-function laneSettings(defaults) {
+function laneSettings(config, base) {
+  const defaults = config.defaults || {};
   const window = defaults.lane_compact_window;
   if (window !== undefined && !(Number.isInteger(window) && window > 0)) {
     throw new HerdError('defaults.lane_compact_window must be a positive integer');
@@ -147,7 +173,7 @@ function laneSettings(defaults) {
     throw new HerdError('defaults.lane_deny_extra must be a list of permission rules, such as "Bash(gh pr merge*)"');
   }
   return {
-    permissions: { deny: [...new Set([...LANE_DENY, ...extra.map((r) => r.trim())])], disableBypassPermissionsMode: 'disable' },
+    permissions: { deny: [...new Set([...laneDeny(config, base), ...extra.map((r) => r.trim())])], disableBypassPermissionsMode: 'disable' },
     ...(window === undefined ? {} : { env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(window) } }),
   };
 }
@@ -170,7 +196,7 @@ function persistSettings(root, gitDir, settings, { model, effort }) {
   }
   const perms = isObj(cur.permissions) ? cur.permissions : {};
   const out = { ...cur, permissions: { ...perms, ...settings.permissions,
-    deny: [...new Set([...(Array.isArray(perms.deny) ? perms.deny : []), ...settings.permissions.deny])] } };
+    deny: [...new Set([...(Array.isArray(perms.deny) ? perms.deny : []).filter((r) => !RETIRED_DENY.has(r)), ...settings.permissions.deny])] } };
   if (settings.env) out.env = { ...(isObj(cur.env) ? cur.env : {}), ...settings.env };
   if (model) out.model = model;
   if (model && effort) {
@@ -392,8 +418,8 @@ function start(opts) {
   const wt = worktreePath(proj.checkout, key.key_slug);
   const d = config.defaults || {};
   const { model, effort } = laneModel(opts, d);
-  const settings = laneSettings(d);
   const base = resolveBase(proj.checkout, opts.base);
+  const settings = laneSettings(config, base);
 
   const { created, adopted, moved_from: movedFrom } = placeWorktree(proj, wt, lane, { ...opts, base });
   // From here on the worktree and pane exist: a failure still reports them, so the lane can be resumed or closed.
@@ -424,7 +450,7 @@ function restart(opts) {
   const { config, errors } = loadConfig();
   if (!config) throw new HerdError(errors[0]);
   const d = config.defaults || {};
-  const settings = laneSettings(d);
+  const settings = laneSettings(config);
   const lm = laneModel(opts, d);
   const agent = getAgent(lane);
   let pane;
@@ -477,7 +503,7 @@ function adopt(opts) {
   const { config, errors } = loadConfig();
   if (!config) throw new HerdError(errors[0]);
   const d = config.defaults || {};
-  const settings = laneSettings(d);
+  const settings = laneSettings(config);
   const lm = laneModel(opts, d);
   let agent = getAgent(lane);
   const named = Boolean(agent);
