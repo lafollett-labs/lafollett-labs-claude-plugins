@@ -474,8 +474,9 @@ function adopt(opts) {
   }
   const pane = agent.pane_id;
   // Written first: a running session reloads it, so the deny rules hold whatever happens next.
-  const rec = { lane, pane_id: pane, session_id: session, settings_file: persistAt(agent.cwd, settings, lm) };
+  const rec = { lane, pane_id: pane, session_id: session };
   try {
+    rec.settings_file = persistAt(agent.cwd, settings, lm);
     // Named, so herd-watch sees the lane again (settled, blocked) even when it cannot be relaunched yet.
     if (!named) herdr(['agent', 'rename', pane, lane]);
     if (guarded(pane)) return emit({ ...rec, action: named ? 'present' : 'renamed' });

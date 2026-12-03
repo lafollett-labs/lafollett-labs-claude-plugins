@@ -217,7 +217,7 @@ The first matching row wins. For `lane_settled`, match on what the lane's last r
 | - | - | - |
 | `lane_blocked` | any | Answer per [references/gate-answers.md](references/gate-answers.md), or escalate |
 | `review_round` | any | Judge convergence from `ledger` (Model routing: Not converging) |
-| `lane_settled` | row has a Hold "<KEY> unguarded" | Adopt (Lane restart) without its "resume" prompt, then route this event through the `lane_settled` rows below |
+| `lane_settled` | row has a Hold "<KEY> unguarded" | Adopt (Lane restart) |
 | `lane_settled` | lane reports Gate 1 review started | State reviewing; answer any gate per gate-answers |
 | `lane_settled` | lane reports a gate, question or step | Answer per gate-answers; send the next prompt from lane-prompts |
 | `lane_settled` | lane opened its PR | Set PR and `pr-open`; run the plan's `on opening a pull request`; Announcement = `off` when the project is not Slack on, else the report's Slack link; when Announcement is set, Merge (below), else send lane-prompts "post announcement" |
@@ -317,7 +317,9 @@ r = herd-lane.js adopt --lane <n> --session <newest session> --model <row model>
 match r:
   error                          -> restart --lane <n> --pane <pane> --resume <newest session> with lane-prompts "resume"
                                     if that fails: State parked; Hold "lane lost"
-  present | renamed | relaunched -> clear any "<KEY> unguarded" Hold; if the lane is idle: lane-prompts "resume"
+  present | renamed | relaunched -> clear any "<KEY> unguarded" Hold; read the pane
+                                    route its last report through the lane_settled rows (a gate gets a gate-answers reply)
+                                    if no row matched and the lane is idle: lane-prompts "resume"
   unguarded                      -> Hold "<KEY> unguarded"; answer gates only, no other prompt, until Adopt clears it
 ```
 

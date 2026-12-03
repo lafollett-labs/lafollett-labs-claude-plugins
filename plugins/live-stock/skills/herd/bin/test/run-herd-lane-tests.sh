@@ -763,11 +763,11 @@ named "start with a tracked settings file starts no claude" not logged '"agent",
 # --- adopt ---------------------------------------------------------------------
 SID=11111111-2222-3333-4444-555555555555
 ADOPT="adopt --lane lane-42 --session $SID"
-# adopt_case <status> <argv JSON> — a herdr-restored pane w5:p1 running session $SID, unnamed
+# adopt_case <status> <argv JSON> [argv0] — a herdr-restored pane w5:p1 running session $SID, unnamed
 adopt_case() {
   newcase
   printf '{"result":{"agents":[{"pane_id":"w2:p1","agent_status":"idle","cwd":"/elsewhere","agent_session":{"value":"99999999-2222-3333-4444-555555555555"}},{"pane_id":"w5:p1","agent_status":"%s","cwd":"%s","agent_session":{"kind":"id","value":"%s"}}]}}' "$1" "$LANE_WT" "$SID" > "$CASE/fx/agent-list.json"
-  printf '{"result":{"process_info":{"foreground_processes":[{"argv":%s,"argv0":"claude"}]}}}' "$2" > "$CASE/fx/proc.json"
+  printf '{"result":{"process_info":{"foreground_processes":[{"argv":%s,"argv0":"%s"}]}}}' "$2" "${3:-claude}" > "$CASE/fx/proc.json"
   route "agent get lane-42" "ERR:err-not-found.json"; route "agent get w5:p1" "ERR:err-not-found.json"
   route "agent list" "agent-list.json"; route "pane process-info" "proc.json"
   route "agent rename" "ok.json"; route "agent prompt" "ok.json"; route "agent start" "ok.json"
@@ -818,11 +818,11 @@ run $ADOPT
 check "adopt relaunches a named lane that runs without the lane flags" 0 "o.action === 'relaunched'"
 named "adopt of a named lane does not rename it" not logged '"agent","rename"'
 
-adopt_case working '["node","/usr/local/lib/node_modules/@anthropic-ai/claude-code/cli.js","--permission-mode","auto","--settings","{}"]'
+adopt_case working '["node","/usr/local/lib/node_modules/@anthropic-ai/claude-code/cli.js","--permission-mode","auto","--settings","{}"]' node
 run $ADOPT
 check "adopt sees an npm-installed claude with the lane flags as guarded" 0 "o.action === 'renamed'"
 
-adopt_case working '["/Users/x/.local/share/claude/versions/2.1.3","--permission-mode","auto","--settings","{}"]'
+adopt_case working '["/Users/x/.local/share/claude/versions/2.1.3","--permission-mode","auto","--settings","{}"]' 2.1.3
 run $ADOPT
 check "adopt sees a native-installer claude with the lane flags as guarded" 0 "o.action === 'renamed'"
 
