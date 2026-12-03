@@ -37,6 +37,14 @@ Sent to the same session after a crash or pane reset.
 You are <lane>; your session was interrupted. Check git status and the last commit, confirm the worktree is intact, and continue <KEY> from where you stopped. Stop and report at the next gate. Keep drafts and notes you must not lose (a PR body, a plan) under .claude/scratch/ in this worktree, never in /tmp. If auto mode blocks an action, do not work around it or skip the step; stop and report the action and the block reason.
 ```
 
+## adopted
+
+Sent once after Adopt to an idle or done lane. It asks for a report only, so a lane waiting at a gate never reads it as approval.
+
+```text
+You are <lane>; your session was restored after a restart. Do not run any command or continue any step. Reply with one paragraph: where <KEY> stands, the last step you finished, and any gate, question or approval you are waiting on, quoted as you asked it.
+```
+
 ## post announcement
 
 Sent when the lane's project is Slack on and its PR has no announcement link in its row.
