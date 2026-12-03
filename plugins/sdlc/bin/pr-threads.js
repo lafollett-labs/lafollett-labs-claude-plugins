@@ -355,6 +355,6 @@ function main() {
   }
 }
 
-module.exports = { syncThreads, diffLines, anchor, ADVISORY };
+module.exports = { syncThreads, diffLines, anchor, ADVISORY, ThreadsError };
 
 if (require.main === module) main();

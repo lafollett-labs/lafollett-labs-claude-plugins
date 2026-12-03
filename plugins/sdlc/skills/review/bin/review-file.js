@@ -832,6 +832,6 @@ function main() {
   }
 }
 
-module.exports = { CliError, verdict, parseText, numbered, gate1Of, SDLC_VERSION };
+module.exports = { CliError, verdict, parseText, numbered, gate1Of, prRounds, SDLC_VERSION };
 
 if (require.main === module) main();

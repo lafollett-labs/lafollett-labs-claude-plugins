@@ -18,7 +18,7 @@ phases:
   3 — Review verdict             read the review via review-file.js parse (no PE dispatch)
   4 — Reviewers                  settings → CODEOWNERS → ask
   5 — PR description             pr-body.js vars (assets/pr-description-template.md)
-  6 — Push + create PR           pr-body.js create (--draft) | update + finalize a draft; CI via pr-checks.js
+  6 — Push + create PR           pr-body.js create (a draft) | update; finalize: Gate 2 (ready phase) → pr-checks.js ready; CI via pr-checks.js
   7 — Copilot review             request, wait, evaluate locally (sdlc:copilot-review)
   8 — Issue status              status:in-review label + progress comment
   9 — Slack announcement         optional; settings.slack.channel, on the settled head
@@ -26,6 +26,8 @@ phases:
 nudge (separate top-level):
   1 — Warrant check              state OPEN, no activity, age threshold
   2 — Ping                       Slack thread reply (Slack enabled) or a PR comment
+
+gate2 (separate top-level):     script checks + one judgment pass on the PR; PASS/FAIL posted at the head
 ```
 
 ## Operating Principles
@@ -52,7 +54,8 @@ Each phase that lives in a reference reads and writes the same `session.*` state
 | 1 | `references/github-preflight.md`, `references/settings.md` |
 | 4 | `skills/pull-request/references/reviewers.md` |
 | 5 | `skills/pull-request/references/pr-description.md` |
-| 6 | `skills/pull-request/references/push-and-create.md`; plus `references/version-collision-guard.md` when `.claude-plugin/marketplace.json` exists |
+| 6 | `skills/pull-request/references/push-and-create.md`, `skills/pull-request/references/gate2.md`; plus `references/version-collision-guard.md` when `.claude-plugin/marketplace.json` exists |
+| Gate 2 | `skills/pull-request/references/gate2.md` |
 | 7 | `skills/pull-request/references/copilot-review.md` |
 | 8, 9 | `skills/pull-request/references/announce-and-transition.md`, `references/issue-status-labels.md`, `references/issue-progress-comment.md`, `assets/slack-templates.md` |
 | Nudge | `skills/pull-request/references/nudge.md`, `references/settings.md`, `assets/slack-templates.md` |
@@ -101,6 +104,9 @@ args = remove "--auto", "--no-slack", "--no-copilot", "--draft" from $ARGUMENTS,
 
 if args.lower() in ("", "create", "open"):
   session.mode = "author"
+elif re.match(r"^gate2(?:\s+#?(\d+))?$", args):
+  session.mode      = "gate2"
+  session.pr_number = that group(1)                            # null → the branch's PR
 elif re.match(r"^#?(\d+)$", args):
   session.mode      = "nudge"
   session.pr_number = re.match(r"^#?(\d+)$", args).group(1)
@@ -108,7 +114,7 @@ elif re.match(r"^https://github\.com/[^/\s]+/[^/\s]+/pull/(\d+)/?$", args):
   session.mode      = "nudge"
   session.pr_number = that group(1)
 else:
-  ❌ Error — could not interpret '{$ARGUMENTS}'; expected empty (author path) or a PR number / URL (nudge)
+  ❌ Error — could not interpret '{$ARGUMENTS}'; expected empty (author path), gate2 [#N], or a PR number / URL (nudge)
   STOP
 
 if session.pr_number is not null AND not re.match(r"^[1-9][0-9]*$", session.pr_number):
@@ -117,6 +123,8 @@ if session.pr_number is not null AND not re.match(r"^[1-9][0-9]*$", session.pr_n
 
 if session.mode == "nudge":
   read ${CLAUDE_PLUGIN_ROOT}/skills/pull-request/references/nudge.md and run it; skip the author path
+if session.mode == "gate2":
+  read ${CLAUDE_PLUGIN_ROOT}/skills/pull-request/references/gate2.md and run § Gate 2 mode; skip the author path
 ```
 
 **`--auto` (author path):** auto-resolves the happy-path gates (base → the resolved base, reviewers → accept, title/description → accept, intent → auto), each 🤖-logged. Still HALTS on the version-collision guard, the dirty-tree gate, and a missing Gate 1 lock.
@@ -356,15 +364,21 @@ Run `references/push-and-create.md`; its intent gate is set once and reused by P
 
 ### Finalize a draft
 
-Reached from push-and-create.md when the branch's open PR is a draft; the body was just updated from GitHub.
+Reached from push-and-create.md when the PR is a draft with its body just written. A draft becomes ready only through a Gate 2 PASS (gate2.md).
 
 ```text
 if session.intent_gate == "(b) manual":
-  AskUserQuestion → "Mark draft PR #{session.pr_number} ready for review?"; options:
-    (yes) "Mark it ready (recommended)"
+  AskUserQuestion → "Run Gate 2 and mark draft PR #{session.pr_number} ready for review?"; options:
+    (yes) "Run Gate 2, then mark it ready on a PASS (recommended)"
     (no) "Leave it a draft — exit"
   if no: exit
-`gh pr ready {session.pr_number}`; on failure ❌ Error — {stderr}; STOP
+result = run_gate2(session.pr_number, "ready")             # gate2.md
+if result != "PASS":
+  🛑 Hard stop — Gate 2 {result} on draft PR #{session.pr_number} ({session.gate2.url}); it stays a draft. Fix what it lists
+     (the body: re-run /sdlc:pull-request; code: sdlc:review first), then re-run /sdlc:pull-request
+  STOP
+(r, ec) = `node "${CLAUDE_PLUGIN_ROOT}/bin/pr-checks.js" ready --pr {session.pr_number}`   # refuses unless that PASS judged the head's code
+if ec != 0 or not r.readied: ❌ Error — could not mark PR #{session.pr_number} ready: {r.reason or r.error}; STOP
 for r in session.reviewers:
   `gh pr edit {session.pr_number} --add-reviewer '{r}'`; on failure ⚠️ Warning — could not request {r}: {stderr}
 ```

@@ -38,7 +38,7 @@ if session.intent_gate == "(c) skip":
   print, paste-runnable from bash:
     - git push -u origin '{session.branch}'
     - the pr-body.js create (or update) command below, with its VARS heredoc filled in
-    - gh pr ready {session.existing_pr}   (when finalizing a draft, after Gate 2 passes)
+    - /sdlc:pull-request gate2, then node "${CLAUDE_PLUGIN_ROOT}/bin/pr-checks.js" ready --pr <N>   (a PR becomes ready only on a Gate 2 PASS)
     - gh issue edit {session.issue_number} --add-label status:in-review --remove-label status:in-progress   (when session.issue_number and not session.draft)
     - the rendered Slack PR Announcement, when session.slack_on and not session.draft
   ✅ Done — skip mode; exit
@@ -88,10 +88,10 @@ The vars reach the script through a quoted heredoc; it runs `gh pr create … --
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/bin/pr-body.js" create --base '{session.base_branch}' --head '{session.branch}' \
-  [--draft] [--reviewers '{csv of session.reviewers}'] <<'VARS'
+  --draft [--reviewers '{csv of session.reviewers}'] <<'VARS'
 {session.pr_vars as JSON}
 VARS
-# --draft when session.draft or settings.pullRequest.draft; --reviewers only when not session.draft and session.reviewers
+# always a draft: Gate 2 marks it ready. --reviewers only when settings.pullRequest.draft and not session.draft (it stays a draft)
 ```
 
 ```text
@@ -101,6 +101,8 @@ session.pr_url = c.url; session.pr_number = c.number
 for f in c.reviewers_failed: ⚠️ Warning — could not request {f.login}: {f.error}
 if session.draft:
   ✅ Done — draft PR #{session.pr_number} {session.pr_url} (criteria open; finalize with /sdlc:pull-request once Gate 1 locks); exit
+if not settings.pullRequest.draft:
+  run SKILL.md § Finalize a draft                          # Gate 2 ready phase, pr-checks.js ready, then the reviewers
 ```
 
 ## Post-create verification

@@ -1,0 +1,67 @@
+# Gate 2 — the PR Check
+
+Loaded by `sdlc:pull-request` for § Finalize a draft and the `gate2 [#N]` mode. Binds `session.gate2`. Gate 2 checks the PR, not the code: Gate 1 locked the code and Copilot is the outside opinion. `pr-checks.js` runs the script checks (`bin/pr-gate.js` lists them) and posts the result; one judgment pass reads the story.
+
+| Phase | When | Adds |
+| - | - | - |
+| `ready` | before a draft is marked ready (CI does not run on drafts) | — |
+| `merge` | on a ready PR, after any push or rebase | required checks SUCCESS, `merge.extraChecks` with `when: merge` |
+
+```text
+GATE = node "${CLAUDE_PLUGIN_ROOT}/bin/pr-checks.js"      # run from the repo root
+
+run_gate2(pr, phase):
+  story_flag = `--issue {session.issue_number}` if session.issue_number else `--story '{session.story_file}'` if session.story_file else ""
+  (ctx, ec) = GATE gate2-context --pr {pr} {story_flag}
+  if ec != 0: ❌ Error — Gate 2 context: {ctx.error}; return "error"
+  if ctx.story is null: ⚠️ Warning — {ctx.story_error}; the judgment pass checks the body against the diff only
+  reply = Agent(subagent_type "general-purpose", description "Gate 2 judgment", prompt = JUDGE with {ctx as JSON})
+  judgment = the last ```json block of reply
+  if it is missing or not JSON: ❌ Error — the Gate 2 judgment pass returned no JSON; return "error"
+  (g, ec) = GATE gate2 --pr {pr} --phase {phase} --post <<'JUDGMENT'
+  {judgment}
+  JUDGMENT
+  if ec == 2: ❌ Error — Gate 2: {g.error}; return "error"
+  session.gate2 = g
+  render "Gate 2 ({phase}) {✅ PASS | ❌ FAIL} at {g.head[:8]} · {g.url}"; then "❌ {c.name}: {c.detail}" for each failed check
+         and "❌ [{f.kind}] {f.title} — {f.location}" for each finding
+  return g.result                                        # exit 1 is a FAIL, not an error
+```
+
+JUDGE (one fresh agent, never the author's context):
+
+```text
+You are Gate 2's judgment pass for PR #{ctx.pr}. Do NOT review the code for bugs: Gate 1 did, and Copilot gives the outside opinion.
+The JSON below holds: story (the FULL issue or story file: criteria, scope, out of scope, rules, scenarios), body (the PR
+description), criteria and cited (each criterion's evidence lines at the head), files, commits, and prior (Gate 2 findings
+still open). You may run `git diff {ctx.base_ref}...{ctx.head}` and `git show {ctx.head}:<path>`.
+Report only:
+  evidence  a criterion's cited lines do not prove it
+  drift     a requirement dropped, narrowed or reinterpreted; a deferral that quietly drops required behaviour; scope beyond the story
+  claim     a summary claim the diff does not support
+Each prior finding: report it again with its key, or put its key in verified when the head fixes it (cite the line).
+End with one ```json block:
+{"findings": [{"kind": "evidence|drift|claim", "title": "…", "location": "path:line or AC-N", "comment": "what, why, cited lines", "key": "<prior key, re-reported>"}],
+ "verified": ["<prior key>"]}
+No findings: "findings": [].
+{ctx as JSON}
+```
+
+## Gate 2 mode
+
+`/sdlc:pull-request gate2 [#N]`: Gate 2 on a PR without the author path. A FAIL changes nothing but the threads; fix the body by re-running `/sdlc:pull-request`, and code through `sdlc:review` (a code change reopens Gate 1).
+
+```text
+if session.pr_number is null:
+  (v, ec) = `gh pr view --json number`
+  if ec != 0: ❌ Error — no PR for this branch; run /sdlc:pull-request gate2 <N>; STOP
+  session.pr_number = v.number
+v = `gh pr view {session.pr_number} --json state,isDraft`
+if v.state != "OPEN": 🛑 Hard stop — PR #{session.pr_number} is {v.state}; STOP
+phase = "ready" if v.isDraft else "merge"
+result = run_gate2(session.pr_number, phase)
+if result == "error": STOP
+next = ("/sdlc:pull-request marks it ready" if phase == "ready" else "merge") if result == "PASS"
+       else "fix what Gate 2 lists, then /sdlc:pull-request gate2"
+✅ Done — Gate 2 ({phase}) {result} on PR #{session.pr_number} · {session.gate2.url}; next: {next}
+```
