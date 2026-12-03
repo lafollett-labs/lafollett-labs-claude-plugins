@@ -865,10 +865,130 @@
           "self_inflicted": false
         }
       ]
+    },
+    {
+      "round": 4,
+      "target": "feat/sdlc-pr-flow",
+      "gate": "Gate 1",
+      "sha": "85693b1fe7ce99e96f1d030eca0dc51e5f01da63",
+      "decision": "LOCKED",
+      "clean": true,
+      "lock_at": 1,
+      "reopen_events": 0,
+      "findings": [
+        {
+          "fingerprint": "sha256:be253f31bdf2de0610c4d00af09bdfdd67045b4e0307173f650ea7a65ffd3865",
+          "file": "plugins/sdlc/bin/pr-gate.js",
+          "category": "correctness",
+          "severity": "LOW",
+          "title": "When Gate 2 runs under a second GitHub account, a judgment thread the first account opened can never be cleared, even after the judge ver…",
+          "summary_normalized": "when gate 2 runs under a second github account a judgment thread the first account opened can never be cleared even after the judge ver",
+          "status": "OPEN",
+          "first_seen_round": 4,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:6fab78c6995111e3875d402288158660559a182ade8b8fd46e56014133e80ca9",
+          "file": "plugins/sdlc/bin/test/run-pr-gate-tests.sh",
+          "category": "test-coverage",
+          "severity": "LOW",
+          "title": "The core of this round's P5 fix has no test: the thread_run written into the record for a finding kept on an older run's thread",
+          "summary_normalized": "the core of this round s p5 fix has no test the thread run written into the record for a finding kept on an older run s thread",
+          "status": "OPEN",
+          "first_seen_round": 4,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:82bfe12efbc309079bc0035e73702ae1aefd8cf669646407f8771904e1860d32",
+          "file": "plugins/sdlc/bin/pr-gate.js",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "Gate 2's closing-keyword check now ignores HTML comments, but a comment can still close an issue on merge",
+          "summary_normalized": "gate 2 s closing keyword check now ignores html comments but a comment can still close an issue on merge",
+          "status": "RESOLVED",
+          "first_seen_round": 3,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:0f81809fbecdeea2c80f3aa70e7ec5f86bbee73bbe437506c946a1bc16cf7b00",
+          "file": "plugins/sdlc/bin/pr-body.js",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "Gate 2 fails every ToneGeek PR whose ticket gives no criteria, because sdlc keeps the template's placeholder criterion line",
+          "summary_normalized": "gate 2 fails every tonegeek pr whose ticket gives no criteria because sdlc keeps the template s placeholder criterion line",
+          "status": "RESOLVED",
+          "first_seen_round": 3,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:62d86481d55c4e65f7edf659c34aeed4ab5915a89cd3704298e06f3cef886852",
+          "file": "plugins/sdlc/skills/pull-request/references/pr-description.md",
+          "category": "correctness",
+          "severity": "LOW",
+          "title": "`Closes #N` is written whenever no criteria are known, because `[].every(...)` is true",
+          "summary_normalized": "closes n is written whenever no criteria are known because every is true",
+          "status": "RESOLVED",
+          "first_seen_round": 3,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:07b48e5b46f48b03489f94eb42277fc79d1a7cf7f209e7dcf638ed65f9843e96",
+          "file": "plugins/sdlc/skills/review/bin/review-file.js",
+          "category": "docs",
+          "severity": "LOW",
+          "title": "Doc comments still say only records from an OWNER, MEMBER or COLLABORATOR count",
+          "summary_normalized": "doc comments still say only records from an owner member or collaborator count",
+          "status": "RESOLVED",
+          "first_seen_round": 3,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:4eb88a29da3728bbcd85b11c588cff8ab6d7991fe241bdf09bdc07df2ee86beb",
+          "file": "plugins/sdlc/bin/pr-gate.js",
+          "category": "correctness",
+          "severity": "LOW",
+          "title": "Gate 2 can drop a judgment finding from the last run without anyone verifying it",
+          "summary_normalized": "gate 2 can drop a judgment finding from the last run without anyone verifying it",
+          "status": "RESOLVED",
+          "first_seen_round": 3,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:6638ada3a0189df2aaec7164feab019a8ac5465d6a5a000528cba0359d94b1bf",
+          "file": "plugins/sdlc/bin/pr-gate.js",
+          "category": "correctness",
+          "severity": "LOW",
+          "title": "When Gate 2 runs under a different GitHub account, a person's dismissal is ignored",
+          "summary_normalized": "when gate 2 runs under a different github account a person s dismissal is ignored",
+          "status": "RESOLVED",
+          "first_seen_round": 3,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:30ea2026f3e571e291b1b6f681b2d4129e1d032134c768056b060058a3b43bf5",
+          "file": "plugins/sdlc/bin/test/run-pr-gate-tests.sh",
+          "category": "test-coverage",
+          "severity": "LOW",
+          "title": "Two of this round's new behaviours have no working test",
+          "summary_normalized": "two of this round s new behaviours have no working test",
+          "status": "RESOLVED",
+          "first_seen_round": 3,
+          "reopen_count": 0,
+          "self_inflicted": false
+        }
+      ]
     }
   ],
   "counters": {
-    "consecutive_clean_rounds": 0,
+    "consecutive_clean_rounds": 1,
     "reopen_events": 0
   }
 }

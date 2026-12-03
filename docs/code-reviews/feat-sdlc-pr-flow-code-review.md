@@ -1,6 +1,6 @@
 # Code Review: feat-sdlc-pr-flow
 
-**Verdict:** 🚫 BLOCKED
+**Verdict:** ✅ APPROVED
 
 | | |
 | - | - |
@@ -749,6 +749,84 @@ If someone deleted the `ctx.tree !== opts.tree` check, or stopped criteriaChecks
 - [ ] LOW-003: Gate 2 can drop a judgment finding from the last run without anyone verifying it — `plugins/sdlc/bin/pr-gate.js:397`
 - [ ] LOW-004: When Gate 2 runs under a different GitHub account, a person's dismissal is ignored — `plugins/sdlc/bin/pr-gate.js:392`
 - [ ] LOW-005: Two of this round's new behaviours have no working test — `plugins/sdlc/bin/test/run-pr-gate-tests.sh:464`
+
+---
+
+## Review Round 4
+
+| | |
+| - | - |
+| **Engineer Reviewer** | @clafollett |
+| **Agent Reviewers** | `native /code-review` — opus (xhigh) |
+| **SDLC Version** | 1.4.1 |
+| **Reviewed SHA** | `85693b1fe7ce99e96f1d030eca0dc51e5f01da63` |
+| **Gate Status** | LOCKED — ready for Gate 2 (PR peer review) |
+| **Tier** | DEEP (classifier) · model-by-review-tier: off (native engine) |
+| **Routing** | classifier globs — no judgment re-route |
+| **Verdict** | ✅ APPROVED |
+| **Date** | 2026-12-02 |
+
+### Summary
+
+Fix round for round 3 (7 findings): all resolved, test fixes verified by mutation. Clean: 2 new LOW (a second GitHub account cannot clear the first account's verified gate2 thread; the thread_run written for a kept finding has no test).
+
+### Acceptance-Criteria Conformance
+
+skipped — no ticket key resolvable from the branch
+
+### Findings Overview
+
+| Severity | In Scope | Out of Scope |
+| - | - | - |
+| 🔴 CRITICAL | 0 | 0 |
+| 🟠 HIGH | 0 | 0 |
+| 🟡 MEDIUM | 0 | 0 |
+| 🟢 LOW | 2 | 0 |
+| ℹ️ INFO | 0 | 0 |
+
+### In Scope Findings
+
+#### 🟢 LOW-001: When Gate 2 runs under a second GitHub account, a judgment thread the first account opened can never be cleared, even after the judge ver…
+
+**Domains:** [native] · **Category:** correctness
+**Location:** `plugins/sdlc/bin/pr-gate.js:341`
+
+When Gate 2 runs under a second GitHub account, a judgment thread the first account opened can never be cleared, even after the judge verifies the fix. priorJudgment (line 390) now reads open gate2 threads from any trusted author, but threadsCheck (line 341) and syncThreads (pr-threads.js:147) still act only on threads the signed-in user started. So the verified thread is never resolved, it still counts as unresolved, and a carried-forward finding gets a second thread. Fix: use the same `author === me || TRUSTED` rule in threadsCheck's exemption and in syncThreads' gate2 matching, so a verified gate2 thread is resolved, and an open one is kept, whoever started it.
+
+Account A runs gate2 and drift finding K gets thread GA at src/app.js:7. Account B (a MEMBER) runs gate2 after the fix, and the judge lists K in verified. Probe run in a scratch copy of the suite: result FAIL, threads.resolved is [], and the threads check reports '1 unresolved: teammate on src/app.js:7'. On the next run K is back in prior from GA and has to be verified again. If instead the judge neither repeats nor verifies K, B posts a second thread for K on the same line. It fails closed, and the same FAIL happened before this round, so this is a nit.
+
+**Recommendation:** use the same `author === me || TRUSTED` rule in threadsCheck's exemption and in syncThreads' gate2 matching, so a verified gate2 thread is resolved, and an open one is kept, whoever started it.
+
+#### 🟢 LOW-002: The core of this round's P5 fix has no test: the thread_run written into the record for a finding kept on an older run's thread
+
+**Domains:** [native] · **Category:** test-coverage
+**Location:** `plugins/sdlc/bin/test/run-pr-gate-tests.sh:377`
+
+The core of this round's P5 fix has no test: the thread_run written into the record for a finding kept on an older run's thread. Replacing `threadRun.get(f.key) ?? run` with `run` at pr-gate.js:520 still passes all 76 cases. The new case writes thread_run into the record fixture by hand, and no case checks the thread_run of the record gate2 posts. Fix: add a case with one earlier gate2 record (so this run is 2) and an open thread from the signed-in user at round 1, post a judgment that re-reports its key, and assert that the posted gate2 record's finding has thread_run 1.
+
+Suppose a later change always writes thread_run = run. K is kept on T1 (round 1) at run 2, so record 2 says thread_run 2. A person resolves T1 to dismiss K. At run 3 the resolved set holds K@1 but the lookup asks for K@2, so K is carried forward and Gate 2 FAILs on a finding the person dismissed. The suite stays green: I applied this mutation and still got 76/76.
+
+**Recommendation:** add a case with one earlier gate2 record (so this run is 2) and an open thread from the signed-in user at round 1, post a judgment that re-reports its key, and assert that the posted gate2 record's finding has thread_run 1.
+
+### Advisory Findings
+
+- [LOW] LOW-001: When Gate 2 runs under a second GitHub account, a judgment thread the first account opened can never be cleared, even after the judge ver… — `plugins/sdlc/bin/pr-gate.js:341`
+- [LOW] LOW-002: The core of this round's P5 fix has no test: the thread_run written into the record for a finding kept on an older run's thread — `plugins/sdlc/bin/test/run-pr-gate-tests.sh:377`
+
+### Action Items
+
+#### Must Fix (blocks merge)
+
+- None
+
+#### Should Fix
+
+- None
+
+#### Consider
+
+- [ ] LOW-001: When Gate 2 runs under a second GitHub account, a judgment thread the first account opened can never be cleared, even after the judge ver… — `plugins/sdlc/bin/pr-gate.js:341`
+- [ ] LOW-002: The core of this round's P5 fix has no test: the thread_run written into the record for a finding kept on an older run's thread — `plugins/sdlc/bin/test/run-pr-gate-tests.sh:377`
 
 ---
 
