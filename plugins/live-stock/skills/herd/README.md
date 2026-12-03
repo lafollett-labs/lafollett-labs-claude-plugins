@@ -77,7 +77,7 @@ Every script prints one JSON object; exit 2 means `{error}`.
 | `bin/herd-env.js` | `check`: preflight of sdlc scripts, tools (`gh`, `git`, `node`, `herdr`), `HERDR_ENV`, GitHub login, run directory and config |
 | `bin/herd-watch.js` | `snapshot`: live lane, agent, PR and review-request state. `wait`: block until an event needs the conductor, including a lane's review round finishing (its own `<key slug>-findings-ledger.json` gains a round), a PR's head checks finishing, and the base branch's CI finishing at a pinned merge commit. It backs off its GitHub polls when gh reports a rate limit |
 | `bin/herd-pr.js` | `ready`: merge verdict (`ready`, `wait`, `hold`, `blocked`). `merge`: head-SHA-guarded merge with the project's `merge_method`, or a queued auto-merge where a merge queue is required. `rerequest`: re-request a reviewer, keeping the current ones |
-| `bin/herd-lane.js` | `start`: worktree, session and first prompt; adopts the story's existing branch, its worktree, or a clean worktree elsewhere (moved to the lane path). `restart`: fresh or resumed session in a lane's pane. `close`: exit and remove the worktree only when cleanup classifies it safe |
+| `bin/herd-lane.js` | `start`: worktree, session and first prompt; adopts the story's existing branch, its worktree, or a clean worktree elsewhere (moved to the lane path). `restart`: fresh or resumed session in a lane's pane. `adopt`: takes back a lane herdr restored unnamed after a restart. Each writes the lane's deny rules, model and effort into the worktree's `.claude/settings.local.json` (kept out of git through `info/exclude`), so a lane relaunched without herd's flags keeps its guardrails. `close`: exit and remove the worktree only when cleanup classifies it safe |
 | `bin/herd-refresh.js` | `run`: the marketplace and plugin updates through the claude CLI, then `/reload-plugins` to each idle or working pane (it queues), the conductor's own pane last |
 | `bin/herd-usage.js` | A lane's input, cache-write, cache-read and output tokens and assistant turns, in total and by model, from its Claude Code transcripts and their subagents. Tokens only, no prices |
 
@@ -122,6 +122,7 @@ bash bin/test/run-herd-refresh-tests.sh
 | `projects.<short>.main_ci` | Optional, default `true`. `false` when the base branch runs no CI: a merge finishes the story at once instead of waiting for a CI run. With `true`, a merge whose commit has no CI run 15 minutes later parks the row for you |
 | `review_request_authors` | GitHub logins whose review requests herd adds to the stand-in's list |
 | `defaults.max_lanes`, `lane_model`, `lane_effort` | Lane cap, and the model and effort a lane gets when herd passes none. Leave the model or effort out to let lanes follow your Claude Code settings |
+| `defaults.lane_deny_extra` | Optional list of permission rules each lane denies on top of the built-in push guards, such as `["Bash(gh pr merge*)"]` |
 | `defaults.lane_compact_window` | Optional token count each lane gets as `CLAUDE_CODE_AUTO_COMPACT_WINDOW` through its `--settings`, overriding your own value for lanes only. Absent: lanes follow your settings |
 
 ## Related skills

@@ -52,6 +52,7 @@ Run a work plan's stories as lanes until the run file's Done-when holds. herd de
 | `node <skill-dir>/bin/herd-pr.js rerequest --pr <project>#<n> --user <login>` | Re-request a reviewer, keeping every current one |
 | `node <skill-dir>/bin/herd-lane.js start --lane <n> --project <p> --key <KEY> --branch <b> [--base <ref>] [--model m] [--effort e] < prompt` | Worktree (new, or the story's existing branch or worktree adopted), session, first prompt. Without `--base` it cuts a new branch from origin/HEAD's branch and records `branch.<b>.sdlc-base`; `base` is the ref it cut from, or null when it adopted the branch |
 | `node <skill-dir>/bin/herd-lane.js restart --lane <n> [--pane <id>] [--resume <uuid>] [--model m] [--effort e] < prompt` | Fresh or resumed session in the lane's pane |
+| `node <skill-dir>/bin/herd-lane.js adopt --lane <n> --session <newest session> [--model m] [--effort e]` | Take back a lane herdr restored: writes the lane settings and names the pane, then `present` or `renamed` (it already runs the lane flags) or `relaunched` (any other: a running turn is interrupted, then `/exit` and the lane flags with `--resume`); `present` and `renamed` carry the pane's `status`, `relaunched` reports `idle` once claude is up; every result carries `pane_id`; never prompts |
 | `node <skill-dir>/bin/herd-lane.js close --lane <n> --project <p> --key <KEY> --pr <n>` | Exit and remove the worktree, only when worktree-cleanup classifies it `safe` |
 | `node <skill-dir>/bin/herd-refresh.js run [--marketplace <name>]` | `claude plugin marketplace update` and `claude plugin update` for each of its installed plugins, then `/reload-plugins` sent to each idle or working herdr Claude pane with an empty prompt (a working one queues it; blocked panes and drafts skipped), this session's pane last; `panes[]` gives each result |
 | `node <skill-dir>/bin/herd-usage.js --session <uuid> [--session <uuid>]...` | A lane's tokens (input, cache write, cache read, output) and assistant turns, in total and by model, subagents included |
@@ -100,9 +101,10 @@ for row in run.lanes where row.State not in (queued, closed):
     pr.state == MERGED                                   -> merged
     pr.state == CLOSED                                   -> parked; Hold "PR closed unmerged"; escalate (Escalate table)
     pr.state == OPEN                                     -> pr-open
-    snap.lanes[row.Lane].status == gone                  -> route as lane_gone (Event routing)
     else                                                 -> row.State
   if state != row.State: set it and log the correction in Decisions
+  if row.State not in (finishing, parked, finished, merged) and snap.lanes[row.Lane].status == gone: route as lane_gone (Event routing)
+  if row has a Hold "<KEY> adopted (...)": Adopted Hold (Lane restart)
   if state == merged and main_ci is false: Main green (below)
   elif state == merged or (state == parked and the row has a "<KEY> base CI" Hold):
     (base, sha) = (pr.baseRefName, pr.mergeCommit.oid)
@@ -133,7 +135,7 @@ Main green:
   clear the row's "<KEY> base CI" Hold if it has one
   finish(row) per references/finish.md     # sets finishing, then closed, finished (lane kept) or parked; finish closes the lane
   remove <project>:<base>@<sha> from Watch CI if it is there
-  tell dependent lanes (lane-prompts "merge main") and clear their holds
+  tell dependent lanes (lane-prompts "merge main") and clear their dependency holds
 Park on main:
   State parked; Hold "<KEY> base CI <status> for <sha>" (unparks when the pinned commit's CI succeeds); keep the pin
   add it to the "For <stand-in>" list; escalate once (Escalation message)
@@ -213,6 +215,7 @@ The first matching row wins. For `lane_settled`, match on what the lane's last r
 
 | Event | Condition | Action |
 | - | - | - |
+| `lane_settled` | row has a Hold "<KEY> adopted (...)" | Adopted Hold (Lane restart) |
 | `lane_blocked` | any | Answer per [references/gate-answers.md](references/gate-answers.md), or escalate |
 | `review_round` | any | Judge convergence from `ledger` (Model routing: Not converging) |
 | `lane_settled` | lane reports Gate 1 review started | State reviewing; answer any gate per gate-answers |
@@ -222,7 +225,8 @@ The first matching row wins. For `lane_settled`, match on what the lane's last r
 | `lane_settled` | lane reports its announcement could not be posted | Hold "<KEY> announcement not posted" (unparks when the stand-in fills the row's Announcement or clears the Hold; Reconcile then runs Merge); escalate (Escalation message) |
 | `lane_settled` | lane finished a fix | For each entry `c` of `herd-pr.js ready`'s `checks.changes_requested.by` whose findings the fix answers: `herd-pr.js rerequest --pr <row.PR> --user <c.login>`; log `rerequest \| <KEY> \| <c.login> \| after review <c.review_id>` |
 | `lane_gone` | row State queued or parked | Ignore |
-| `lane_gone` | otherwise | One `restart --pane <pane> --resume <newest session>` with lane-prompts "resume"; if that fails, State parked with a Hold "lane lost" |
+| `lane_gone` | otherwise | Adopt (Lane restart) |
+| `agent_new` | not a lane in the run file, and a lane is gone | Reconcile |
 | `agent_new` | not a lane in the run file | Ignore |
 | `pr_opened` | branch belongs to a lane | Set PR, `pr-open`; Announcement = `off` when the project is not Slack on |
 | `pr_change` | a `changes[]` entry with field `approved_by`, `sha`, `status` or `resolved` | Merge (below) |
@@ -231,7 +235,7 @@ The first matching row wins. For `lane_settled`, match on what the lane's last r
 | `pr_checks` | PR of a lane row | Merge (below); `failed` or `incomplete` reaches the lane through the verdict's reasons |
 | `review_request` | allowlisted author | Add to the run file's "For <stand-in>" list; never approve |
 | `ci_done` | `success` on a `<project>:<base>@<sha>` pinned for a merged row, or for a row parked on that commit's Hold | Main green (Reconcile) |
-| `ci_done` | `success` on another ref a lane waits for | Tell dependent lanes (lane-prompts "merge main"); clear the hold |
+| `ci_done` | `success` on another ref a lane waits for | Tell dependent lanes (lane-prompts "merge main"); clear the dependency hold |
 | `ci_done` | `failed` or `canceled` on a pinned base commit for a merged row | Park on main (Reconcile), with the failed runs in the escalation |
 | `ci_done` | `none` on a pinned base commit for a merged row | Park on main (Reconcile) with status "no CI run" when the PR merged > 15 min ago, else nothing; the `heartbeat` Reconcile asks again |
 | `ci_done` | `failed`, `canceled` or `none` on another watched ref, pinned or not | Escalate once with the failed runs; leave the dependent lanes' holds as they are |
@@ -301,9 +305,49 @@ Close the lane:
 
 | Situation | Command |
 | - | - |
+| Lane gone after a herdr or laptop restart (herdr restored its pane unnamed) | Adopt (below) |
 | Lane gone (crash, exit, pane reset) with work left | `restart --lane <n> --pane <pane> --resume <newest session>` with lane-prompts "resume" |
 | Lane wedged: status `unknown`, or idle and not answering prompts | `restart --lane <n>` with lane-prompts "fresh restart" |
 | Stand-in wants the same conversation back | `restart --lane <n> --resume <newest session>` |
+
+Adopt:
+
+```text
+r = herd-lane.js adopt --lane <n> --session <newest session> --model <row model> --effort <row effort>
+if r.pane_id: set the row's Session cell pane id to r.pane_id
+tries = the n of a "(retry n)" Hold the row held, else 0
+if r.error and `herdr agent get <n>` shows it working or blocked and tries < 3:
+  Hold "<KEY> adopted (retry <tries + 1>) since <now>"
+elif r.error:
+  restart --lane <n> --pane <the row's pane> --resume <newest session> with lane-prompts "resume"
+  if that fails:
+    State parked; Hold "<KEY> lane lost: <error>" (unparks when the stand-in restarts the lane or clears it)
+    add it to the "For <stand-in>" list; escalate once (Escalation message)
+else:
+  match r.status:
+    working     -> nothing; its next settle routes as usual
+    blocked     -> answer per gate-answers
+    unknown     -> Hold "<KEY> adopted (unknown) since <now>"
+    idle | done -> lane-prompts "adopted"; Hold "<KEY> adopted (asked) since <now>"
+```
+
+A row has at most one "<KEY> adopted" Hold; setting one replaces it. Its lane still gets every other prompt.
+
+Adopted Hold (from a `lane_settled` on the row, or Reconcile):
+
+```text
+match the Hold:
+  "(retry n)" -> on lane_settled, or once older than 5 min: drop it; Adopt
+  "(unknown)" -> lane idle or done: drop it; lane-prompts "adopted"; Hold "<KEY> adopted (asked) since <now>"
+                 still unknown and older than 5 min: drop it; restart --lane <n> --resume <newest session> with lane-prompts "resume"
+  "(asked)"   -> on lane_settled (the reply):
+                   drop it
+                   route the report through the lane_settled rows, skipping each row whose effect the run file
+                     already records (PR, Announcement, State, a rerequest logged for that review)
+                   if row State == pr-open: Merge, unless routing ran it
+                   elif no prompt was sent and row State in (implementing, reviewing): lane-prompts "resume"
+                 on Reconcile, lane idle or done and Hold older than 10 min: lane-prompts "adopted" again; set its since to now
+```
 
 Every restart passes the row's model and effort as `--model` and `--effort`, fills `<reviewers-flag>` from the row's reviewers, and appends `r.session_id` to the row's Session cell, also when it exits 2 with one; then read the pane and answer per gate-answers before sending the prompt again. `restart` refuses a lane that is working or blocked; answer or interrupt it first.
 

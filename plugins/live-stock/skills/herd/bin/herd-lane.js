@@ -6,6 +6,7 @@
  * Usage (the prompt is read from stdin for start and restart):
  *   node herd-lane.js start   --lane <name> --project <short> --key <KEY> --branch <b> [--base <ref>] [--model <m>] [--effort <e>]
  *   node herd-lane.js restart --lane <name> [--pane <pane_id>] [--resume <uuid>] [--model <m>] [--effort <e>]
+ *   node herd-lane.js adopt   --lane <name> --session <uuid> [--model <m>] [--effort <e>]
  *   node herd-lane.js close   --lane <name> --project <short> --key <KEY> --pr <n>
  *
  * KEY     = #42, 42 or a story code (LT-02), read by sdlc's git-conventions.js key --anchored; its key_slug (42 | LT-02)
@@ -36,6 +37,19 @@
  *         error without it. claude gets --resume <uuid> or a new --session-id; then the prompt is sent.
  *         Prints { lane, pane_id, pane_source: agent|flag, session_id, resumed }. A failure after the old session exited
  *         exits 2 with { error, ...those fields } (session_id is the id claude was started or resumed with).
+ * Lane settings: start, restart and adopt also merge the lane settings into the worktree's .claude/settings.local.json
+ *         (deny rules unioned, the compact window, model and modelSettings.<model>.effortLevel ours, other keys kept) and
+ *         keep that file and .claude/scratch/ (lane drafts) out of git through the common dir's info/exclude, so a relaunch without --settings (a herdr
+ *         restore, a manual claude -r) keeps the deny rules. defaults.lane_deny_extra adds rules to the built-in list.
+ * adopt   takes the lane back after a herdr restore: the lane's own agent, else the pane whose agent session is
+ *         --session, which is renamed to the lane. The settings file is written first (Claude Code reloads it in a
+ *         running session). Then: claude runs with --settings and --permission-mode auto and without
+ *         --dangerously-skip-permissions → "present" (already named) or "renamed", with the pane's status; else a working or
+ *         blocked turn is interrupted (esc, then wait for idle; interrupted = its status), an unknown one gets esc, and claude is
+ *         started again with the lane flags and --resume <session> ("relaunched", status idle). Never prompts.
+ *         Prints { lane, pane_id, session_id, action, status, interrupted?, settings_file }.
+ *         The settings file also sets permissions.disableBypassPermissionsMode; it cannot set auto mode (Claude Code
+ *         ignores defaultMode there), which only the lane flags give.
  * close   reads the PR (gh pr view <n> -R <repo> --json state,headRefOid) and its commits (repos/<repo>/pulls/<n>/commits),
  *         fetches refs/pull/<n>/head from origin when the head commit is not local, asks worktree-cleanup.js classify
  *         for a verdict and, only on "safe", exits the lane and removes its workspace. Prints { lane, closed: true, worktree } | { lane, closed: true, already_gone: true }
@@ -118,16 +132,92 @@ const LANE_DENY = [
   'Bash(git push *:refs/heads/main*)', 'Bash(git push *--force*)', 'Bash(git push * -f*)', 'Bash(git push *+*)',
 ];
 
-// The lane --settings JSON: the deny rules, plus the compact window when the config sets one.
+// A permission rule: a tool name, optionally with a parenthesized specifier. A malformed one could void the file.
+const RULE = /^[A-Za-z][\w-]*(\(.+\))?$/;
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+// The lane settings: the deny rules (built-in plus defaults.lane_deny_extra), and the compact window when the config sets one.
 function laneSettings(defaults) {
   const window = defaults.lane_compact_window;
   if (window !== undefined && !(Number.isInteger(window) && window > 0)) {
     throw new HerdError('defaults.lane_compact_window must be a positive integer');
   }
-  return JSON.stringify({
-    permissions: { deny: LANE_DENY },
+  const extra = defaults.lane_deny_extra === undefined ? [] : defaults.lane_deny_extra;
+  if (!Array.isArray(extra) || !extra.every((r) => typeof r === 'string' && RULE.test(r.trim()))) {
+    throw new HerdError('defaults.lane_deny_extra must be a list of permission rules, such as "Bash(gh pr merge*)"');
+  }
+  return {
+    permissions: { deny: [...new Set([...LANE_DENY, ...extra.map((r) => r.trim())])], disableBypassPermissionsMode: 'disable' },
     ...(window === undefined ? {} : { env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(window) } }),
-  });
+  };
+}
+
+const SETTINGS_FILE = '.claude/settings.local.json';
+const SCRATCH_DIR = '.claude/scratch/'; // lane drafts that must survive a reboot (lane-prompts)
+
+// Merge the lane settings into <root>/.claude/settings.local.json and keep it out of git; returns the file's path.
+// gitDir is any directory in the repo (a new worktree may not answer git yet).
+function persistSettings(root, gitDir, settings, { model, effort }) {
+  const file = path.join(root, ...SETTINGS_FILE.split('/'));
+  let cur = {};
+  if (fs.existsSync(file)) {
+    try {
+      cur = JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch {
+      throw new HerdError(`${file} is not valid JSON; fix or remove it, then retry`);
+    }
+    if (!isObj(cur)) throw new HerdError(`${file} is not a JSON object; fix or remove it, then retry`);
+  }
+  const perms = isObj(cur.permissions) ? cur.permissions : {};
+  const out = { ...cur, permissions: { ...perms, ...settings.permissions,
+    deny: [...new Set([...(Array.isArray(perms.deny) ? perms.deny : []), ...settings.permissions.deny])] } };
+  if (settings.env) out.env = { ...(isObj(cur.env) ? cur.env : {}), ...settings.env };
+  if (model) out.model = model;
+  if (model && effort) {
+    const ms = isObj(cur.modelSettings) ? cur.modelSettings : {};
+    out.modelSettings = { ...ms, [model]: { ...(isObj(ms[model]) ? ms[model] : {}), effortLevel: effort } };
+  } else if (effort) {
+    out.effortLevel = effort; // no model to key it by
+  }
+  if (git(gitDir, ['ls-files', '--error-unmatch', SETTINGS_FILE]).status === 0) {
+    throw new HerdError(`${SETTINGS_FILE} is tracked in git; untrack it so lane settings never reach a commit`);
+  }
+  // What the project does not ignore goes in the shared info/exclude, never in .gitignore.
+  for (const entry of [SETTINGS_FILE, SCRATCH_DIR]) {
+    const ignored = git(gitDir, ['check-ignore', '-q', entry]).status;
+    if (ignored === 0) continue;
+    if (ignored !== 1) throw new HerdError(`git check-ignore failed in ${gitDir}`);
+    const common = git(gitDir, ['rev-parse', '--git-common-dir']);
+    if (common.status !== 0) throw new HerdError(`git rev-parse --git-common-dir failed in ${gitDir}`);
+    const exclude = path.join(path.resolve(gitDir, common.stdout.trim()), 'info', 'exclude');
+    const text = fs.existsSync(exclude) ? fs.readFileSync(exclude, 'utf8') : '';
+    if (text.split('\n').includes(entry)) continue;
+    fs.mkdirSync(path.dirname(exclude), { recursive: true });
+    fs.appendFileSync(exclude, `${text && !text.endsWith('\n') ? '\n' : ''}${entry}\n`);
+  }
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, `${JSON.stringify(out, null, 2)}\n`);
+  fs.renameSync(tmp, file);
+
+  return file;
+}
+
+// The lane worktree root of a pane's cwd: a linked worktree, never a main checkout.
+function worktreeRoot(cwd) {
+  const r = typeof cwd === 'string' && cwd ? git(cwd, ['rev-parse', '--show-toplevel', '--git-dir', '--git-common-dir']) : { status: 1 };
+  if (r.status !== 0) throw new HerdError(`pane cwd ${cwd} is not in a git worktree`);
+  const [top, gitDir, common] = r.stdout.trim().split('\n');
+  const real = (p) => { const a = path.resolve(cwd, p); return fs.existsSync(a) ? fs.realpathSync(a) : a; };
+  if (real(gitDir) === real(common)) {
+    throw new HerdError(`pane cwd ${cwd} is a main checkout, not a lane worktree; lane settings go only in a lane's worktree`);
+  }
+  return top;
+}
+
+function persistAt(cwd, settings, lm) {
+  const root = worktreeRoot(cwd);
+  return persistSettings(root, root, settings, lm);
 }
 
 // Flag, then config; with neither, the flag is left off and the lane follows the engineer's Claude Code settings.
@@ -136,7 +226,7 @@ function laneModel(opts, defaults) {
 }
 
 function startClaude(lane, pane, { settings, model, effort, resume, session = resume || crypto.randomUUID() }) {
-  herdr(['agent', 'start', lane, '--kind', 'claude', '--pane', pane, '--', '--permission-mode', 'auto', '--settings', settings,
+  herdr(['agent', 'start', lane, '--kind', 'claude', '--pane', pane, '--', '--permission-mode', 'auto', '--settings', JSON.stringify(settings),
     ...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : []),
     ...(resume ? ['--resume', resume] : ['--session-id', session])]);
   return session;
@@ -152,11 +242,24 @@ function getAgent(lane) {
   }
 }
 
-function exitLane(lane) {
-  herdr(['agent', 'prompt', lane, '/exit']);
+// Wait until the lane is idle or done.
+function waitSettled(lane) {
   const deadline = Date.now() + num('HERD_EXIT_TIMEOUT_MS', 30000);
-  while (getAgent(lane)) {
-    if (Date.now() > deadline) throw new HerdError(`lane ${lane} did not exit within the timeout`);
+  for (;;) {
+    const a = getAgent(lane);
+    if (!a) throw new HerdError(`lane ${lane} exited while being interrupted`);
+    if (a.agent_status === 'idle' || a.agent_status === 'done') return;
+    if (Date.now() > deadline) throw new HerdError(`lane ${lane} did not settle after an interrupt; it is ${a.agent_status}`);
+    sleep(num('HERD_POLL_MS', 1000));
+  }
+}
+
+// target: the lane name, or a pane id for an unnamed agent.
+function exitLane(target) {
+  herdr(['agent', 'prompt', target, '/exit']);
+  const deadline = Date.now() + num('HERD_EXIT_TIMEOUT_MS', 30000);
+  while (getAgent(target)) {
+    if (Date.now() > deadline) throw new HerdError(`lane ${target} did not exit within the timeout`);
     sleep(num('HERD_POLL_MS', 1000));
   }
 }
@@ -303,6 +406,8 @@ function start(opts) {
       const set = git(proj.checkout, ['config', `branch.${opts.branch}.sdlc-base`, baseBranch(base)]);
       if (set.status !== 0) throw new HerdError(`git config branch.${opts.branch}.sdlc-base failed: ${(set.stderr || '').trim().split('\n')[0]}`);
     }
+    // The worktree's own index and ignore rules when it answers git; a just-created one may not yet.
+    persistSettings(wt, git(wt, ['rev-parse', '--git-dir']).status === 0 ? wt : proj.checkout, settings, { model, effort });
     startClaude(lane, rec.pane_id, { settings, model, effort, session: rec.session_id });
     sendPrompt(lane, prompt);
   } catch (e) {
@@ -320,6 +425,7 @@ function restart(opts) {
   if (!config) throw new HerdError(errors[0]);
   const d = config.defaults || {};
   const settings = laneSettings(d);
+  const lm = laneModel(opts, d);
   const agent = getAgent(lane);
   let pane;
   let paneSource;
@@ -327,6 +433,7 @@ function restart(opts) {
     if (agent.agent_status === 'working' || agent.agent_status === 'blocked') {
       throw new HerdError(`lane ${lane} is ${agent.agent_status}; restart only an idle, done or wedged lane`);
     }
+    persistAt(agent.cwd, settings, lm);
     exitLane(lane);
     pane = agent.pane_id;
     paneSource = 'agent';
@@ -334,11 +441,12 @@ function restart(opts) {
     if (!opts.pane) throw new HerdError(`lane ${lane} is gone; pass --pane <pane_id> to start it again in its pane`);
     pane = opts.pane;
     paneSource = 'flag';
+    persistAt(herdr(['pane', 'get', pane]).pane.cwd, settings, lm);
   }
   // A failure after the old session exited still reports the new session and its pane, so the lane can be resumed.
   const rec = { lane, pane_id: pane, pane_source: paneSource, session_id: opts.resume || crypto.randomUUID(), resumed: Boolean(opts.resume) };
   try {
-    startClaude(lane, pane, { settings, ...laneModel(opts, d), resume: opts.resume, session: rec.session_id });
+    startClaude(lane, pane, { settings, ...lm, resume: opts.resume, session: rec.session_id });
     sendPrompt(lane, prompt);
   } catch (e) {
     if (!(e instanceof HerdError)) throw e;
@@ -346,6 +454,59 @@ function restart(opts) {
     return;
   }
   emit(rec);
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// True when the pane's claude runs with the lane's guardrails: --settings, auto mode, no permission bypass.
+function guarded(pane) {
+  const procs = (herdr(['pane', 'process-info', '--pane', pane]).process_info || {}).foreground_processes || [];
+  const isClaude = (p) => Array.isArray(p.argv) && (p.argv0 === 'claude' || path.basename(String(p.argv[0])) === 'claude'
+    || /\/claude\/versions\/[^/]+$/.test(String(p.argv[0])) || path.basename(String(p.argv[1] || '')) === 'claude'
+    || /@anthropic-ai\/claude-code\/cli\.js$/.test(String(p.argv[1] || '')));
+  const claude = procs.find(isClaude);
+  const argv = claude ? claude.argv : [];
+  return argv.includes('--settings') && !argv.includes('--dangerously-skip-permissions')
+    && argv.some((v, i) => v === '--permission-mode' && argv[i + 1] === 'auto');
+}
+
+function adopt(opts) {
+  const lane = laneName(opts);
+  if (!UUID.test(opts.session || '')) throw new HerdError(`--session must be the lane's newest session id, got "${opts.session}"`);
+  const session = opts.session;
+  const { config, errors } = loadConfig();
+  if (!config) throw new HerdError(errors[0]);
+  const d = config.defaults || {};
+  const settings = laneSettings(d);
+  const lm = laneModel(opts, d);
+  let agent = getAgent(lane);
+  const named = Boolean(agent);
+  if (!agent) {
+    agent = (herdr(['agent', 'list']).agents || []).find((a) => a && a.agent_session && a.agent_session.value === session);
+    if (!agent) throw new HerdError(`no herdr pane runs session ${session}; restart the lane with restart --pane <pane> --resume ${session}`);
+  }
+  const pane = agent.pane_id;
+  const rec = { lane, pane_id: pane, session_id: session };
+  try {
+    // Written first: a running session reloads it, so the deny rules hold whatever happens next.
+    rec.settings_file = persistAt(agent.cwd, settings, lm);
+    if (!named) herdr(['agent', 'rename', pane, lane]);
+    if (guarded(pane)) return emit({ ...rec, action: named ? 'present' : 'renamed', status: agent.agent_status });
+    // Unguarded: a working or blocked turn is interrupted and waited on; an unknown one gets esc; then /exit and a relaunch with --resume, which keeps the conversation.
+    if (agent.agent_status === 'working' || agent.agent_status === 'blocked') {
+      herdr(['agent', 'send-keys', lane, 'esc']);
+      rec.interrupted = agent.agent_status;
+      waitSettled(lane);
+    } else if (agent.agent_status === 'unknown') {
+      herdr(['agent', 'send-keys', lane, 'esc']); // clears a dialog herdr could not classify before /exit is typed
+    }
+    exitLane(lane);
+    startClaude(lane, pane, { settings, ...lm, resume: session });
+  } catch (e) {
+    emit({ error: e instanceof HerdError ? e.message : `internal error: ${e.message}`, ...rec }, 2); // the pane id lets restart retry there
+    return;
+  }
+  emit({ ...rec, action: 'relaunched', status: 'idle' });
 }
 
 // A PR head that is not local (a branch rebased or squashed away, a lane never fetched) comes from refs/pull/<n>/head.
@@ -395,12 +556,13 @@ function close(opts) {
 const COMMANDS = {
   start: { run: start, opts: ['lane', 'project', 'key', 'branch', 'base', 'model', 'effort'] },
   restart: { run: restart, opts: ['lane', 'pane', 'resume', 'model', 'effort'] },
+  adopt: { run: adopt, opts: ['lane', 'session', 'model', 'effort'] },
   close: { run: close, opts: ['lane', 'project', 'key', 'pr'] },
 };
 
 cli(() => {
   const [cmd, ...rest] = process.argv.slice(2);
   const c = COMMANDS[cmd];
-  if (!c) throw new HerdError('usage: herd-lane.js start|restart|close [options]');
+  if (!c) throw new HerdError('usage: herd-lane.js start|restart|adopt|close [options]');
   c.run(parseArgs(rest, c.opts));
 });
