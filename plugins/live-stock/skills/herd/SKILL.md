@@ -52,7 +52,7 @@ Run a work plan's stories as lanes until the run file's Done-when holds. herd de
 | `node <skill-dir>/bin/herd-pr.js rerequest --pr <project>#<n> --user <login>` | Re-request a reviewer, keeping every current one |
 | `node <skill-dir>/bin/herd-lane.js start --lane <n> --project <p> --key <KEY> --branch <b> [--base <ref>] [--model m] [--effort e] < prompt` | Worktree (new, or the story's existing branch or worktree adopted), session, first prompt. Without `--base` it cuts a new branch from origin/HEAD's branch and records `branch.<b>.sdlc-base`; `base` is the ref it cut from, or null when it adopted the branch |
 | `node <skill-dir>/bin/herd-lane.js restart --lane <n> [--pane <id>] [--resume <uuid>] [--model m] [--effort e] < prompt` | Fresh or resumed session in the lane's pane |
-| `node <skill-dir>/bin/herd-lane.js adopt --lane <n> --session <newest session> [--model m] [--effort e]` | Take back a lane herdr restored unnamed: writes the lane settings, then `renamed` (the pane already runs the lane flags), `relaunched` (idle: `/exit`, then the lane flags with `--resume`), `skipped` with its status (working or blocked), or `present`; never prompts |
+| `node <skill-dir>/bin/herd-lane.js adopt --lane <n> --session <newest session> [--model m] [--effort e]` | Take back a lane herdr restored: writes the lane settings and names the pane, then `present` or `renamed` (it already runs the lane flags), `relaunched` (idle: `/exit`, then the lane flags with `--resume`) or `unguarded` with its status (working or blocked); never prompts |
 | `node <skill-dir>/bin/herd-lane.js close --lane <n> --project <p> --key <KEY> --pr <n>` | Exit and remove the worktree, only when worktree-cleanup classifies it `safe` |
 | `node <skill-dir>/bin/herd-refresh.js run [--marketplace <name>]` | `claude plugin marketplace update` and `claude plugin update` for each of its installed plugins, then `/reload-plugins` sent to each idle or working herdr Claude pane with an empty prompt (a working one queues it; blocked panes and drafts skipped), this session's pane last; `panes[]` gives each result |
 | `node <skill-dir>/bin/herd-usage.js --session <uuid> [--session <uuid>]...` | A lane's tokens (input, cache write, cache read, output) and assistant turns, in total and by model, subagents included |
@@ -100,8 +100,8 @@ for row in run.lanes where row.State not in (queued, closed):
     row.State == finished                                -> finished    # close it if its lane is still open
     pr.state == MERGED                                   -> merged
     pr.state == CLOSED                                   -> parked; Hold "PR closed unmerged"; escalate (Escalate table)
-    pr.state == OPEN                                     -> pr-open
     snap.lanes[row.Lane].status == gone                  -> route as lane_gone (Event routing)
+    pr.state == OPEN                                     -> pr-open
     else                                                 -> row.State
   if state != row.State: set it and log the correction in Decisions
   if state == merged and main_ci is false: Main green (below)
@@ -216,6 +216,7 @@ The first matching row wins. For `lane_settled`, match on what the lane's last r
 | - | - | - |
 | `lane_blocked` | any | Answer per [references/gate-answers.md](references/gate-answers.md), or escalate |
 | `review_round` | any | Judge convergence from `ledger` (Model routing: Not converging) |
+| `lane_settled` | row has a Hold "<KEY> unguarded" | Adopt (Lane restart) before any other row |
 | `lane_settled` | lane reports Gate 1 review started | State reviewing; answer any gate per gate-answers |
 | `lane_settled` | lane reports a gate, question or step | Answer per gate-answers; send the next prompt from lane-prompts |
 | `lane_settled` | lane opened its PR | Set PR and `pr-open`; run the plan's `on opening a pull request`; Announcement = `off` when the project is not Slack on, else the report's Slack link; when Announcement is set, Merge (below), else send lane-prompts "post announcement" |
@@ -223,8 +224,8 @@ The first matching row wins. For `lane_settled`, match on what the lane's last r
 | `lane_settled` | lane reports its announcement could not be posted | Hold "<KEY> announcement not posted" (unparks when the stand-in fills the row's Announcement or clears the Hold; Reconcile then runs Merge); escalate (Escalation message) |
 | `lane_settled` | lane finished a fix | For each entry `c` of `herd-pr.js ready`'s `checks.changes_requested.by` whose findings the fix answers: `herd-pr.js rerequest --pr <row.PR> --user <c.login>`; log `rerequest \| <KEY> \| <c.login> \| after review <c.review_id>` |
 | `lane_gone` | row State queued or parked | Ignore |
-| `lane_gone` | otherwise | `adopt --lane <n> --session <newest session>` (Lane restart); on `renamed` or `relaunched` send lane-prompts "resume"; on `skipped` leave it, it is re-adopted when it settles; on an error, one `restart --pane <pane> --resume <newest session>` with lane-prompts "resume"; if that fails, State parked with a Hold "lane lost" |
-| `agent_new` | not a lane in the run file, and a lane is gone | Reconcile (it adopts the gone lanes) |
+| `lane_gone` | otherwise | Adopt (Lane restart) |
+| `agent_new` | not a lane in the run file, and a lane is gone | Reconcile |
 | `agent_new` | not a lane in the run file | Ignore |
 | `pr_opened` | branch belongs to a lane | Set PR, `pr-open`; Announcement = `off` when the project is not Slack on |
 | `pr_change` | a `changes[]` entry with field `approved_by`, `sha`, `status` or `resolved` | Merge (below) |
@@ -303,10 +304,21 @@ Close the lane:
 
 | Situation | Command |
 | - | - |
-| Lane gone after a herdr or laptop restart (herdr restored its pane unnamed) | `adopt --lane <n> --session <newest session>`, then lane-prompts "resume" when it reports `renamed` or `relaunched` |
+| Lane gone after a herdr or laptop restart (herdr restored its pane unnamed) | Adopt (below) |
 | Lane gone (crash, exit, pane reset) with work left | `restart --lane <n> --pane <pane> --resume <newest session>` with lane-prompts "resume" |
 | Lane wedged: status `unknown`, or idle and not answering prompts | `restart --lane <n>` with lane-prompts "fresh restart" |
 | Stand-in wants the same conversation back | `restart --lane <n> --resume <newest session>` |
+
+Adopt:
+
+```text
+r = herd-lane.js adopt --lane <n> --session <newest session> --model <row model> --effort <row effort>
+match r:
+  error                          -> restart --lane <n> --pane <pane> --resume <newest session> with lane-prompts "resume"
+                                    if that fails: State parked; Hold "lane lost"
+  present | renamed | relaunched -> clear any "<KEY> unguarded" Hold; if the lane is idle: lane-prompts "resume"
+  unguarded                      -> Hold "<KEY> unguarded"; answer gates only, no other prompt, until Adopt clears it
+```
 
 Every restart passes the row's model and effort as `--model` and `--effort`, fills `<reviewers-flag>` from the row's reviewers, and appends `r.session_id` to the row's Session cell, also when it exits 2 with one; then read the pane and answer per gate-answers before sending the prompt again. `restart` refuses a lane that is working or blocked; answer or interrupt it first.
 
