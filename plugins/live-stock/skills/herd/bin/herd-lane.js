@@ -181,11 +181,6 @@ function persistSettings(root, gitDir, settings, { model, effort }) {
   if (git(gitDir, ['ls-files', '--error-unmatch', SETTINGS_FILE]).status === 0) {
     throw new HerdError(`${SETTINGS_FILE} is tracked in git; untrack it so lane settings never reach a commit`);
   }
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify(out, null, 2)}\n`);
-  fs.renameSync(tmp, file);
-
   // What the project does not ignore goes in the shared info/exclude, never in .gitignore.
   for (const entry of [SETTINGS_FILE, SCRATCH_DIR]) {
     const ignored = git(gitDir, ['check-ignore', '-q', entry]).status;
@@ -199,16 +194,21 @@ function persistSettings(root, gitDir, settings, { model, effort }) {
     fs.mkdirSync(path.dirname(exclude), { recursive: true });
     fs.appendFileSync(exclude, `${text && !text.endsWith('\n') ? '\n' : ''}${entry}\n`);
   }
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, `${JSON.stringify(out, null, 2)}\n`);
+  fs.renameSync(tmp, file);
+
   return file;
 }
 
-// The worktree root of a pane's cwd.
 // The lane worktree root of a pane's cwd: a linked worktree, never a main checkout.
 function worktreeRoot(cwd) {
   const r = typeof cwd === 'string' && cwd ? git(cwd, ['rev-parse', '--show-toplevel', '--git-dir', '--git-common-dir']) : { status: 1 };
   if (r.status !== 0) throw new HerdError(`pane cwd ${cwd} is not in a git worktree`);
   const [top, gitDir, common] = r.stdout.trim().split('\n');
-  if (path.resolve(cwd, gitDir) === path.resolve(cwd, common)) {
+  const real = (p) => { const a = path.resolve(cwd, p); return fs.existsSync(a) ? fs.realpathSync(a) : a; };
+  if (real(gitDir) === real(common)) {
     throw new HerdError(`pane cwd ${cwd} is a main checkout, not a lane worktree; lane settings go only in a lane's worktree`);
   }
   return top;
@@ -393,7 +393,8 @@ function start(opts) {
       const set = git(proj.checkout, ['config', `branch.${opts.branch}.sdlc-base`, baseBranch(base)]);
       if (set.status !== 0) throw new HerdError(`git config branch.${opts.branch}.sdlc-base failed: ${(set.stderr || '').trim().split('\n')[0]}`);
     }
-    persistSettings(wt, proj.checkout, settings, { model, effort });
+    // The worktree's own index and ignore rules when it answers git; a just-created one may not yet.
+    persistSettings(wt, git(wt, ['rev-parse', '--git-dir']).status === 0 ? wt : proj.checkout, settings, { model, effort });
     startClaude(lane, rec.pane_id, { settings, model, effort, session: rec.session_id });
     sendPrompt(lane, prompt);
   } catch (e) {
@@ -448,7 +449,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function guarded(pane) {
   const procs = (herdr(['pane', 'process-info', '--pane', pane]).process_info || {}).foreground_processes || [];
   const isClaude = (p) => Array.isArray(p.argv) && (p.argv0 === 'claude' || path.basename(String(p.argv[0])) === 'claude'
-    || /\/claude\/versions\/[^/]+$/.test(String(p.argv[0])));
+    || /\/claude\/versions\/[^/]+$/.test(String(p.argv[0])) || path.basename(String(p.argv[1] || '')) === 'claude'
+    || /@anthropic-ai\/claude-code\/cli\.js$/.test(String(p.argv[1] || '')));
   const claude = procs.find(isClaude);
   const argv = claude ? claude.argv : [];
   return argv.includes('--settings') && !argv.includes('--dangerously-skip-permissions')
@@ -473,11 +475,11 @@ function adopt(opts) {
   const pane = agent.pane_id;
   // Written first: a running session reloads it, so the deny rules hold whatever happens next.
   const rec = { lane, pane_id: pane, session_id: session, settings_file: persistAt(agent.cwd, settings, lm) };
-  // Named, so herd-watch sees the lane again (settled, blocked) even when it cannot be relaunched yet.
-  if (!named) herdr(['agent', 'rename', pane, lane]);
-  if (guarded(pane)) return emit({ ...rec, action: named ? 'present' : 'renamed' });
-  if (agent.agent_status !== 'idle' && agent.agent_status !== 'done') return emit({ ...rec, action: 'unguarded', status: agent.agent_status });
   try {
+    // Named, so herd-watch sees the lane again (settled, blocked) even when it cannot be relaunched yet.
+    if (!named) herdr(['agent', 'rename', pane, lane]);
+    if (guarded(pane)) return emit({ ...rec, action: named ? 'present' : 'renamed' });
+    if (agent.agent_status !== 'idle' && agent.agent_status !== 'done') return emit({ ...rec, action: 'unguarded', status: agent.agent_status });
     exitLane(lane);
     startClaude(lane, pane, { settings, ...lm, resume: session });
   } catch (e) {

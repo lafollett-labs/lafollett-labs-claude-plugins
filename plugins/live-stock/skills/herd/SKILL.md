@@ -104,6 +104,7 @@ for row in run.lanes where row.State not in (queued, closed):
     pr.state == OPEN                                     -> pr-open
     else                                                 -> row.State
   if state != row.State: set it and log the correction in Decisions
+  if row has a Hold "<KEY> unguarded" and snap.lanes[row.Lane].status in (idle, done): Adopt (Lane restart)
   if state == merged and main_ci is false: Main green (below)
   elif state == merged or (state == parked and the row has a "<KEY> base CI" Hold):
     (base, sha) = (pr.baseRefName, pr.mergeCommit.oid)
@@ -216,7 +217,7 @@ The first matching row wins. For `lane_settled`, match on what the lane's last r
 | - | - | - |
 | `lane_blocked` | any | Answer per [references/gate-answers.md](references/gate-answers.md), or escalate |
 | `review_round` | any | Judge convergence from `ledger` (Model routing: Not converging) |
-| `lane_settled` | row has a Hold "<KEY> unguarded" | Adopt (Lane restart) before any other row |
+| `lane_settled` | row has a Hold "<KEY> unguarded" | Adopt (Lane restart) without its "resume" prompt, then route this event through the `lane_settled` rows below |
 | `lane_settled` | lane reports Gate 1 review started | State reviewing; answer any gate per gate-answers |
 | `lane_settled` | lane reports a gate, question or step | Answer per gate-answers; send the next prompt from lane-prompts |
 | `lane_settled` | lane opened its PR | Set PR and `pr-open`; run the plan's `on opening a pull request`; Announcement = `off` when the project is not Slack on, else the report's Slack link; when Announcement is set, Merge (below), else send lane-prompts "post announcement" |

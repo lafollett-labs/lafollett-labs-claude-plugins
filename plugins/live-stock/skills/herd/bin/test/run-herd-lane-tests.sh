@@ -754,6 +754,12 @@ printf '{"result":{"pane":{"pane_id":"w9:p2","cwd":"%s"}}}' "$CHECKOUT" > "$CASE
 run $RESTART --pane w9:p2
 check "restart refuses to write lane settings into the main checkout" 2 "/main checkout/.test(o.error)"
 
+newcase; start_routes; mkdir -p "$(dirname "$WT")"; g worktree add -q -b feat/42-x "$WT"; herdr_worktrees "$WT|"
+mkdir -p "$WT/.claude"; printf '{}' > "$WT/.claude/settings.local.json"; "$GIT" -C "$WT" add -f .claude/settings.local.json
+run $START
+check "start refuses a settings file the adopted branch tracks, checked in the lane worktree" 2 "/tracked/.test(o.error)"
+named "start with a tracked settings file starts no claude" not logged '"agent","start"'
+
 # --- adopt ---------------------------------------------------------------------
 SID=11111111-2222-3333-4444-555555555555
 ADOPT="adopt --lane lane-42 --session $SID"
@@ -811,6 +817,10 @@ adopt_case idle "$BARE"; route "agent get lane-42" "agent-idle.json,ERR:err-not-
 run $ADOPT
 check "adopt relaunches a named lane that runs without the lane flags" 0 "o.action === 'relaunched'"
 named "adopt of a named lane does not rename it" not logged '"agent","rename"'
+
+adopt_case working '["node","/usr/local/lib/node_modules/@anthropic-ai/claude-code/cli.js","--permission-mode","auto","--settings","{}"]'
+run $ADOPT
+check "adopt sees an npm-installed claude with the lane flags as guarded" 0 "o.action === 'renamed'"
 
 adopt_case working '["/Users/x/.local/share/claude/versions/2.1.3","--permission-mode","auto","--settings","{}"]'
 run $ADOPT
