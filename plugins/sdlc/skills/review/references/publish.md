@@ -19,13 +19,15 @@ A Gate 2 round never commits or pushes to the author's branch: its record is Ste
 review_branch = `git -C "{session.review_root}" rev-parse --abbrev-ref HEAD`    # the worktree's branch in worktree mode
 default_branch = `git -C "{session.review_root}" symbolic-ref --quiet --short refs/remotes/origin/HEAD` minus "origin/", else "main"
 session.review_committed = false; session.pushed_sha = null
-skip = "Gate 2 never commits to the author's branch" if session.gate == "Gate 2"
+skip = "the round is on PR #{session.thread_pr} ({session.round_url})" if output_path is null
+       else "Gate 2 never commits to the author's branch" if session.gate == "Gate 2"
        else "pasted code has no branch" if review_type == "Ad-hoc"
        else "HEAD is detached" if review_branch == "HEAD"
        else "{review_branch} is the default branch" if review_branch == default_branch
        else null
 
-if skip:
+if output_path is null: pass                         # persisted on the PR in Phase 6
+elif skip:
   📝 Review written to {output_path} — not committed ({skip})
 elif session.auto:                                  # unattended: commit + push the review doc without prompting
   🤖 Auto-resolved — committing + pushing the review doc to {review_branch} (auto)
@@ -49,7 +51,8 @@ if not skip and user_response == yes:
     session.review_committed = true
     session.pushed_sha = `git -C "{session.review_root}" rev-parse HEAD`
 
-review_file_url = "https://github.com/{session.repo}/blob/{session.pushed_sha}/{output_path relative to review_root}" if session.review_committed and session.repo else null
+review_file_url = session.round_url if output_path is null
+                  else "https://github.com/{session.repo}/blob/{session.pushed_sha}/{output_path relative to review_root}" if session.review_committed and session.repo else null
 ```
 
 ## Step 3.5 — AC-conformance progress comment (once per reviewed code)
@@ -58,7 +61,7 @@ Writes the Phase 5.5 result (`session.ac_results`) as the `ac-conformance` secti
 
 ```text
 # Bound before either step's guards: Step 3.6 dedupes on them even when Step 3.5 skips.
-session.rounds_now = (stdout of `node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/review-file.js" parse --file "{output_path}"`).rounds if session.review_committed else []
+session.rounds_now = (stdout of `node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/review-file.js" parse {session.review_args if output_path is null else '--file "' + output_path + '"'}`).rounds if session.review_committed else []
 prior_same = [r for r in session.rounds_now[:-1] if same_code(r.reviewed_sha, session.head_sha)]   # once-per-code dedupe: the on-disk review file is the only signal that survives fresh invocations
 
 if session.ticket_key is null OR session.ac_results is empty OR not session.review_committed:
@@ -104,7 +107,7 @@ post_comment(session.ticket_key, body, "bug-rca", session.auto, session.issue_nu
 ## Step 4 — PR comment + verdict (PR Reviews only)
 
 ```text
-if review_type != "PR Review": skip Step 4
+if review_type != "PR Review" or output_path is null: skip Step 4    # a round on the PR is already its summary review
 session.pr_comment_url = null
 
 if session.auto:

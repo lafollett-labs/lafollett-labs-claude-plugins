@@ -6,7 +6,7 @@
  * Usage:
  *   node review-file.js render   --file <path> [--root <dir>]          < round.json
  *   node review-file.js parse    --file <path>
- *   node review-file.js parse    --root <dir> --name <key_slug>
+ *   node review-file.js parse    --root <dir> --name <key_slug> [--pr auto|<N>]
  *   node review-file.js parse    --local <owner/repo> --pr <N> --name <key_slug>
  *   node review-file.js override --file <path>                         < override.json
  *   node review-file.js verdict                                        < findings.json
@@ -30,6 +30,11 @@
  *          --local/--pr/--name reads ~/.claude/sdlc/reviews/<owner>/<repo>/<name>-pr<N>-code-review.md (a Gate 2
  *          reviewer's own, never committed; keyed by PR, so two PRs for one ticket never share it). Both are empty
  *          when the file is absent and add { markdown_path, ledger_path }.
+ *          --pr adds the round records sdlc:review posted on the PR (<!-- sdlc:review-round --> markers by an OWNER,
+ *          MEMBER or COLLABORATOR; pr-threads.js writes them), merged with the committed file by round number, the
+ *          PR's record winning; those rounds carry url and source "pr". auto finds the branch's open PR in --root
+ *          (none → the committed file alone) and reports a gh failure as pr_error; a number fails closed. Adds { pr }.
+ *          Every round also carries ac_results: [{ n, text, verdict, evidence }] | null.
  *          Tolerates hand-written files from before this script existed.
  * override stdin: { round, reviewer, reason, findings: [{ id, title }] }. Inside that Gate 1 round, before the
  *          next round or the footer, inserts an "Overridden Findings" section and sets the round's Gate Status
@@ -593,6 +598,14 @@ function parseAdvisory(block) {
     .map((m) => ({ id: m[2], severity: m[1], title: m[3], location: m[4] }));
 }
 
+const AC_WORD = Object.fromEntries(Object.entries(AC_VERDICT).map(([k, v]) => [v, k]));
+function parseAc(block) {
+  const text = section(block, 'Acceptance-Criteria Conformance');
+  const rows = [...text.matchAll(/^\|\s*#(\d+)\s+(.*?)\s*\|\s*([^|]+?)\s*\|\s*(.*?)\s*\|\s*$/gm)];
+  return rows.length ? rows.map((m) => ({ n: Number(m[1]), text: m[2].replace(/\\\|/g, '|'), verdict: AC_WORD[m[3]] || m[3],
+    evidence: m[4].replace(/\\\|/g, '|') })) : null;
+}
+
 function parseRound(block, n, verdictText) {
   return {
     n,
@@ -604,6 +617,7 @@ function parseRound(block, n, verdictText) {
     counts: parseCounts(block),
     in_scope_findings: parseFindings(block),
     advisory: parseAdvisory(block),
+    ac_results: parseAc(block),
   };
 }
 
@@ -655,13 +669,58 @@ function gate1Of(rounds) {
   return { state, round: g.n, sha: g.reviewed_sha };
 }
 
+// The round records sdlc:review posted on the PR (pr-threads.js), as parse rounds. --pr auto finds the branch's open
+// PR in --root and reports a gh failure as pr_error; an explicit --pr N fails closed.
+function prRounds(opts) {
+  const lib = require('../../../bin/lib/github');
+  const cwd = opts.root;
+  let pr = opts.pr;
+  try {
+    if (pr === 'auto') {
+      const r = lib.gh(['pr', 'view', '--json', 'number,state'], { cwd });
+      if (r.status !== 0) return { pr: null, rounds: [], pr_error: null };       // no PR for this branch
+      const v = JSON.parse(r.stdout);
+      if (v.state !== 'OPEN') return { pr: null, rounds: [], pr_error: null };
+      pr = String(v.number);
+    }
+    const byN = new Map();
+    for (const rec of lib.records(pr, 'review-round', { cwd })) {
+      if (!Number.isInteger(rec.n) || rec.n < 1) continue;
+      byN.set(rec.n, {
+        n: rec.n, verdict: normalizeVerdict(rec.verdict), gate_status: rec.gate_status || null,
+        reviewed_sha: sha(rec.reviewed_sha || ''), engineer_reviewer: rec.engineer_reviewer || null,
+        sdlc_version: rec.sdlc_version || null, counts: rec.counts || { in: {}, out: {} },
+        in_scope_findings: rec.in_scope_findings || [], advisory: rec.advisory || [], ac_results: rec.ac_results || null,
+        url: rec.url || null, source: 'pr',
+      });
+    }
+    return { pr: Number(pr), rounds: [...byN.values()], pr_error: null };
+  } catch (e) {
+    if (opts.pr !== 'auto') throw new CliError(`cannot read PR #${pr}'s review records: ${e.message}`);
+    return { pr: null, rounds: [], pr_error: e.message };
+  }
+}
+
 function parse(opts) {
   let review;
+  if (opts.pr !== undefined && !opts.local) {
+    if (!/^(auto|[1-9]\d*)$/.test(opts.pr)) throw new CliError('--pr must be auto or a PR number');
+    if (!opts.root) throw new CliError('parse --pr needs --root');
+  }
   if (opts.file) {
     if (!fs.existsSync(opts.file)) throw new CliError(`no review file at ${opts.file}`);
     review = parseText(fs.readFileSync(opts.file, 'utf8'));
   } else {
-    review = parseStore(opts);
+    review = parseStore({ ...opts, pr: opts.local ? opts.pr : undefined });
+  }
+  let prInfo = null;
+  if (opts.pr !== undefined && !opts.local) {
+    prInfo = prRounds(opts);
+    const merged = new Map(review.rounds.map((r) => [r.n, r]));
+    for (const r of prInfo.rounds) merged.set(r.n, r);                         // the PR's record of a round wins
+    const rounds = [...merged.values()].sort((a, b) => a.n - b.n);
+    const latest = rounds.length ? rounds[rounds.length - 1] : null;
+    review = { ...review, rounds, latest, next_round: latest ? latest.n + 1 : 1 };
   }
   const { latest, rounds } = review;
   const gate1 = gate1Of(rounds);
@@ -669,7 +728,7 @@ function parse(opts) {
   const running = `This session uses SDLC ${SDLC_VERSION}.`;
   const version_advisories = { findings: null, gate2: null };
 
-  if (latest?.in_scope_findings.length && latest.sdlc_version !== SDLC_VERSION) {
+  if (latest?.in_scope_findings?.length && latest.sdlc_version !== SDLC_VERSION) {
     const source = latest.sdlc_version
       ? `Round ${latest.n} used SDLC ${latest.sdlc_version}.`
       : `Round ${latest.n}'s SDLC version is unknown.`;
@@ -687,7 +746,8 @@ function parse(opts) {
     }
   }
   const partial_rounds = rounds.filter((r) => isPartial(r.gate_status)).map((r) => r.n);
-  return { ...review, gate1, partial_rounds, version_advisories };
+  const pr = prInfo ? { pr: prInfo.pr, pr_error: prInfo.pr_error } : {};
+  return { ...review, gate1, partial_rounds, version_advisories, ...pr };
 }
 
 // --- gate2 ---------------------------------------------------------------------
@@ -772,6 +832,6 @@ function main() {
   }
 }
 
-module.exports = { CliError, verdict, parseText };
+module.exports = { CliError, verdict, parseText, numbered, gate1Of, SDLC_VERSION };
 
 if (require.main === module) main();

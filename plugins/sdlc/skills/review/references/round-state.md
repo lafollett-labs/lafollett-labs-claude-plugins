@@ -1,6 +1,6 @@
 # Round State
 
-Loaded by SKILL.md at Phase 2, after scope classification and gate detection. Binds the review paths, the round number and the Gate 1 state, checks the findings ledger, and checks the gate prerequisites before any PE is dispatched. `same_code` and `restore_stash()` are SKILL.md § Shared routines.
+Loaded by SKILL.md at Phase 2, after scope classification and gate detection. Binds `session.thread_pr`, the review paths, the round number and the Gate 1 state, checks the findings ledger, and checks the gate prerequisites before any PE is dispatched. `same_code` and `restore_stash()` are SKILL.md § Shared routines.
 
 ## Contents
 
@@ -26,7 +26,10 @@ read_review(args):
 
 ```text
 session.head_sha = `git -C "{session.review_root}" rev-parse HEAD`   # bound once; reused by Phases 3, 6, 7
-author = read_review(`--root "{session.review_root}" --name "{session.name}"`)   # the committed Gate 1 review on the reviewed branch
+session.thread_pr = (session.pr.number if review_type == "PR Review" and session.gate == "Gate 1"
+                     else session.base_pr if review_type == "Branch Diff" else null)   # the PR a Gate 1 round lives on (review-store.md)
+session.review_args = `--root "{session.review_root}" --name "{session.name}"` + (` --pr {session.thread_pr}` if session.thread_pr else "")
+author = read_review(session.review_args)        # the committed Gate 1 review, plus the round records on the PR
 session.gate1 = author.gate1             # the latest Gate 1 branch round: locked | overridden | open | none
 session.skip_rounds = join(author.partial_rounds, ",")   # Staged / Files / Folder / Ad-hoc round numbers: never a ledger gap
 session.gate1_skip_note = null
@@ -37,7 +40,7 @@ else:                                    # Gate 2: the reviewer's own rounds, un
   p = read_review(`--local "{session.repo}" --pr {session.pr.number} --name "{session.name}"`)   # keyed by PR
   session.ledger_path = null
   if author.version_advisories.gate2: ⚠️ {author.version_advisories.gate2}
-review_file = output_path = p.markdown_path       # Phase 6 renders here
+review_file = output_path = (null if session.gate == "Gate 1" and session.thread_pr else p.markdown_path)   # Phase 6 renders here; a PR round is posted instead
 session.prior   = p if p.rounds is non-empty else null
 session.round_n = p.next_round                    # 1 when no round exists; the numbering render uses when it appends
 ```
@@ -124,8 +127,10 @@ restate every open MEDIUM+ finding — severity, location, and why it genuinely 
 state plainly: "These are legitimate and unresolved. Override and accept them anyway?"
 require an explicit second confirmation + a one-line reason
 if not confirmed: return to remediate + re-review
-open = [{id: f.id, title: f.title} for f in read_review(`--file "{output_path}"`).latest.in_scope_findings if f.severity in [CRITICAL, HIGH, MEDIUM]]
-(o, ec) = `node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/review-file.js" override --file "{output_path}"` < {round: session.round_n, reviewer: session.reviewer_username, reason, findings: open}
+open = [{id: f.id, title: f.title} for f in read_review(`--file "{output_path}"` if output_path else session.review_args).latest.in_scope_findings if f.severity in [CRITICAL, HIGH, MEDIUM]]
+override = {round: session.round_n, reviewer: session.reviewer_username, reason, findings: open}
+(o, ec) = (`node "${CLAUDE_PLUGIN_ROOT}/bin/pr-threads.js" override --pr {session.thread_pr}` if session.thread_pr and not output_path
+           else `node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/review-file.js" override --file "{output_path}"`) < override
 if ec != 0: ❌ Error — override not recorded: {o.error}; return to remediate + re-review
-session.gate_status = o.gate_status     # "OVERRIDDEN — {reason}"; the round now holds its Overridden Findings section
+session.gate_status = o.gate_status     # "OVERRIDDEN — {reason}"; the round (file or PR record) now holds the override
 ```

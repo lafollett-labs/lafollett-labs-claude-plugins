@@ -8,7 +8,7 @@
 # Blank lines and lines starting with # are skipped.
 #   <ERE> <TAB> <exit code> <TAB> <response files, comma-separated, relative to STUB_GH_DIR>
 # Each matching call takes the route's next response; the last one repeats. "-" prints nothing; a
-# *.stderr file goes to stderr. With --jq/-q <expr>, a response is filtered through `jq -r <expr>`, as gh does.
+# *.stderr file goes to stderr. A response written <file>@<code> exits <code> instead of the route's exit code. With --jq/-q <expr>, a response is filtered through `jq -r <expr>`, as gh does.
 # Stdin is appended to $STUB_GH_LOG.stdin when the args read it (--input -, --body-file -, -F k=@-).
 # No route matches: "stub-gh: no route for: <args>" on stderr, exit 64.
 set -u
@@ -38,6 +38,7 @@ while IFS=$'\t' read -r re code resp || [ -n "${re:-}" ]; do
   echo $((k + 1)) > "$dir/.seen.$n"
   [ "$k" -lt "${#files[@]}" ] || k=$((${#files[@]} - 1))
   f="${files[$k]}"
+  case "$f" in *@[0-9]*) code="${f##*@}"; f="${f%@*}" ;; esac
   case "$f" in
     -) ;;
     *.stderr) cat "$dir/$f" >&2 ;;

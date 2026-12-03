@@ -14,7 +14,7 @@ Every sdlc skill reads one merged settings object, bound once per session by `lo
 {
   "pullRequest": { "reviewers": [], "draft": false },
   "slack": { "enabled": false, "channel": "" },
-  "review": { "engine": "native", "effort": "", "maxFindings": "all", "rulesFiles": [], "searchRoots": [], "modelByTier": true, "maxParallelPes": 2 }
+  "review": { "engine": "native", "effort": "", "maxFindings": "all", "rulesFiles": [], "searchRoots": [], "modelByTier": true, "maxParallelPes": 2, "advisoryThreads": "resolve" }
 }
 ```
 
@@ -31,6 +31,7 @@ Every sdlc skill reads one merged settings object, bound once per session by `lo
 | `review.searchRoots` | string[] | sibling repo paths, relative to `repo_root`, that PEs may read below DEEP |
 | `review.modelByTier` | bool | run each PE on the model its review tier warrants |
 | `review.maxParallelPes` | positive integer | suite-running PEs dispatched at once (default 2); pe-governance and domain PEs are never capped |
+| `review.advisoryThreads` | string | a LOW/INFO finding's PR thread: `resolve` replies with the advisory note and resolves it (advisories never gate); `open` leaves it for the author, so Gate 2's 0-unresolved rule makes every advisory a decision |
 
 ## load_settings
 

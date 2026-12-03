@@ -14,10 +14,14 @@ if not confirmed:
 
 # confirmed — review-file.js is the single writer of the Overridden Findings block and the Gate Status cell
 r = read_review()
-(o, ec) = node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/review-file.js" override --file "$(git rev-parse --show-toplevel)/{session.review_file}" <<'OVERRIDE_JSON'
+g = the round in r.rounds whose n == r.gate1.round
+writer = (`node "${CLAUDE_PLUGIN_ROOT}/bin/pr-threads.js" override --pr {r.pr}` if g.source == "pr"      # the round lives on the PR
+          else `node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/review-file.js" override --file "$(git rev-parse --show-toplevel)/{session.review_file}"`)
+(o, ec) = {writer} <<'OVERRIDE_JSON'
 {"round": {r.gate1.round}, "reviewer": {session.engineer as a JSON string}, "reason": {reason as a JSON string},
  "findings": [{"id": f.id, "title": f.title} for f in gating]}
 OVERRIDE_JSON
+if ec == 0 and g.source == "pr": goto Phase 6.5        # posted on the PR; nothing to commit
 if ec != 0:                                           # 2: unknown / Gate 2 / already-overridden round, or an id not in scope there
   ❌ Error — could not record the override (exit {ec}): {o.error}; the review file is unchanged
   return to the fix loop

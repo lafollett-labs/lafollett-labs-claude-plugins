@@ -548,6 +548,31 @@ printf '[]' | node "$CTL" record --ledger "$WORK/lockbad.json" --target t --roun
 check "the old --lock-at flag is refused (exit 2)" "$?" "2"
 check "a bad engine writes no ledger" "$([ -e "$WORK/lockbad.json" ] && echo yes || echo no)" "no"
 
+# --- verified fixes: a finding resolves on absence, but only a verification marks it fixed -----
+L="$WORK/verify.json"
+rec "$L" 1 "[$(f a.js:1 MEDIUM 'Leaks a handle'),$(f b.js:2 LOW 'Typo in name')]"
+rec "$L" 2 "[]"
+check "an absent finding with no verification resolves unverified" \
+  "$(jget "$(cat "$L")" 'j.rounds[1].findings.map((x) => x.status + ":" + x.verified).sort().join()')" "RESOLVED:false,RESOLVED:false"
+rec "$L" 3 "[]"
+check "an unverified fix is carried into the next round, still unverified" \
+  "$(jget "$(cat "$L")" 'j.rounds[2].findings.filter((x) => x.status === "RESOLVED" && x.verified === false).length')" "2"
+rec "$L" 4 "{\"findings\": [], \"verified\": [{\"location\": \"a.js:9\", \"title\": \"Leaks a handle\"}]}"
+check "an object input's verified entry marks that fingerprint verified" \
+  "$(jget "$(cat "$L")" 'j.rounds[3].findings.map((x) => x.file + ":" + x.verified).sort().join()')" "a.js:true,b.js:false"
+check "the round lists its verified fingerprints" \
+  "$(jget "$(cat "$L")" 'j.rounds[3].verified.length === 1 && j.rounds[3].verified[0] === j.rounds[3].findings.find((x) => x.file === "a.js").fingerprint')" "true"
+rec "$L" 5 "[]"
+check "a verified fix is not carried again" \
+  "$(jget "$(cat "$L")" 'j.rounds[4].findings.map((x) => x.file).join()')" "b.js"
+rec "$L" 6 "{\"findings\": [$(f b.js:2 LOW 'Typo in name')], \"verified\": [{\"location\": \"b.js\", \"title\": \"Typo in name\"}]}"
+check "a finding re-reported in the same round stays OPEN however it is verified" \
+  "$(jget "$(cat "$L")" 'j.rounds[5].findings.map((x) => x.status).join() + "|" + j.rounds[5].verified.length')" "OPEN|0"
+rec "$WORK/verify-bad.json" 1 '{"findings": [], "verified": [{"title": "no location"}]}'
+check "a verified entry without a location fails closed (exit 2)" "$CODE" "2"
+rec "$WORK/verify-bad2.json" 1 '{"findings": "nope"}'
+check "an object input without a findings array fails closed (exit 2)" "$CODE" "2"
+
 echo "=================================="
 echo "$total checks, $fails failed"
 [ "$total" -gt 0 ] && [ "$fails" -eq 0 ]
