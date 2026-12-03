@@ -67,6 +67,9 @@ function loadConfig() {
   for (const key of ['max_lanes', 'lane_compact_window']) {
     if (d[key] !== undefined && !(Number.isInteger(d[key]) && d[key] > 0)) errors.push(`defaults.${key} must be a positive integer`);
   }
+  if (d.lane_deny_extra !== undefined && !(Array.isArray(d.lane_deny_extra) && d.lane_deny_extra.every((r) => typeof r === 'string' && r.trim()))) {
+    errors.push('defaults.lane_deny_extra must be a list of permission rules');
+  }
   return { path: file, config, errors };
 }
 

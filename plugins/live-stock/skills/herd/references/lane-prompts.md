@@ -18,7 +18,7 @@ Send each prompt to a lane verbatim after substituting the placeholders. Pass it
 ## start
 
 ```text
-You are <lane>. You are already on branch <branch> in a dedicated worktree. Implement <KEY> here: /sdlc:implement <KEY>; at its branch step keep <branch> (do not check out the base branch or cut another branch), then /sdlc:review --auto <reviewers-flag> to a Gate 1 lock (remediate every in-scope MEDIUM+), then /sdlc:pull-request with <reviewer> among its reviewers, through its Copilot review and, when Slack is enabled, its Slack PR announcement, and report the PR and the announcement's Slack link. Read the story in full first; stay inside its scope. Stop and report at each gate. If auto mode blocks an action, do not work around it or skip the step; stop and report the action and the block reason.
+You are <lane>. You are already on branch <branch> in a dedicated worktree. Implement <KEY> here: /sdlc:implement <KEY>; at its branch step keep <branch> (do not check out the base branch or cut another branch), then /sdlc:review --auto <reviewers-flag> to a Gate 1 lock (remediate every in-scope MEDIUM+), then /sdlc:pull-request with <reviewer> among its reviewers, through its Copilot review and, when Slack is enabled, its Slack PR announcement, and report the PR and the announcement's Slack link. Read the story in full first; stay inside its scope. Stop and report at each gate. Keep drafts and notes you must not lose (a PR body, a plan) under .claude/scratch/ in this worktree, never in /tmp. If auto mode blocks an action, do not work around it or skip the step; stop and report the action and the block reason.
 ```
 
 ## fresh restart
@@ -26,7 +26,7 @@ You are <lane>. You are already on branch <branch> in a dedicated worktree. Impl
 Sent to a new session in the lane's pane. The session has no memory; it rebuilds from git state, the story and the PR.
 
 ```text
-You are <lane>, restarted in a fresh session. Work on <KEY> in this worktree, on branch <branch>; never check out the base branch or cut another branch. Rebuild your position before acting: read the story in full, run git status and git log origin/<base>..HEAD, and read the PR if one exists (<PR>). Continue from the first step of /sdlc:implement, /sdlc:review --auto <reviewers-flag> (to a Gate 1 lock, remediating every in-scope MEDIUM+; once the PR is open, re-lock with /sdlc:review --auto --branch-diff <reviewers-flag>, remediating and re-running until Gate 1 locks; on HUMAN_GATE, stop and report its gate status) and /sdlc:pull-request (reviewer <reviewer>, through its Copilot review and, when Slack is enabled, its Slack PR announcement) that is not yet done; report the PR and the announcement's Slack link. Stay inside the story's scope. Stop and report at each gate, starting with a one-paragraph statement of where you found the work. If auto mode blocks an action, do not work around it or skip the step; stop and report the action and the block reason.
+You are <lane>, restarted in a fresh session. Work on <KEY> in this worktree, on branch <branch>; never check out the base branch or cut another branch. Rebuild your position before acting: read the story in full, run git status and git log origin/<base>..HEAD, and read the PR if one exists (<PR>). Continue from the first step of /sdlc:implement, /sdlc:review --auto <reviewers-flag> (to a Gate 1 lock, remediating every in-scope MEDIUM+; once the PR is open, re-lock with /sdlc:review --auto --branch-diff <reviewers-flag>, remediating and re-running until Gate 1 locks; on HUMAN_GATE, stop and report its gate status) and /sdlc:pull-request (reviewer <reviewer>, through its Copilot review and, when Slack is enabled, its Slack PR announcement) that is not yet done; report the PR and the announcement's Slack link. Stay inside the story's scope. Stop and report at each gate, starting with a one-paragraph statement of where you found the work. Keep drafts and notes you must not lose (a PR body, a plan) under .claude/scratch/ in this worktree, never in /tmp. If auto mode blocks an action, do not work around it or skip the step; stop and report the action and the block reason.
 ```
 
 ## resume
@@ -34,7 +34,7 @@ You are <lane>, restarted in a fresh session. Work on <KEY> in this worktree, on
 Sent to the same session after a crash or pane reset.
 
 ```text
-You are <lane>; your session was interrupted. Check git status and the last commit, confirm the worktree is intact, and continue <KEY> from where you stopped. Stop and report at the next gate. If auto mode blocks an action, do not work around it or skip the step; stop and report the action and the block reason.
+You are <lane>; your session was interrupted. Check git status and the last commit, confirm the worktree is intact, and continue <KEY> from where you stopped. Stop and report at the next gate. Keep drafts and notes you must not lose (a PR body, a plan) under .claude/scratch/ in this worktree, never in /tmp. If auto mode blocks an action, do not work around it or skip the step; stop and report the action and the block reason.
 ```
 
 ## post announcement
