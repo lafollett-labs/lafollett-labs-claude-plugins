@@ -11,14 +11,17 @@ Loaded by `sdlc:pull-request` for § Finalize a draft and the `gate2 [#N]` mode.
 GATE = node "${CLAUDE_PLUGIN_ROOT}/bin/pr-checks.js"      # run from the repo root
 
 run_gate2(pr, phase):
-  story_flag = `--issue {session.issue_number}` if session.issue_number else `--story '{session.story_file}'` if session.story_file else ""
+  story_flag = (session.story_flag if session.story_flag
+                else `--issue {session.issue_number}` if session.issue_number
+                else `--story '{session.story_file}'` if session.story_file else "")
   (ctx, ec) = GATE gate2-context --pr {pr} {story_flag}
   if ec != 0: ❌ Error — Gate 2 context: {ctx.error}; return "error"
-  if ctx.story is null: ⚠️ Warning — {ctx.story_error}; the judgment pass checks the body against the diff only
+  if ctx.story is null and not ctx.story_skipped:
+    ❌ Error — {ctx.story_error}; re-run /sdlc:pull-request gate2 {pr} --issue N | --story PATH | --no-story; return "error"
   reply = Agent(subagent_type "general-purpose", description "Gate 2 judgment", prompt = JUDGE with {ctx as JSON})
   judgment = the last ```json block of reply
   if it is missing or not JSON: ❌ Error — the Gate 2 judgment pass returned no JSON; return "error"
-  (g, ec) = GATE gate2 --pr {pr} --phase {phase} --post <<'JUDGMENT'
+  (g, ec) = GATE gate2 --pr {pr} --phase {phase} --post {story_flag} <<'JUDGMENT'
   {judgment}
   JUDGMENT
   if ec == 2: ❌ Error — Gate 2: {g.error}; return "error"
@@ -34,12 +37,15 @@ JUDGE (one fresh agent, never the author's context):
 You are Gate 2's judgment pass for PR #{ctx.pr}. Do NOT review the code for bugs: Gate 1 did, and Copilot gives the outside opinion.
 The JSON below holds: story (the FULL issue or story file: criteria, scope, out of scope, rules, scenarios), body (the PR
 description), criteria and cited (each criterion's evidence lines at the head), files, commits, and prior (Gate 2 findings
-still open). You may run `git diff {ctx.base_ref}...{ctx.head}` and `git show {ctx.head}:<path>`.
+still open). story is null under --no-story: judge the body against the diff only. You may run
+`git diff {ctx.base_ref}...{ctx.head}` and `git show {ctx.head}:<path>`.
 Report only:
   evidence  a criterion's cited lines do not prove it
-  drift     a requirement dropped, narrowed or reinterpreted; a deferral that quietly drops required behaviour; scope beyond the story
+  drift     a requirement dropped, narrowed or reinterpreted; a deferral that quietly drops required behaviour; scope beyond the story;
+            a Closes line on a body with no criterion lines while the story states criteria
   claim     a summary claim the diff does not support
 Each prior finding: report it again with its key, or put its key in verified when the head fixes it (cite the line).
+A prior key you do neither is carried forward and fails Gate 2.
 End with one ```json block:
 {"findings": [{"kind": "evidence|drift|claim", "title": "…", "location": "path:line or AC-N", "comment": "what, why, cited lines", "key": "<prior key, re-reported>"}],
  "verified": ["<prior key>"]}
@@ -49,7 +55,7 @@ No findings: "findings": [].
 
 ## Gate 2 mode
 
-`/sdlc:pull-request gate2 [#N]`: Gate 2 on a PR without the author path. A FAIL changes nothing but the threads; fix the body by re-running `/sdlc:pull-request`, and code through `sdlc:review` (a code change reopens Gate 1).
+`/sdlc:pull-request gate2 [#N] [--issue N | --story PATH | --no-story]`: Gate 2 on a PR without the author path. A FAIL changes nothing but the threads; fix the body by re-running `/sdlc:pull-request`, and code through `sdlc:review` (a code change reopens Gate 1).
 
 ```text
 if session.pr_number is null:
@@ -72,4 +78,4 @@ next = ("/sdlc:pull-request marks it ready" if phase == "ready"
 
 ## Merge readiness
 
-`pr-checks.js merge-ready --pr <N>` needs no checkout of the PR: OPEN, not a draft, `mergeStateStatus` CLEAN, the newest Gate 2 a judged PASS on the head's code, and every merge-phase script check. Exit 0 prints `merge_command` (`gh pr merge <N> --squash --match-head-commit <head>`); exit 1 lists `reasons`.
+`pr-checks.js merge-ready --pr <N>` needs no checkout of the PR: OPEN, not a draft, `mergeStateStatus` CLEAN, the newest Gate 2 a judged PASS bound to the head's tree and the current PR body (any change to either: run Gate 2 again), and every merge-phase script check. Exit 0 prints `merge_command` (`gh pr merge <N> --squash --match-head-commit <head>`); exit 1 lists `reasons`.

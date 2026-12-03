@@ -19,7 +19,7 @@
  *          gets a note. "Same code" is same_code(--root) when --root is given, else the same SHA.
  *          Prints { path, round, verdict }.
  * parse    Prints { rounds: [{ n, verdict, gate_status, reviewed_sha, engineer_reviewer, sdlc_version,
- *          counts: { in, out }, in_scope_findings: [{ id, severity, title, location, domains, recommendation }],
+ *          counts: { in, out }, in_scope_findings: [{ id, severity, title, location, domains, recommendation? }],
  *          advisory }], latest, next_round,
  *          gate1: { state, round, sha }, partial_rounds: [n], version_advisories: { findings, gate2 } }.
  *          gate1 is the latest Gate 1 branch round — a round whose gate_status starts with none of MERGEABLE,
@@ -678,7 +678,8 @@ function prRounds(opts) {
   try {
     if (pr === 'auto') {
       const r = lib.gh(['pr', 'view', '--json', 'number,state'], { cwd });
-      if (r.status !== 0) return { pr: null, rounds: [], pr_error: null };       // no PR for this branch
+      if (r.status !== 0 && /no (open )?pull requests? found/i.test(r.stderr)) return { pr: null, rounds: [], pr_error: null };
+      if (r.status !== 0) throw new lib.GhError(`gh pr view failed: ${lib.firstLine(r.stderr) || `exit ${r.status}`}`);
       const v = JSON.parse(r.stdout);
       if (v.state !== 'OPEN') return { pr: null, rounds: [], pr_error: null };
       pr = String(v.number);

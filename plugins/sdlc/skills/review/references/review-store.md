@@ -4,8 +4,8 @@ Loaded by SKILL.md Phase 6 (§ Persist). `review-file.js` is the single reader (
 
 | File | Path | Written by |
 | - | - | - |
-| Gate 1 review, branch with a PR (`session.thread_pr`) | the PR: one COMMENT review per round (summary + `<!-- sdlc:review-round -->` record) and a thread per in-scope finding on a diff line; never committed. `review-file.js parse --pr` reads it back on any machine | `pr-threads.js sync` (Phase 6), `pr-threads.js override` (round-state.md § Engineer override) |
-| Gate 1 review, no PR | `{session.review_root}/docs/code-reviews/{session.name}-code-review.md`, committed on the author's branch (publish.md Step 3) | `review-file.js render` (Phase 6), `review-file.js override` (round-state.md § Engineer override) |
+| Gate 1 review, native engine, branch with a PR (`session.thread_pr`) | the PR: one COMMENT review per round (summary + `<!-- sdlc:review-round -->` record) and a thread per in-scope finding on a diff line; never committed. `review-file.js parse --pr` reads it back on any machine | `pr-threads.js sync` (Phase 6), `pr-threads.js override` (round-state.md § Engineer override) |
+| Gate 1 review, no PR or `--engine pe` | `{session.review_root}/docs/code-reviews/{session.name}-code-review.md`, committed on the author's branch (publish.md Step 3) | `review-file.js render` (Phase 6), `review-file.js override` (round-state.md § Engineer override) |
 | Gate 1 findings ledger | `{session.review_root}/docs/code-reviews/{session.name}-findings-ledger.json`, committed with it | `convergence.js record` (Phase 6) |
 | Gate 2 review, the reviewer's own | `~/.claude/sdlc/reviews/{owner}/{repo}/{session.name}-pr{N}-code-review.md` (keyed by PR), never committed and outside every worktree; the round's record for others is the PR comment and `gh pr review` | `review-file.js render` (Phase 6) |
 
@@ -46,8 +46,6 @@ return "persisted"
 
 ## Persist on the PR
 
-The ledger commit and the push come first: the review's comments need the reviewed code at the PR head. The thread rules are `pr-threads.js`'s: a thread resolves only on a fix a round verified (native rounds verify prior findings; PE rounds verify none), and at the lock each still-unverified thread asks the author to check and resolve it, since Gate 2 needs 0 unresolved threads.
-
 ```text
 persist_on_pr(round):
   branch = `git -C "{session.review_root}" rev-parse --abbrev-ref HEAD`
@@ -64,7 +62,7 @@ persist_on_pr(round):
   (t, ec) = `node "${CLAUDE_PLUGIN_ROOT}/bin/pr-threads.js" sync --pr {session.thread_pr} --head {session.pushed_sha} --source review --advisory {session.settings.review.advisoryThreads} --ledger "{session.ledger_path}"` < round
   if ec != 0: ❌ Error — {t.error}; render every finding in round to the terminal; return "stopped"
   session.review_committed = true; session.round_url = t.url
-  render "🧵 PR #{session.thread_pr}: {len(t.posted)} thread(s) opened, {len(t.resolved)} resolved as fixed, {len(t.unverified)} awaiting a verified fix, {len(t.in_body)} off the diff · {t.url}"
+  render "🧵 PR #{session.thread_pr}: {len(t.posted)} thread(s) opened, {len(t.resolved)} resolved as fixed, {len(t.unverified)} awaiting a verified fix, {len(t.in_body)} listed in the summary · {t.url}"
   for f in t.failed: ⚠️ Warning — thread {f.thread}: {f.error}
   return "persisted"
 ```

@@ -182,6 +182,48 @@ run sync --pr 7 --head "$HEAD" --source review --advisory open <<< "$ROUND"
 check "a 422 on the inline comments re-posts with every finding in the summary" 0 'o.posted.length === 0 && o.in_body.length === 3 && o.review_id === 99'
 posted "the retry carries no inline comments" 'p.comments.length === 0 && p.body.includes("HIGH-001: Null deref on empty input")'
 
+# big <count> <file> <line|off> <title chars> <recommendation chars> — a round of MEDIUM findings
+big() {
+  # shellcheck disable=SC2016  # the single-quoted program is JavaScript; its template literals are not shell
+  node -e '
+    const [n, where, tl, rl] = process.argv.slice(1); const pad = (s, k) => (s + " " + "x".repeat(k)).slice(0, Math.max(k, s.length));
+    const findings = Array.from({ length: Number(n) }, (_, i) => ({ severity: "MEDIUM", in_scope: true, category: "correctness",
+      title: pad(`Finding ${i}`, Number(tl)), location: where === "off" ? `b.js:${i + 10}` : `a.js:${where}`,
+      description: "d", recommendation: "r".repeat(Number(rl)) }));
+    process.stdout.write(JSON.stringify({ n: 1, name: "42", branch: "feat/42-x", date: "2026-12-02", head_sha: process.argv[5],
+      reviewer: "me", gate_status: "OPEN — big", tier: "STANDARD", tier_source: "classifier", findings }));' "$1" "$2" "$3" "$4" "$HEAD"
+}
+record_of() { printf '%s' 'JSON.parse(/<!-- sdlc:review-round (\{[\s\S]*\}) -->/.exec(p.body)[1])'; }
+
+newcase
+page '' > "$CASE/t0.json"; threads_are t0.json; post_is 0 created.json
+run sync --pr 7 --head "$HEAD" --source review --advisory open <<< "$(big 105 2 20 10)"
+check "at most 100 findings become threads; the rest are listed in the summary" 0 'o.posted.length === 100 && o.in_body.length === 5'
+posted "the review carries 100 inline comments" 'p.comments.length === 100 && /Finding 104/.test(p.body)'
+
+newcase
+page '' > "$CASE/t0.json"; threads_are t0.json; post_is 0 created.json
+run sync --pr 7 --head "$HEAD" --source review <<< "$(big 120 off 20 600)"
+check "a round too big for one body still posts" 0 'o.in_body.length === 120 && o.review_id === 99'
+posted "the summary drops recommendations but lists every finding, and the record keeps all 120 without them" \
+  'p.body.length <= 60000 && /Finding 0 /.test(p.body) && /Finding 119/.test(p.body) && !/rrrrrrrrrr/.test(p.body)
+   && (() => { const r = '"$(record_of)"'; return r.in_scope_findings.length === 120 && r.in_scope_findings.every((f) => f.key && !("recommendation" in f)); })()'
+
+newcase
+page '' > "$CASE/t0.json"; threads_are t0.json; post_is 0 created.json
+run sync --pr 7 --head "$HEAD" --source review <<< "$(big 170 off 100 600)"
+check "past the limit even compact, the summary lists what fits" 0 'o.in_body.length === 170'
+posted "and points to the record, which keeps every finding" \
+  'p.body.length <= 60000 && /more, each in this round.s record/.test(p.body) && '"$(record_of)"'.in_scope_findings.length === 170'
+
+newcase
+printf '%s\n' 'gh: Body is too long (maximum is 65536 characters) (HTTP 422)' > "$CASE/long.stderr"
+page '' > "$CASE/t0.json"; threads_are t0.json
+route '^api --method POST repos/.*/pulls/7/reviews --input -$' 1 long.stderr,created.json@0
+run sync --pr 7 --head "$HEAD" --source review <<< "$ROUND"
+check "a body-length 422 is reported, never taken for a bad line" 2 '/too long/.test(o.error)'
+if [ "$(grep -c 'pulls/7/reviews --input' "$CASE/calls")" -eq 1 ]; then pass "a too-long body is not re-posted bigger"; else fail "a too-long body was re-posted"; fi
+
 newcase
 run sync --pr 7 --head "$HEAD" --source bogus <<< '{}'
 check "an unknown source is refused" 2 '/--source/.test(o.error)'

@@ -20,8 +20,10 @@
  *                                                      round LOCKs, one more asking the author to check it and resolve it)
  *   A finding whose earlier thread was resolved is posted again (LOW/INFO under --advisory resolve are not).
  *   --advisory resolve (default): each new LOW/INFO thread gets copilot-review's advisory reply and is resolved;
- *   open leaves it for the author. A 422 on the inline comments re-posts the review with every finding in the body;
- *   any other failure is reported, never retried (the review may have been stored).
+ *   open leaves it for the author. At most INLINE_MAX findings become threads; the rest are listed in the summary. A
+ *   summary over BODY_LIMIT characters lists its findings without recommendations (the record drops them too), then
+ *   lists as many as fit; the record is always posted, or nothing is. A 422 on an inline line re-posts the review with
+ *   every finding in the summary; any other failure is reported, never retried (the review may have been stored).
  *   Prints { review_id, url, posted: [key], in_body: [key], kept: [thread], resolved: [thread], unverified: [thread],
  *            advisory_resolved: [thread], failed: [{ thread, error }] }.
  * records prints { records: [...] }: each review carrying a <kind> marker from an OWNER, MEMBER or COLLABORATOR,
@@ -49,6 +51,8 @@ const EMOJI = { CRITICAL: '🔴', HIGH: '🟠', MEDIUM: '🟡', LOW: '🟢', INF
 const ADVISORY = new Set(['LOW', 'INFO']);
 const SOURCES = ['review', 'gate2'];
 const REC_LIMIT = 500;
+const BODY_LIMIT = 60000;   // GitHub refuses a review body over 65,536 characters
+const INLINE_MAX = 100;
 const oneLine = (s) => String(s ?? '').replace(/\s*\r?\n\s*/g, ' ').trim();
 const short = (sha) => String(sha).slice(0, 8);
 
@@ -85,20 +89,38 @@ function postReview(pr, head, body, comments) {
   const r = lib.gh(['api', '--method', 'POST', `repos/{owner}/{repo}/pulls/${pr}/reviews`, '--input', '-'],
     { input: JSON.stringify({ commit_id: head, event: 'COMMENT', body, comments }) });
   if (r.status !== 0) {
-    return { ok: false, status: r.status, unprocessable: /HTTP 422|Unprocessable/i.test(r.stderr), error: lib.firstLine(r.stderr) || `exit ${r.status}` };
+    return { ok: false, status: r.status, unprocessable: /HTTP 422|Unprocessable/i.test(r.stderr),
+      tooLong: /too long|maximum is \d+ characters/i.test(`${r.stderr}\n${r.stdout}`), error: lib.firstLine(r.stderr) || `exit ${r.status}` };
   }
   let v;
   try { v = JSON.parse(r.stdout); } catch { throw new ThreadsError('gh api pulls/reviews returned non-JSON'); }
   return { ok: true, id: v.id ?? null, url: v.html_url || null };
 }
 
+const compactRecord = (r) => (r && Array.isArray(r.in_scope_findings)
+  ? { ...r, in_scope_findings: r.in_scope_findings.map(({ recommendation, ...f }) => f) } : r);
+
+// Full first; over BODY_LIMIT, the compact lines and record; still over, as many listed findings as fit.
 function summaryBody(payload, placed, tally) {
-  const off = placed.filter((p) => !p.inline).map((p) => `- ${p.f.line}`);
-  const parts = [payload.heading];
-  parts.push(`**Threads:** ${tally.posted} opened · ${tally.resolved} resolved as fixed · ${tally.unverified} awaiting a verified fix · ${tally.kept} still open`);
-  if (off.length) parts.push(`**Findings off the diff** (no line to thread on):\n\n${off.join('\n')}`);
-  parts.push(lib.marker(payload.kind, payload.record));
-  return parts.join('\n\n');
+  const off = placed.filter((p) => !p.inline);
+  const build = (compact, keep) => {
+    const parts = [payload.heading];
+    parts.push(`**Threads:** ${tally.posted} opened · ${tally.resolved} resolved as fixed · ${tally.unverified} awaiting a verified fix · ${tally.kept} still open`);
+    if (off.length) {
+      const lines = off.slice(0, keep).map((p) => `- ${compact ? p.f.short || p.f.line : p.f.line}`);
+      if (keep < off.length) lines.push(`- … and ${off.length - keep} more, each in this round's record`);
+      parts.push(`**Findings without a thread** (off the diff, or past ${INLINE_MAX} threads):\n\n${lines.join('\n')}`);
+    }
+    parts.push(lib.marker(payload.kind, compact ? compactRecord(payload.record) : payload.record));
+    return parts.join('\n\n');
+  };
+  let body = build(false, off.length);
+  if (body.length <= BODY_LIMIT) return body;
+  let keep = off.length;
+  body = build(true, keep);
+  while (body.length > BODY_LIMIT && keep > 0) { keep = Math.floor(keep / 2); body = build(true, keep); }
+  if (body.length > BODY_LIMIT) throw new ThreadsError(`the round's record alone needs ${body.length} characters; a review body takes ${BODY_LIMIT}`);
+  return body;
 }
 
 // GitHub moves the PR head a moment after a push: re-read it every 2 s for up to SDLC_PUSH_WAIT_S (default 20) s.
@@ -157,15 +179,17 @@ function syncThreads(opts, payload) {
 
   const fresh = payload.findings.filter((f) => !threaded.has(f.key));
   const lines = fresh.length ? diffLines(opts.pr) : new Map();
+  let threads = 0;
   let placed = fresh.map((f) => {
     const a = anchor(f.location);
-    return { f, a, inline: Boolean(a && lines.get(a.path) && lines.get(a.path).has(a.line)) };
+    const onDiff = Boolean(a && lines.get(a.path) && lines.get(a.path).has(a.line));
+    return { f, a, inline: onDiff && ++threads <= INLINE_MAX };
   });
   const comments = (list) => list.filter((p) => p.inline).map((p) => ({ path: p.a.path, line: p.a.line, side: 'RIGHT', body: p.f.comment }));
   const tally = () => ({ posted: placed.filter((p) => p.inline).length, resolved: out.resolved.length,
     unverified: out.unverified.length, kept: out.kept.length });
   let posted = postReview(opts.pr, head, summaryBody(payload, placed, tally()), comments(placed));
-  if (!posted.ok && posted.unprocessable && placed.some((p) => p.inline)) {      // a line GitHub refuses; any other failure may have posted
+  if (!posted.ok && posted.unprocessable && !posted.tooLong && placed.some((p) => p.inline)) {   // a line GitHub refuses; any other failure may have posted
     placed = placed.map((p) => ({ ...p, inline: false }));
     posted = postReview(opts.pr, head, summaryBody(payload, placed, tally()), []);
   }
@@ -248,6 +272,7 @@ function reviewPayload(round, ledger) {
       severity: f.severity,
       location: f.location,
       line: `**[${f.severity}] ${f.id}: ${oneLine(f.title)}** — \`${oneLine(f.location)}\` — ${oneLine(f.recommendation)}`,
+      short: `**[${f.severity}] ${f.id}: ${oneLine(f.title)}** — \`${oneLine(f.location)}\``,
       comment: [`**${title}**`, '', String(f.description || '').trim(), '', `**Recommendation:** ${String(f.recommendation || '').trim()}`,
         '', lib.marker('finding', { source: 'review', key, round: n })].join('\n'),
     };

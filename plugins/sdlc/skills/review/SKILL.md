@@ -355,7 +355,7 @@ session.verdict = v.verdict   # 🚫 BLOCKED on in-scope CRITICAL/HIGH · ⚠️
 Computed BEFORE the round is persisted; an engineer override (below) supersedes it.
 
 ```text
-round_input = {findings: [{location, severity: f.severity_reported or f.severity, title, category, in_scope} for f in consolidated], verified: session.verified or []}   # PE rounds verify nothing
+round_input = {findings: [{location, severity: f.severity_reported or f.severity, title, category, in_scope} for f in consolidated], verified: session.verified or []}
 if session.ledger:
   write round_input as JSON to "{session.ledger_path}.round.json"
   session.convergence = stdout of
@@ -389,9 +389,9 @@ outcome = run its § Persist          # builds the round from this session and r
 if outcome == "stopped": run dispatch-and-collect.md § Round teardown, then restore_stash(); exit
 
 if session.verdict == "✅ APPROVED":
-  render "✅ Round {session.round_n}: clean — 0 gating, {len(v.advisory)} advisory finding(s) · {output_path}"
+  render "✅ Round {session.round_n}: clean — 0 gating, {len(v.advisory)} advisory finding(s) · {output_path or session.round_url}"
 else:
-  render "🟡 Round {session.round_n}: {session.verdict} — {len(v.gating)} gating finding(s) · full detail → {output_path}"
+  render "🟡 Round {session.round_n}: {session.verdict} — {len(v.gating)} gating finding(s) · full detail → {output_path or session.round_url}"
   for f in v.gating, severity desc: render "  • [{f.severity}] {f.location} — {f.title}"
 for f in v.advisory: render "  • [{f.severity}] {f.location} — {f.title} (advisory)"
 ```

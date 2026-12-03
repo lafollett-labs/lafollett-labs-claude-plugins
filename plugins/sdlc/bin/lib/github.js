@@ -170,13 +170,20 @@ function markers(body) {
   return out;
 }
 
-const markerOf = (body, kind) => markers(body).find((m) => m.kind === kind)?.data ?? null;
+// sdlc writes its marker after any free text, so the last one of a kind is the record; a quoted one before it is not.
+const markerOf = (body, kind) => markers(body).filter((m) => m.kind === kind).at(-1)?.data ?? null;
 
-// The PR's reviews carrying a `kind` marker from a trusted author, oldest first:
+// The PR's reviews carrying a `kind` marker from a trusted author (TRUSTED, or the signed-in user), oldest first:
 // [{ ...data, review_id, url, commit_id, author, submitted_at }].
 function records(pr, kind, opts) {
-  return ghList(`repos/{owner}/{repo}/pulls/${pr}/reviews?per_page=100`, opts)
-    .filter((r) => r && TRUSTED.has(r.author_association))
+  const all = ghList(`repos/{owner}/{repo}/pulls/${pr}/reviews?per_page=100`, opts);
+  let self;
+  const isSelf = (login) => {
+    if (self === undefined) { try { self = me(opts); } catch { self = null; } }
+    return Boolean(login && self && login === self);
+  };
+  return all
+    .filter((r) => r && (TRUSTED.has(r.author_association) || isSelf(r.user && r.user.login)))
     .map((r) => {
       const data = markerOf(r.body, kind);
       return data && { ...data, review_id: r.id, url: r.html_url || null, commit_id: r.commit_id || null,
@@ -194,10 +201,21 @@ function git(args, cwd) {
 
 const hasCommit = (sha, cwd) => git(['cat-file', '-e', `${sha}^{commit}`], cwd).status === 0;
 
+// The git remote for a GitHub owner/repo (a fork checkout names it upstream), else origin.
+function remoteFor(repo, cwd) {
+  const want = String(repo || '').toLowerCase();
+  for (const l of git(['remote', '-v'], cwd).stdout.split('\n')) {
+    const m = /^(\S+)\s+(\S+)\s+\(fetch\)$/.exec(l);
+    const r = m && /github\.com[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/.exec(m[2]);
+    if (r && r[1].toLowerCase() === want) return m[1];
+  }
+  return 'origin';
+}
+
 // Makes the PR head's objects local: fetches refs/pull/<N>/head when the commit is missing.
-function ensureHead(pr, head, cwd) {
+function ensureHead(pr, head, cwd, remote = 'origin') {
   if (hasCommit(head, cwd)) return;
-  git(['fetch', '--quiet', 'origin', `+refs/pull/${pr}/head`], cwd);
+  git(['fetch', '--quiet', remote, `+refs/pull/${pr}/head`], cwd);
   if (!hasCommit(head, cwd)) throw new GhError(`PR #${pr} head ${head.slice(0, 8)} is not in this clone and could not be fetched`);
 }
 
@@ -224,5 +242,5 @@ const blobId = (ref, file, cwd) => {
 
 module.exports = {
   GhError, TRUSTED, SHA40, gh, ghOk, ghJson, ghList, graphql, prView, me, repoOf, threads, reply, resolve,
-  marker, markers, markerOf, records, git, hasCommit, ensureHead, sameSha, sameCode, showFile, blobId, firstLine,
+  marker, markers, markerOf, records, git, hasCommit, remoteFor, ensureHead, sameSha, sameCode, showFile, blobId, firstLine,
 };

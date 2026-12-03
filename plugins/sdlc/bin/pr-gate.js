@@ -3,27 +3,32 @@
  * Run inside any checkout of the PR's repository (the author's, or the default branch's): the PR head and base are
  * fetched, so nothing needs to be checked out.
  *
- *   gate2-context --pr <N> [--issue <N> | --story <path>]
- *   gate2         --pr <N> --phase ready|merge [--post]                    (--post reads judgment.json on stdin)
+ *   gate2-context --pr <N> [--issue <N> | --story <path> | --no-story]
+ *   gate2         --pr <N> --phase ready|merge [--post] [--issue <N> | --story <path> | --no-story]   (--post reads the judgment on stdin)
+ *
+ * The story: --issue, --story or --no-story; else the closes region's issue; else the branch's key (git-conventions.js):
+ *   an issue number, or a story code resolved to the one docs/epics file at the head holding "**Code:** <CODE>".
  *   ready         --pr <N>
  *   merge-ready   --pr <N>
  *
  * Script checks (no LLM), each { name, ok, detail }:
- *   gate1       the newest Gate 1 round (the PR's sdlc:review-round records, else a docs/code-reviews/*-code-review.md
+ *   story       (gate2) the story was found, or --no-story *   gate1       the newest Gate 1 round (the PR's sdlc:review-round records, else a docs/code-reviews/*-code-review.md
  *               the PR changes) is LOCKED or OVERRIDDEN, and the code is unchanged since its reviewed SHA
  *               (git diff outside docs/code-reviews/)
- *   criteria    every criterion line (pr-body.js format) is ticked with path:line evidence or deferred to an issue or
- *               story code; a checkbox line in the criteria region that is not one fails
+ *   criteria    every criterion line (pr-body.js format) anywhere in the body is ticked with path:line evidence or
+ *               deferred to an issue or story code; a checkbox line in the criteria region that is not one fails
  *   citations   every cited path:line exists at the head
  *   blob-links  every https://github.com/<repo>/blob/<ref>/… link in the body is pinned to the head
- *   closing     no line outside the closes region closes an issue (keyword, then the reference); the closes region names an issue only when every
- *               criterion is settled
- *   required    (merge phase) every required check on the head concluded SUCCESS (never SKIPPED or NEUTRAL)
+ *   closing     no line outside the closes region, and no commit message, closes an issue (keyword, then the
+ *               reference) other than the closes region's own; that region names an issue only when every criterion is settled
+ *   required    (merge phase) every check the base branch requires (branch protection and rulesets) reported SUCCESS
+ *               on the head, never SKIPPED, NEUTRAL or missing
  *   extra:NAME  each merge.extraChecks entry whose when is this phase or both (see below)
  *   threads     0 unresolved review threads. gate2 leaves out its own threads it will resolve or still reports
  *
  * merge.extraChecks (settings): [{ name, command?, expect?, paths?, when?, timeoutSeconds? }], read from
- *   ~/.claude/sdlc.json and .claude/sdlc.json AT origin/<base> (never the PR's own copy; the later layer's array wins).
+ *   ~/.claude/sdlc.json and .claude/sdlc.json AT <remote>/<base> (never the PR's own copy; the later layer's array wins).
+ *   <remote> is the git remote whose URL is the PR's repository, else origin.
  *   paths    globs; the check applies only when the PR changes a matching file
  *   command  run with sh in this checkout (not at the head), env SDLC_PR, SDLC_HEAD, SDLC_BASE; passes on exit 0
  *            and, when expect is set, expect matching its stdout+stderr
@@ -31,15 +36,17 @@
  *   when     ready | merge | both (default merge); timeoutSeconds default 300
  *
  * gate2 --post stdin, the judgment pass: { findings: [{ kind: evidence|drift|claim, title, comment, location?, key? }],
- *   verified: [key] }. key reuses an open finding gate2-context listed under prior; verified names prior keys the
- *   judge confirmed fixed. Posts ONE COMMENT review at the head: a PASS/FAIL table ending in
- *   <!-- sdlc:gate2 {v, run, phase, result, head, judged, checks, findings} -->, and a thread per finding on a diff
- *   line (pr-threads.js syncThreads, source gate2; script findings resolve once absent, judgment findings only when
- *   verified). PASS = every check ok and no judgment finding.
- * ready: gh pr ready, only when the newest gate2 record is a judged PASS on the head's code.
+ *   verified: [key] }. key reuses a finding gate2-context listed under prior (the newest gate2 record's judgment
+ *   findings, plus gate2's open judgment threads); verified names prior keys the judge confirmed fixed. A prior key
+ *   neither re-reported nor verified is carried forward as a finding. Posts ONE COMMENT review at the head: a PASS/FAIL
+ *   table ending in <!-- sdlc:gate2 {v, run, phase, result, head, tree, body_sha, story, judged, checks, findings} -->,
+ *   and a thread per finding on a diff line (pr-threads.js syncThreads, source gate2; script findings resolve once
+ *   absent, judgment findings only when verified). PASS = every check ok and no judgment finding.
+ * A PASS binds to (tree, body_sha): the head's tree SHA and the sha256 of the PR body. A change to either makes it stale.
+ * ready: gh pr ready, only when the newest gate2 record is a judged PASS bound to the current tree and body.
  * Exit codes: 0 PASS / ready; 1 FAIL / not ready (JSON as usual); 2 error, { error } on stdout.
- * merge-ready: OPEN, not a draft, mergeStateStatus CLEAN, the newest gate2 record a judged PASS on the head's code,
- *   and every merge-phase script check. Prints { ready, pr, head, reasons, checks, merge_command }; exit 1 when not.
+ * merge-ready: OPEN, not a draft, mergeStateStatus CLEAN, the newest gate2 record a judged PASS bound to the current
+ *   tree and body, and every merge-phase script check. Prints { ready, pr, head, reasons, checks, merge_command }; exit 1 when not.
  */
 'use strict';
 
@@ -67,7 +74,9 @@ const VIEW = 'number,url,state,isDraft,headRefOid,headRefName,baseRefName,mergeS
 const CONTEXT_LINES = 3;
 const oneLine = (s) => String(s ?? '').replace(/\s*\r?\n\s*/g, ' ').trim();
 const short = (sha) => String(sha || '').slice(0, 8);
-const hash = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 16);
+const digest = (s) => crypto.createHash('sha256').update(s).digest('hex');
+const hash = (s) => digest(s).slice(0, 16);
+const CLOSING_ALL = new RegExp(CLOSING.source, 'gi');
 const decode = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
 
 // --- context --------------------------------------------------------------------------------
@@ -86,12 +95,15 @@ function load(pr) {
   const head = view.headRefOid;
   const base = view.baseRefName;
   if (!base) throw new GateError(`gh pr view ${pr} returned no base branch`);
-  lib.ensureHead(pr, head, root);
-  const fetched = lib.git(['fetch', '--quiet', 'origin', `+refs/heads/${base}:refs/remotes/origin/${base}`], root);
-  if (fetched.status !== 0) throw new GateError(`cannot fetch origin/${base}: ${lib.firstLine(fetched.stderr)}`);
-  const baseRef = `refs/remotes/origin/${base}`;
+  const repo = lib.repoOf(view.url);
+  const remote = lib.remoteFor(repo, root);
+  lib.ensureHead(pr, head, root, remote);
+  const fetched = lib.git(['fetch', '--quiet', remote, `+refs/heads/${base}:refs/remotes/${remote}/${base}`], root);
+  if (fetched.status !== 0) throw new GateError(`cannot fetch ${remote}/${base}: ${lib.firstLine(fetched.stderr)}`);
+  const baseRef = `refs/remotes/${remote}/${base}`;
   const changed = git(['diff', '--name-only', `${baseRef}...${head}`], root).split('\n').filter(Boolean);
-  return { pr, root, view, head, base, baseRef, changed, repo: lib.repoOf(view.url), body: view.body || '' };
+  const tree = git(['rev-parse', `${head}^{tree}`], root).trim();
+  return { pr, root, view, head, tree, base, baseRef, remote, changed, repo, body: view.body || '' };
 }
 
 function region(body, name) {
@@ -117,7 +129,7 @@ function extraChecks(ctx) {
   const userPath = path.join(os.homedir(), '.claude', 'sdlc.json');
   if (fs.existsSync(userPath)) layers.push({ where: userPath, text: fs.readFileSync(userPath, 'utf8') });
   const repo = lib.showFile(ctx.baseRef, '.claude/sdlc.json', ctx.root);
-  if (repo !== null) layers.push({ where: `origin/${ctx.base}:.claude/sdlc.json`, text: repo });
+  if (repo !== null) layers.push({ where: `${ctx.remote}/${ctx.base}:.claude/sdlc.json`, text: repo });
   let list = [];
   let where = null;
   for (const l of layers) {
@@ -210,7 +222,7 @@ function gate1Check(ctx) {
     if (g.state === 'none') return fail(`${s.from} has no Gate 1 round`);
     if (g.state === 'open') return fail(`${s.from}: Gate 1 round ${g.round} is open, not locked or overridden`);
     if (!g.sha) return fail(`${s.from}: Gate 1 round ${g.round} names no reviewed SHA`);
-    if (!lib.hasCommit(g.sha, ctx.root)) lib.git(['fetch', '--quiet', 'origin', g.sha], ctx.root);
+    if (!lib.hasCommit(g.sha, ctx.root)) lib.git(['fetch', '--quiet', ctx.remote, g.sha], ctx.root);
     if (!lib.hasCommit(g.sha, ctx.root)) return fail(`${s.from}: the reviewed commit ${short(g.sha)} is not in this clone`);
     if (!lib.sameCode(g.sha, ctx.head, ctx.root)) {
       const files = git(['diff', '--name-only', g.sha, ctx.head, '--', '.', ':!docs/code-reviews/'], ctx.root).split('\n').filter(Boolean);
@@ -223,7 +235,7 @@ function gate1Check(ctx) {
 
 function criteriaChecks(ctx) {
   const text = criteriaText(ctx.body);
-  const criteria = parseCriteria(text);
+  const criteria = parseCriteria(ctx.body);
   const strays = text.split(/\r?\n/).filter((l) => CHECKBOX.test(l) && !parseCriteria(l).length);
   const bad = criteria.filter((c) => !c.ok);
   const critFindings = [
@@ -254,6 +266,12 @@ function criteriaChecks(ctx) {
   const outside = closes === null ? ctx.body : ctx.body.replace(/<!-- sdlc:closes -->[\s\S]*?<!-- \/sdlc:closes -->/, '');
   const closeFindings = outside.split(/\r?\n/).filter((l) => CLOSING.test(l))
     .map((l) => ({ key: `script:closing:${hash(l.trim())}`, title: 'A closing keyword outside the closes region', detail: `closes an issue on merge: "${oneLine(l)}"` }));
+  const own = (/#([1-9]\d*)/.exec(closes || '') || [])[1];
+  const ownOnly = (l) => Boolean(own) && [...l.matchAll(CLOSING_ALL)].every((m) => m[3] === `#${own}` || m[3] === `GH-${own}`);
+  const messages = git(['log', '--no-merges', '--format=%B', `${ctx.baseRef}..${ctx.head}`], ctx.root).split(/\r?\n/);
+  for (const l of messages.filter((m) => CLOSING.test(m) && !ownOnly(m))) {
+    closeFindings.push({ key: `script:closing:commit:${hash(l.trim())}`, title: 'A commit message closes an issue', detail: `a commit message closes an issue on merge: "${oneLine(l)}"` });
+  }
   if (closes && CLOSING.test(closes) && (bad.length || strays.length)) {
     closeFindings.push({ key: 'script:closing:unsettled', title: 'Closes an issue with criteria unsettled', detail: `"${oneLine(closes)}" while ${bad.map((c) => `AC-${c.n}`).join(', ') || 'a criterion'} is unsettled` });
   }
@@ -272,16 +290,38 @@ function blobCheck(ctx) {
   return { name: 'blob-links', ok: false, detail: `not at the head (pr-body.js update re-pins identical files): ${findings.map((f) => f.detail).join(', ')}`, findings };
 }
 
+// The check names the base branch requires: branch protection plus every ruleset's required_status_checks rule.
+function requiredContexts(ctx) {
+  const branch = ctx.base.split('/').map(encodeURIComponent).join('/');
+  let b;
+  try { b = JSON.parse(lib.ghOk(['api', `repos/${ctx.repo}/branches/${branch}`], { cwd: ctx.root })); } catch (e) {
+    throw new GateError(`cannot read ${ctx.base}'s required checks: ${e.message}`);
+  }
+  const p = (b && b.protection && b.protection.required_status_checks) || {};
+  const rules = lib.ghList(`repos/${ctx.repo}/rules/branches/${branch}?per_page=100`, { cwd: ctx.root });
+  return [...new Set([
+    ...(p.contexts || []), ...(p.checks || []).map((c) => c && c.context),
+    ...rules.filter((r) => r && r.type === 'required_status_checks').flatMap((r) => ((r.parameters || {}).required_status_checks || []).map((c) => c && c.context)),
+  ].filter((n) => typeof n === 'string' && n))];
+}
+
 function requiredCheck(ctx) {
+  const want = requiredContexts(ctx);
   const r = lib.gh(['pr', 'checks', String(ctx.pr), '--required', '--json', 'name,state,bucket,link'], { cwd: ctx.root });
-  if (r.status !== 0 && NO_CHECKS.test(r.stderr)) return { name: 'required', ok: true, detail: 'no required checks on the base branch' };
-  if (r.stdout.trim() === '') throw new GateError(`gh pr checks ${ctx.pr} --required failed: ${lib.firstLine(r.stderr) || `exit ${r.status}`}`);
-  let list;
-  try { list = JSON.parse(r.stdout); } catch { throw new GateError('gh pr checks returned non-JSON'); }
-  if (!Array.isArray(list)) throw new GateError('gh pr checks did not return a list');
-  const bad = list.filter((c) => String(c.state || '').toUpperCase() !== 'SUCCESS');
-  if (!bad.length) return { name: 'required', ok: true, detail: `${list.length} required check(s) SUCCESS at ${short(ctx.head)}` };
-  const findings = bad.map((c) => ({ key: `script:required:${c.name}`, title: `Required check ${c.name} is ${c.state}`, detail: `${c.name}: ${c.state}` }));
+  let list = [];
+  if (!(r.status !== 0 && NO_CHECKS.test(r.stderr))) {
+    if (r.stdout.trim() === '') throw new GateError(`gh pr checks ${ctx.pr} --required failed: ${lib.firstLine(r.stderr) || `exit ${r.status}`}`);
+    try { list = JSON.parse(r.stdout); } catch { throw new GateError('gh pr checks returned non-JSON'); }
+    if (!Array.isArray(list)) throw new GateError('gh pr checks did not return a list');
+  }
+  if (!want.length && !list.length) return { name: 'required', ok: true, detail: 'no required checks on the base branch' };
+  const reported = new Set(list.map((c) => c.name));
+  const findings = [
+    ...want.filter((n) => !reported.has(n)).map((n) => ({ key: `script:required:${n}`, title: `Required check ${n} has not reported`, detail: `${n}: not reported` })),
+    ...list.filter((c) => String(c.state || '').toUpperCase() !== 'SUCCESS')
+      .map((c) => ({ key: `script:required:${c.name}`, title: `Required check ${c.name} is ${c.state}`, detail: `${c.name}: ${c.state}` })),
+  ];
+  if (!findings.length) return { name: 'required', ok: true, detail: `${new Set([...want, ...reported]).size} required check(s) SUCCESS at ${short(ctx.head)}` };
   return { name: 'required', ok: false, detail: `not SUCCESS: ${findings.map((f) => f.detail).join(', ')}`, findings };
 }
 
@@ -335,14 +375,26 @@ function parseJudgment(text) {
   return { findings, verified };
 }
 
-// gate2's own unresolved judgment threads: the judge re-reports each (with its key) or lists it as verified.
+// The judgment findings still open: the newest gate2 record's, plus gate2's own unresolved judgment threads.
+// The judge re-reports each (with its key) or lists it as verified; gate2 carries forward any it does neither.
 function priorJudgment(ctx) {
+  const JKEY = /^judgment:[0-9a-f]{16}$/;
+  const byKey = new Map();
+  const last = lib.records(ctx.pr, 'gate2', { cwd: ctx.root }).at(-1);
+  for (const f of (last && Array.isArray(last.findings) ? last.findings : [])) {
+    if (f && JKEY.test(f.key || '') && KINDS[f.kind]) byKey.set(f.key, { key: f.key, kind: f.kind, title: oneLine(f.title) || f.key, location: oneLine(f.location) || null, comment: null });
+  }
   const me = lib.me({ cwd: ctx.root });
-  return lib.threads(ctx.pr, { cwd: ctx.root }).filter((t) => !t.resolved && t.comments[0] && t.comments[0].author === me)
-    .map((t) => ({ t, m: lib.markerOf(t.comments[0].body, 'finding') }))
-    .filter(({ m }) => m && m.source === 'gate2' && /^judgment:/.test(m.key || ''))
-    .map(({ t, m }) => ({ key: m.key, location: t.path ? `${t.path}:${t.line ?? ''}` : null,
-      comment: t.comments[0].body.replace(/<!-- sdlc:[\s\S]*?-->/g, '').trim() }));
+  for (const t of lib.threads(ctx.pr, { cwd: ctx.root })) {
+    const first = t.comments[0];
+    if (t.resolved || !first || first.author !== me) continue;
+    const m = lib.markerOf(first.body, 'finding');
+    if (!m || m.source !== 'gate2' || !JKEY.test(m.key || '')) continue;
+    const prev = byKey.get(m.key) || { key: m.key, kind: KINDS[m.kind] ? m.kind : 'drift', title: oneLine(m.title) || m.key };
+    byKey.set(m.key, { ...prev, location: t.path ? `${t.path}:${t.line ?? ''}` : prev.location || null,
+      comment: first.body.replace(/<!-- sdlc:[\s\S]*?-->/g, '').trim() });
+  }
+  return [...byKey.values()];
 }
 
 function story(ctx, opts) {
@@ -357,26 +409,38 @@ function story(ctx, opts) {
     return text === null ? { story: null, error: `no story file ${p} at the head or in this checkout` }
       : { story: { source: p, title: path.basename(p, '.md'), body: text }, error: null };
   };
+  if (opts.noStory) return { story: null, error: null, skipped: true };
   if (opts.issue) return fromIssue(opts.issue);
   if (opts.story) return fromFile(opts.story);
   const closes = /#([1-9]\d*)/.exec(region(ctx.body, 'closes') || '');
   if (closes) return fromIssue(closes[1]);
   const branch = ctx.view.headRefName || '';
-  const num = /(?:^|\/)([1-9]\d*)(?:[-_]|$)/.exec(branch);
-  if (num) return fromIssue(num[1]);
-  const code = /(?:^|[/_-])([a-z][a-z0-9]+-\d+)(?:[-_/]|$)/i.exec(branch);
-  if (code) {
-    const files = git(['ls-tree', '-r', '--name-only', ctx.head, '--', 'docs/epics'], ctx.root).split('\n').filter(Boolean);
-    const hit = files.find((f) => f.endsWith('.md') && path.basename(f).toUpperCase().startsWith(code[1].toUpperCase()));
-    if (hit) return fromFile(hit);
+  const conv = spawnSync(process.execPath, [path.join(__dirname, 'git-conventions.js'), 'branch', '--name', branch], { encoding: 'utf8' });
+  let key = {};
+  try { key = JSON.parse(conv.stdout); } catch { /* no key */ }
+  if (key.key_kind === 'issue') return fromIssue(key.issue_number);
+  if (key.key_kind === 'story') {
+    const code = key.ticket_key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const g = lib.git(['grep', '-l', '-E', `^\\*\\*Code:\\*\\* +${code} *$`, ctx.head, '--', 'docs/epics'], ctx.root);
+    const hits = g.stdout.split('\n').filter(Boolean).map((l) => l.slice(ctx.head.length + 1));
+    if (hits.length === 1) return fromFile(hits[0]);
+    return { story: null, error: hits.length
+      ? `story code ${key.ticket_key} is on ${hits.length} files in docs/epics (${hits.join(', ')}); pass --story <path>`
+      : `no docs/epics story holds "**Code:** ${key.ticket_key}" at the head; pass --story <path>` };
   }
-  return { story: null, error: 'no issue or story found for this PR; pass --issue <N> or --story <path>' };
+  return { story: null, error: 'no issue or story found for this PR; pass --issue <N>, --story <path> or --no-story' };
+}
+
+function storyCheck(s) {
+  if (s.skipped) return { name: 'story', ok: true, detail: 'no story (--no-story): judged against the diff only' };
+  if (s.story) return { name: 'story', ok: true, detail: `judged against ${s.story.source}` };
+  return { name: 'story', ok: false, detail: s.error, findings: [{ key: 'script:story', title: 'No story to judge the PR against', detail: s.error }] };
 }
 
 function context(opts) {
   const ctx = load(opts.pr);
   const s = story(ctx, opts);
-  const criteria = parseCriteria(criteriaText(ctx.body));
+  const criteria = parseCriteria(ctx.body);
   const cited = [];
   for (const c of criteria) {
     for (const e of c.evidence) {
@@ -391,7 +455,7 @@ function context(opts) {
   }
   return {
     pr: ctx.pr, url: ctx.view.url, title: ctx.view.title, head: ctx.head, base: ctx.base, base_ref: ctx.baseRef,
-    story: s.story, story_error: s.error, body: ctx.body, criteria, cited,
+    story: s.story, story_error: s.error, story_skipped: Boolean(s.skipped), body: ctx.body, criteria, cited,
     files: ctx.changed, commits: git(['log', '--no-merges', '--format=%s', `${ctx.baseRef}..${ctx.head}`], ctx.root).split('\n').filter(Boolean),
     prior: priorJudgment(ctx),
   };
@@ -405,11 +469,20 @@ function gate2(opts, stdin) {
   if (!PHASES.includes(opts.phase)) throw new GateError(`--phase must be ${PHASES.join(' | ')}`);
   const judgment = opts.post ? parseJudgment(stdin()) : null;
   const ctx = load(opts.pr);
-  const plan = { keys: new Set((judgment ? judgment.findings : []).map((f) => f.key)), verified: judgment ? judgment.verified : new Set() };
-  const checks = scriptChecks(ctx, opts.phase, plan);
-  const result = checks.every((c) => c.ok) && !(judgment && judgment.findings.length) ? 'PASS' : 'FAIL';
+  const s = story(ctx, opts);
+  let found = judgment ? judgment.findings : [];
+  if (judgment) {
+    const seen = new Set(found.map((f) => f.key));
+    const carried = priorJudgment(ctx).filter((p) => !seen.has(p.key) && !judgment.verified.has(p.key)).map((p) => ({
+      key: p.key, kind: p.kind, title: p.title, location: p.location || '',
+      comment: `Carried forward: the judgment pass neither reported this again nor verified a fix.${p.comment ? `\n\n${p.comment}` : ''}` }));
+    found = [...found, ...carried];
+  }
+  const plan = { keys: new Set(found.map((f) => f.key)), verified: judgment ? judgment.verified : new Set() };
+  const checks = [storyCheck(s), ...scriptChecks(ctx, opts.phase, plan)];
+  const result = checks.every((c) => c.ok) && !found.length ? 'PASS' : 'FAIL';
   const out = { pr: ctx.pr, head: ctx.head, phase: opts.phase, result, judged: Boolean(judgment), checks: checks.map(({ name, ok: o, detail }) => ({ name, ok: o, detail })),
-    findings: judgment ? judgment.findings.map(({ key, kind, title, location }) => ({ key, kind, title, location })) : [] };
+    findings: found.map(({ key, kind, title, location }) => ({ key, kind, title, location })) };
   if (!opts.post) return out;
 
   const run = lib.records(ctx.pr, 'gate2', { cwd: ctx.root }).length + 1;
@@ -417,29 +490,30 @@ function gate2(opts, stdin) {
     key: f.key, severity: 'MEDIUM', location: '', line: `[${c.name}] ${f.detail}`,
     comment: `**🚧 Gate 2 · ${c.name}: ${f.title}**\n\n${f.detail}\n\n${lib.marker('finding', { source: 'gate2', key: f.key, round: run, resolveOnAbsence: true })}`,
   })));
-  const judgedFindings = judgment.findings.map((f) => ({
+  const judgedFindings = found.map((f) => ({
     key: f.key, severity: 'MEDIUM', location: f.location, line: `[${f.kind}] ${f.title}${f.location ? ` — \`${f.location}\`` : ''}`,
-    comment: `**🧭 Gate 2 · ${KINDS[f.kind]}: ${f.title}**\n\n${f.comment}\n\n${lib.marker('finding', { source: 'gate2', key: f.key, round: run })}`,
+    comment: `**🧭 Gate 2 · ${KINDS[f.kind]}: ${f.title}**\n\n${f.comment}\n\n${lib.marker('finding', { source: 'gate2', key: f.key, round: run, kind: f.kind, title: f.title })}`,
   }));
   const table = ['| Check | | Detail |', '| - | - | - |',
     ...out.checks.map((c) => `| ${c.name} | ${MARK(c.ok)} | ${oneLine(c.detail).replace(/\|/g, '\\|')} |`),
-    `| judgment | ${MARK(!judgment.findings.length)} | ${judgment.findings.length ? `${judgment.findings.length} finding(s)` : 'evidence, story and claims agree'} |`];
+    `| judgment | ${MARK(!found.length)} | ${found.length ? `${found.length} finding(s)` : 'evidence, story and claims agree'} |`];
   const heading = [`### sdlc Gate 2 (${opts.phase}): ${result === 'PASS' ? '✅ PASS' : '❌ FAIL'}`, '', `**Head:** \`${ctx.head}\``, '', ...table].join('\n');
-  const record = { v: 1, run, phase: opts.phase, result, head: ctx.head, judged: true, checks: out.checks, findings: out.findings };
+  const record = { v: 1, run, phase: opts.phase, result, head: ctx.head, tree: ctx.tree, body_sha: digest(ctx.body),
+    story: s.skipped ? 'none' : s.story ? s.story.source : null, judged: true, checks: out.checks, findings: out.findings };
   const threads = syncThreads({ pr: ctx.pr, head: ctx.head, advisory: 'open' },
     { source: 'gate2', kind: 'gate2', round: run, record, heading, findings: [...scriptFindings, ...judgedFindings], verified: judgment.verified });
   return { ...out, run, url: threads.url, review_id: threads.review_id, threads: { posted: threads.posted, in_body: threads.in_body,
     kept: threads.kept, resolved: threads.resolved, unverified: threads.unverified, failed: threads.failed } };
 }
 
-// The newest gate2 record, and whether it is a judged PASS on the head's code.
+// The newest gate2 record, and whether it is a judged PASS bound to the current (tree, body_sha).
 function lastPass(ctx) {
   const rec = lib.records(ctx.pr, 'gate2', { cwd: ctx.root }).at(-1) || null;
   if (!rec) return { rec, ok: false, why: 'Gate 2 has not run on this PR' };
   if (rec.result !== 'PASS' || rec.judged !== true) return { rec, ok: false, why: `the newest Gate 2 (run ${rec.run}) is ${rec.result}` };
-  if (!lib.SHA40.test(rec.head || '')) return { rec, ok: false, why: 'the newest Gate 2 record names no head' };
-  if (!lib.hasCommit(rec.head, ctx.root)) lib.git(['fetch', '--quiet', 'origin', rec.head], ctx.root);
-  if (!lib.sameCode(rec.head, ctx.head, ctx.root)) return { rec, ok: false, why: `the code changed since Gate 2 passed at ${short(rec.head)}; run it again` };
+  if (!lib.SHA40.test(rec.tree || '') || !/^[0-9a-f]{64}$/.test(rec.body_sha || '')) return { rec, ok: false, why: `Gate 2 run ${rec.run} names no tree or body hash; run it again` };
+  if (rec.tree !== ctx.tree) return { rec, ok: false, why: `the code changed since Gate 2 run ${rec.run} passed at ${short(rec.head)}; run it again` };
+  if (rec.body_sha !== digest(ctx.body)) return { rec, ok: false, why: `the PR description changed since Gate 2 run ${rec.run} passed; run it again` };
   return { rec, ok: true, why: `Gate 2 run ${rec.run} (${rec.phase}) passed at ${short(rec.head)}` };
 }
 
@@ -458,7 +532,8 @@ function mergeReady(opts) {
   const start = Date.now();
   while (ctx.view.mergeStateStatus === 'UNKNOWN' && Date.now() - start < wait) {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2000);
-    ctx = { ...ctx, view: lib.prView(opts.pr, VIEW, { cwd: ctx.root }) };
+    const view = lib.prView(opts.pr, VIEW, { cwd: ctx.root });
+    ctx = { ...ctx, view, body: view.body || '' };
   }
   if (ctx.view.headRefOid !== ctx.head) throw new GateError(`PR #${opts.pr} head moved to ${short(ctx.view.headRefOid)} while it was judged; run again`);
   const reasons = [];
@@ -480,7 +555,7 @@ function mergeReady(opts) {
 // --- cli (through pr-checks.js) ----------------------------------------------------------
 
 const COMMANDS = ['gate2', 'gate2-context', 'ready', 'merge-ready'];
-const FLAGS = { gate2: ['pr', 'phase', 'post'], 'gate2-context': ['pr', 'issue', 'story'], ready: ['pr'], 'merge-ready': ['pr'] };
+const FLAGS = { gate2: ['pr', 'phase', 'post', 'issue', 'story', 'no-story'], 'gate2-context': ['pr', 'issue', 'story', 'no-story'], ready: ['pr'], 'merge-ready': ['pr'] };
 
 function parseArgs(cmd, rest) {
   const opts = {};
@@ -488,12 +563,13 @@ function parseArgs(cmd, rest) {
     const key = String(rest[i]).replace(/^--/, '');
     if (!rest[i].startsWith('--') || !FLAGS[cmd].includes(key)) throw new GateError(`unknown option '${rest[i]}' for ${cmd}`);
     if (key === 'post') { opts.post = true; continue; }
+    if (key === 'no-story') { opts.noStory = true; continue; }
     if (rest[i + 1] === undefined) throw new GateError(`missing value for ${rest[i]}`);
     opts[key] = rest[++i];
   }
   if (!/^[1-9]\d*$/.test(opts.pr || '')) throw new GateError('--pr must be a positive integer');
   if (opts.issue !== undefined && !/^[1-9]\d*$/.test(opts.issue)) throw new GateError('--issue must be an issue number');
-  if (opts.issue && opts.story) throw new GateError('pass --issue or --story, not both');
+  if ([opts.issue, opts.story, opts.noStory].filter(Boolean).length > 1) throw new GateError('pass one of --issue, --story and --no-story');
   return opts;
 }
 

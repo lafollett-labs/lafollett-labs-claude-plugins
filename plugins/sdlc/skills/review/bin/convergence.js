@@ -452,6 +452,7 @@ function status(opts) {
     locked: Boolean(latest && latest.decision === 'LOCKED' && streak >= (latest.lock_at ?? LOCK_AT)),
     consecutive_clean_rounds: streak,
     last_clean: lastClean ? { round: lastClean.round, sha: lastClean.sha } : null,
+    last_round: rounds.reduce((m, r) => (Number.isInteger(r.round) && r.round > m ? r.round : m), 0),
   };
 }
 

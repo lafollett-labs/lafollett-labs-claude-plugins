@@ -31,7 +31,9 @@ git init -q --bare -b main "$W/origin.git"
 git clone -q "$W/origin.git" "$W/work" 2>/dev/null
 REPO="$W/work"
 g() { git -C "$REPO" "$@"; }
-mkdir -p "$REPO/src" "$REPO/.claude" "$REPO/docs/code-reviews"
+mkdir -p "$REPO/src" "$REPO/.claude" "$REPO/docs/code-reviews" "$REPO/docs/epics/002-lock"
+printf '# Story: Lock\n\n**Code:** LT-02\n\n## Scope\n- lock after five\n' > "$REPO/docs/epics/002-lock/02-Story-lock.md"
+printf '# Story: Unlock\n\n**Code:** LT-020\n' > "$REPO/docs/epics/002-lock/LT-02-unlock.md"
 printf 'a\nb\nc\nd\ne\n' > "$REPO/src/app.js"
 printf 'v1\n' > "$REPO/Cargo.lock"
 cat > "$REPO/.claude/sdlc.json" <<'JSON'
@@ -87,9 +89,9 @@ Closes #42
 EOF
 }
 
-rec() { # rec <id> <kind> <json> [association]
-  jq -cn --argjson id "$1" --arg a "${4:-OWNER}" --arg b "<!-- sdlc:$2 $3 -->" \
-    '{id: $id, html_url: ("https://github.com/o/r/pull/7#pullrequestreview-" + ($id|tostring)), commit_id: "x", author_association: $a, user: {login: "me"}, body: $b}'
+rec() { # rec <id> <kind> <json> [association] [login]
+  jq -cn --argjson id "$1" --arg a "${4:-OWNER}" --arg u "${5:-me}" --arg b "<!-- sdlc:$2 $3 -->" \
+    '{id: $id, html_url: ("https://github.com/o/r/pull/7#pullrequestreview-" + ($id|tostring)), commit_id: "x", author_association: $a, user: {login: $u}, body: $b}'
 }
 locked() { rec 1 review-round "{\"v\":1,\"n\":2,\"verdict\":\"✅ APPROVED\",\"gate_status\":\"${2:-LOCKED — ready}\",\"reviewed_sha\":\"${1:-$REVIEWED}\"}"; }
 thread() { # thread <id> <resolved> <author> <path> <line> <body>
@@ -111,6 +113,8 @@ newcase() {
   printf '[%s]' "$(locked)" > "$CASE/reviews.json"
   threads_file threads.json
   printf '[{"name":"gate","state":"SUCCESS","bucket":"pass","link":"l"}]' > "$CASE/required.json"
+  printf '{"name":"main","protection":{"required_status_checks":{"contexts":["gate"],"checks":[{"context":"gate"}]}}}' > "$CASE/branch.json"
+  printf '[]' > "$CASE/rules.json"
   printf '%s' '{"id": 77, "html_url": "https://github.com/o/r/pull/7#pullrequestreview-77"}' > "$CASE/created.json"
   printf '%s' '{"data":{"addPullRequestReviewThreadReply":{"comment":{"url":"u"}}}}' > "$CASE/reply.json"
   printf '%s' '{"data":{"resolveReviewThread":{"thread":{"isResolved":true}}}}' > "$CASE/resolve.json"
@@ -123,6 +127,8 @@ newcase() {
   route '^api --paginate repos/.*/pulls/7/reviews' 0 reviews.json
   route '^api --paginate repos/.*/pulls/7/files' 0 files.json
   route '^pr checks 7 --required --json name,state,bucket,link$' 0 required.json
+  route '^api repos/o/r/branches/main$' 0 branch.json
+  route '^api --paginate repos/o/r/rules/branches/main' 0 rules.json
   route '^api --method POST repos/.*/pulls/7/reviews --input -$' 0 created.json
   route '^pr ready 7$' 0 -
   route '^issue view 42 --json number,title,body$' 0 issue.json
@@ -188,9 +194,18 @@ run gate2 --pr 7 --phase ready
 check "gate1 passes on an override recorded on the same code" 0 'c("gate1").ok && /round 3 overridden/.test(c("gate1").detail)'
 newcase
 FORGED='{"v":1,"n":2,"gate_status":"LOCKED — forged","reviewed_sha":"'"$REVIEWED"'"}'
-printf '[%s]' "$(rec 3 review-round "$FORGED" NONE)" > "$CASE/reviews.json"
+printf '[%s]' "$(rec 3 review-round "$FORGED" NONE mallory)" > "$CASE/reviews.json"
 run gate2 --pr 7 --phase ready
 check "gate1 ignores a record from an untrusted author" 1 '!c("gate1").ok && /no Gate 1 round/.test(c("gate1").detail)'
+newcase
+printf '[%s]' "$(rec 3 review-round "$FORGED" CONTRIBUTOR me)" > "$CASE/reviews.json"
+run gate2 --pr 7 --phase ready
+check "gate1 trusts the signed-in user's own record whatever its association" 0 'c("gate1").ok'
+newcase
+LATE='{"v":1,"n":2,"gate_status":"OPEN — quoted","reviewed_sha":"'"$REVIEWED"'"}'
+printf '[%s]' "$(rec 3 review-round "$LATE" OWNER me | jq -c --arg q '<!-- sdlc:review-round {"v":1,"n":2,"gate_status":"LOCKED — quoted"} -->' '.body = $q + "\n" + .body')" > "$CASE/reviews.json"
+run gate2 --pr 7 --phase ready
+check "a record counts by its last marker, not a quoted one before it" 1 '!c("gate1").ok && /round 2 is open/.test(c("gate1").detail)'
 
 # --- criteria, citations, closing ------------------------------------------------------------------------------
 newcase
@@ -218,6 +233,38 @@ with_body "$(good_body | grep -v 'cargo audit')"
 run gate2 --pr 7 --phase ready
 check "a path-scoped body extra check fails when the body lacks it" 1 '!c("extra:cargo audit quoted").ok'
 
+newcase
+# shellcheck disable=SC2016  # backticks are literal markdown in the sed pattern
+with_body "$(good_body | sed 's/^`cargo audit`: 0 vulnerabilities\./&\
+- [ ] AC-5 — Works offline/')"
+run gate2 --pr 7 --phase ready
+check "criteria checks a criterion line outside the criteria region" 1 '!c("criteria").ok && /AC-5: neither ticked/.test(c("criteria").detail)'
+newcase
+C1="$(g commit-tree "$HEAD^{tree}" -p "$HEAD" -m "fix: fixes #12 retry")"
+C2="$(g commit-tree "$HEAD^{tree}" -p "$C1" -m "docs: note" -m "Closes #42")"
+view '.headRefOid = "'"$C2"'"'
+sed "s/$HEAD/$C2/g" "$CASE/body.md" > "$CASE/body2.md" && mv "$CASE/body2.md" "$CASE/body.md" && view '.headRefOid = "'"$C2"'"'
+run gate2 --pr 7 --phase ready
+check "closing fails a commit message that closes another issue, never one closing the PR's own" 1 \
+  '!c("closing").ok && /commit message closes an issue on merge: "fix: fixes #12 retry"/.test(c("closing").detail) && !/Closes #42"$/.test(c("closing").detail) && (c("closing").detail.match(/commit message/g) || []).length === 1'
+
+# --- story -------------------------------------------------------------------------------------------------------
+newcase
+with_body "$(good_body | grep -v 'Closes #42')"
+view '.headRefName = "feat/LT-02-lock"'
+run gate2-context --pr 7
+check "a story code resolves to the one docs/epics file holding its exact Code line" 0 'o.story.source === "docs/epics/002-lock/02-Story-lock.md" && /lock after five/.test(o.story.body)'
+newcase
+with_body "$(good_body | grep -v 'Closes #42')"
+view '.headRefName = "release/2026-12"'
+run gate2 --pr 7 --phase ready
+check "gate2 fails with no story found, and never reads an issue number out of a release branch" 1 '!c("story").ok && /--no-story/.test(c("story").detail)'
+if called '^issue view'; then fail "a release branch was read as an issue"; else pass "no issue lookup for a branch without a ticket key"; fi
+run gate2 --pr 7 --phase ready --no-story
+check "--no-story passes the story check" 0 'c("story").ok && /--no-story/.test(c("story").detail)'
+run gate2 --pr 7 --phase ready --issue 42 --no-story
+check "--issue and --no-story together are refused" 2 '/one of --issue, --story and --no-story/.test(o.error)'
+
 # --- threads ---------------------------------------------------------------------------------------------------
 newcase
 threads_file threads.json "$(thread T1 false copilot src/app.js 6 'Off by one?')" "$(thread T2 true copilot src/app.js 7 'ok')"
@@ -238,7 +285,17 @@ printf '%s\n' 'no required checks reported on the '"'"'feat/42-lock'"'"' branch'
 : > "$CASE/routes.tmp"; grep -v 'pr checks' "$CASE/routes" > "$CASE/routes.tmp"; mv "$CASE/routes.tmp" "$CASE/routes"
 route '^pr checks 7 --required' 1 none.stderr
 run gate2 --pr 7 --phase merge
+printf '{"name":"main","protection":{"required_status_checks":{"contexts":[],"checks":[]}}}' > "$CASE/branch.json"
+run gate2 --pr 7 --phase merge
 check "required passes when the base branch requires none" 0 'c("required").ok && /no required checks/.test(c("required").detail)'
+printf '{"name":"main","protection":{"enabled":true}}' > "$CASE/branch.json"
+printf '[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"gate"}]}}]' > "$CASE/rules.json"
+run gate2 --pr 7 --phase merge
+check "required fails a ruleset's required check that has not reported yet" 1 '!c("required").ok && /gate: not reported/.test(c("required").detail)'
+newcase
+printf '[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"lint"}]}}]' > "$CASE/rules.json"
+run gate2 --pr 7 --phase merge
+check "required fails a required check missing beside one that passed" 1 '!c("required").ok && /lint: not reported/.test(c("required").detail) && !/gate/.test(c("required").detail)'
 newcase
 printf '{"merge": {"extraChecks": [{"name": "receipt", "command": "echo passed at 0123456789abcdef", "expect": "passed at {head}", "when": "merge"}]}}' > "$W/home/sdlc.json"
 mkdir -p "$W/home/.claude" && mv "$W/home/sdlc.json" "$W/home/.claude/sdlc.json"
@@ -252,7 +309,8 @@ run gate2 --pr 7 --phase ready --post <<< '{"findings": [], "verified": []}'
 check "gate2 --post with a clean judgment posts a PASS" 0 'o.result === "PASS" && o.judged === true && o.run === 1 && o.url.endsWith("-77")'
 posted "the PASS is one COMMENT review at the head with a judged gate2 record" \
   'p.event === "COMMENT" && p.commit_id === "'"$HEAD"'" && p.comments.length === 0 && /Gate 2 \(ready\): ✅ PASS/.test(p.body)
-   && (() => { const r = JSON.parse(/<!-- sdlc:gate2 (\{[\s\S]*?\}) -->/.exec(p.body)[1]); return r.result === "PASS" && r.judged && r.head === "'"$HEAD"'" && r.phase === "ready"; })()'
+   && (() => { const r = JSON.parse(/<!-- sdlc:gate2 (\{[\s\S]*?\}) -->/.exec(p.body)[1]); return r.result === "PASS" && r.judged && r.head === "'"$HEAD"'" && r.phase === "ready"
+     && r.tree === "'"$(g rev-parse "$HEAD^{tree}")"'" && /^[0-9a-f]{64}$/.test(r.body_sha) && r.story === "#42"; })()'
 
 newcase
 run gate2 --pr 7 --phase ready --post <<< '{"findings": [{"kind": "drift", "title": "Locks after three, not five", "location": "src/app.js:7", "comment": "The story says five attempts; line 7 locks after three."}], "verified": []}'
@@ -262,7 +320,7 @@ posted "the judgment finding is an inline thread carrying its gate2 key" \
    && /sdlc:finding \{"source":"gate2","key":"judgment:/.test(p.comments[0].body) && /❌ FAIL/.test(p.body)'
 
 KEY=judgment:0123456789abcdef
-mine() { thread "$1" false me src/app.js 7 "**🧭 Gate 2 · drift: x** <!-- sdlc:finding {\"source\":\"gate2\",\"key\":\"$2\",\"round\":1} -->"; }
+mine() { thread "$1" false me src/app.js 7 "**🧭 Gate 2 · drift: x** <!-- sdlc:finding {\"source\":\"gate2\",\"key\":\"$2\",\"round\":1,\"kind\":\"drift\",\"title\":\"x\"} -->"; }
 newcase
 threads_file threads.json "$(mine G1 "$KEY")"
 run gate2 --pr 7 --phase ready --post <<< '{"findings": [], "verified": ["'"$KEY"'"]}'
@@ -271,8 +329,8 @@ if called 'resolveReviewThread'; then pass "the verified thread was resolved on 
 newcase
 threads_file threads.json "$(mine G1 "$KEY")"
 run gate2 --pr 7 --phase ready --post <<< '{"findings": [], "verified": []}'
-check "an absent but unverified judgment thread stays open and fails Gate 2" 1 \
-  'o.result === "FAIL" && !c("threads").ok && o.threads.unverified[0] === "G1" && !o.threads.resolved.length'
+check "a prior judgment thread neither re-reported nor verified is carried forward and fails Gate 2" 1 \
+  'o.result === "FAIL" && o.findings[0].key === "'"$KEY"'" && o.findings[0].title === "x" && o.threads.kept[0] === "G1" && !o.threads.resolved.length'
 if called 'resolveReviewThread'; then fail "an unverified thread was resolved"; else pass "an unverified thread is never resolved"; fi
 newcase
 threads_file threads.json "$(mine G1 "$KEY")"
@@ -282,6 +340,16 @@ newcase
 threads_file threads.json "$(thread S1 false me '' 0 '**🚧 Gate 2 · blob-links** <!-- sdlc:finding {"source":"gate2","key":"script:blob:x@y","round":1,"resolveOnAbsence":true} -->')"
 run gate2 --pr 7 --phase ready --post <<< '{"findings": [], "verified": []}'
 check "a script finding's thread resolves once the check passes" 0 'o.result === "PASS" && o.threads.resolved[0] === "S1"'
+newcase
+PRIOR='{"v":1,"run":1,"phase":"ready","result":"FAIL","judged":true,"head":"'"$HEAD"'","findings":[{"key":"'"$KEY"'","kind":"drift","title":"AC-3 dropped","location":"AC-3"}]}'
+printf '[%s,%s]' "$(locked)" "$(rec 8 gate2 "$PRIOR")" > "$CASE/reviews.json"
+run gate2-context --pr 7
+check "gate2-context lists the newest record's judgment findings as prior, thread or not" 0 'o.prior.length === 1 && o.prior[0].key === "'"$KEY"'" && o.prior[0].location === "AC-3"'
+run gate2 --pr 7 --phase ready --post <<< '{"findings": [], "verified": []}'
+check "a body-only judgment finding the judge drops is carried forward, never cleared" 1 \
+  'o.result === "FAIL" && o.findings.length === 1 && o.findings[0].key === "'"$KEY"'" && o.findings[0].title === "AC-3 dropped" && o.run === 2'
+run gate2 --pr 7 --phase ready --post <<< '{"findings": [], "verified": ["'"$KEY"'"]}'
+check "the same finding verified fixed clears" 0 'o.result === "PASS" && !o.findings.length'
 newcase
 run gate2 --pr 7 --phase ready --post <<< '{"findings": [{"kind": "vibes", "title": "x", "comment": "y"}]}'
 check "a judgment with an unknown kind is refused before anything is posted" 2 '/kind must be evidence \| drift \| claim/.test(o.error)'
@@ -300,7 +368,11 @@ run gate2-context --pr 7 --story "../case$N/story.md"
 check "gate2-context reads a story file from the checkout with --story" 0 '/## Scope/.test(o.story.body) && o.story_error === null'
 
 # --- ready ------------------------------------------------------------------------------------------------------
-pass_rec() { rec 9 gate2 "{\"v\":1,\"run\":1,\"phase\":\"ready\",\"result\":\"${1:-PASS}\",\"judged\":true,\"head\":\"${2:-$HEAD}\"}"; }
+pass_rec() { # pass_rec [result] [head] — bound to that head's tree and the case's current body
+  local h="${2:-$HEAD}" bs
+  bs="$(node -e 'process.stdout.write(require("crypto").createHash("sha256").update(require(process.argv[1]).body).digest("hex"))' "$CASE/view.json")"
+  rec 9 gate2 "{\"v\":1,\"run\":1,\"phase\":\"ready\",\"result\":\"${1:-PASS}\",\"judged\":true,\"head\":\"$h\",\"tree\":\"$(g rev-parse "$h^{tree}")\",\"body_sha\":\"$bs\"}"
+}
 newcase
 view '.isDraft = true'
 printf '[%s,%s]' "$(locked)" "$(pass_rec)" > "$CASE/reviews.json"
@@ -317,17 +389,25 @@ newcase
 view '.isDraft = true'
 printf '[%s,%s]' "$(locked)" "$(pass_rec PASS "$BASE")" > "$CASE/reviews.json"
 run ready --pr 7
-check "ready refuses a PASS judged on other code" 1 '/code changed since Gate 2 passed/.test(o.reason)'
+check "ready refuses a PASS judged on other code" 1 '/code changed since Gate 2 run 1 passed/.test(o.reason)'
+newcase
+view '.isDraft = true'
+printf '[%s,%s]' "$(locked)" "$(pass_rec)" > "$CASE/reviews.json"
+with_body "$(good_body | sed 's/^- Lock the account after five failed attempts/- Lock the account after three failed attempts/')"
+view '.isDraft = true'
+run ready --pr 7
+check "ready refuses a PASS once the PR description changed" 1 '/description changed since Gate 2 run 1 passed/.test(o.reason)'
+if called '^pr ready'; then fail "gh pr ready ran on a stale description"; else pass "a stale description never reaches gh pr ready"; fi
 
 # --- merge-ready --------------------------------------------------------------------------------------------------
 newcase
-printf '[%s,%s]' "$(locked)" "$(pass_rec PASS "$REVIEWED")" > "$CASE/reviews.json"
+printf '[%s,%s]' "$(locked)" "$(pass_rec)" > "$CASE/reviews.json"
 run merge-ready --pr 7
 check "merge-ready: ready, with the judged head and the guarded merge command" 0 \
   'o.ready === true && o.head === "'"$HEAD"'" && o.merge_command === "gh pr merge 7 --squash --match-head-commit '"$HEAD"'" && o.reasons.length === 0 && c("extra:receipt").ok && c("required").ok'
 newcase
 view '.isDraft = true | .mergeStateStatus = "BLOCKED"'
-printf '[%s,%s]' "$(locked)" "$(pass_rec PASS "$REVIEWED")" > "$CASE/reviews.json"
+printf '[%s,%s]' "$(locked)" "$(pass_rec)" > "$CASE/reviews.json"
 printf '[{"name":"gate","state":"SKIPPED","bucket":"skipping","link":"l"}]' > "$CASE/required.json"
 run merge-ready --pr 7
 check "merge-ready lists every reason it is not ready" 1 \
@@ -336,7 +416,7 @@ newcase
 run merge-ready --pr 7
 check "merge-ready needs a Gate 2 PASS" 1 'o.reasons.includes("Gate 2 has not run on this PR")'
 newcase
-printf '[%s,%s]' "$(locked)" "$(pass_rec PASS "$REVIEWED")" > "$CASE/reviews.json"
+printf '[%s,%s]' "$(locked)" "$(pass_rec)" > "$CASE/reviews.json"
 NEXT=1; [ "${HEAD:7:1}" = 1 ] && NEXT=2
 printf '{"merge": {"extraChecks": [{"name": "receipt", "command": "echo passed at %s%s", "expect": "passed at {head}"}]}}' "${HEAD:0:7}" "$NEXT" > "$CASE/sdlc.json"
 g checkout -q main && cp "$CASE/sdlc.json" "$REPO/.claude/sdlc.json" && g commit -qam "chore: stricter receipt" && g push -q origin main 2>/dev/null
@@ -373,6 +453,10 @@ const ok = r.test("passed at 0123456") && r.test("passed at " + h) && !r.test("p
   && !globRegex("src/*.js").test("src/a/b.js") && globRegex("src/*.js").test("src/b.js");
 process.stdout.write(String(ok));' "$HERE/../pr-gate.js")"
 if [ "$out" = true ]; then pass "{head} matches the SHA or a 7+ char prefix, never inside a longer hex run; globs match paths"; else fail "expectRegex/globRegex: $out"; fi
+git init -q "$W/fork"
+git -C "$W/fork" remote add origin git@github.com:me/r.git && git -C "$W/fork" remote add upstream https://github.com/O/r.git
+out="$(node -e 'const lib = require(process.argv[1]); process.stdout.write(lib.remoteFor("o/r", process.argv[2]) + ":" + lib.remoteFor("x/y", process.argv[2]))' "$HERE/../lib/github.js" "$W/fork")"
+if [ "$out" = upstream:origin ]; then pass "remoteFor picks the remote whose URL is the PR's repository, else origin"; else fail "remoteFor: $out"; fi
 
 echo
 echo "pr-gate: $((total - fails))/$total passed"

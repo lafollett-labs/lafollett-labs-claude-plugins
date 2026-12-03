@@ -627,6 +627,10 @@ printf '%s\n' 'no pull requests found for branch "x"' > "$STUB_GH_DIR/none.stder
 printf '^pr view --json number,state\t1\tnone.stderr\n' > "$STUB_GH_DIR/routes"
 check "parse --pr auto with no PR for the branch reads the committed file alone" "$(cd "$PRREPO" && node "$CLI" parse --root "$PRREPO" --name 42 --pr auto)" \
   'o.pr === null && o.pr_error === null && o.rounds.length === 0'
+printf '%s\n' 'HTTP 401: Bad credentials (https://api.github.com/graphql)' > "$STUB_GH_DIR/auth.stderr"
+printf '^pr view --json number,state\t1\tauth.stderr\n' > "$STUB_GH_DIR/routes"
+check "parse --pr auto reports a gh failure on the PR lookup as pr_error, never as no PR" "$(cd "$PRREPO" && node "$CLI" parse --root "$PRREPO" --name 42 --pr auto)" \
+  'o.pr === null && /HTTP 401/.test(o.pr_error)'
 printf '{"number": 7, "state": "OPEN"}' > "$STUB_GH_DIR/view-open.json"
 printf '%s\n' 'HTTP 502' > "$STUB_GH_DIR/bad.stderr"
 printf '^pr view --json number,state\t0\tview-open.json\n^api --paginate repos/.*/pulls/7/reviews\t1\tbad.stderr\n' > "$STUB_GH_DIR/routes"

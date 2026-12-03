@@ -95,7 +95,8 @@ finish(line):    # every terminal path before End: the line, then the auto log, 
 read_review():   # binds session.review_file
   (r, ec) = node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/review-file.js" parse --root "$(git rev-parse --show-toplevel)" --name '{session.name}' --pr auto   # + the PR's round records
   if ec != 0: finish("🛑 Hard stop — cannot read the review (exit {ec}): {r.error}; fix it, then re-run sdlc:deliver {session.ticket_key}")   # 127 = no Node; 2 = unreadable
-  session.review_file = "docs/code-reviews/" + session.name + "-code-review.md"; return r
+  latest = r.latest
+  session.review_file = latest.url if latest and latest.source == "pr" else "docs/code-reviews/" + session.name + "-code-review.md"; return r   # the PR round, else the committed doc
 gate1_round(r): return the round in r.rounds whose n == r.gate1.round, else null   # never a legacy Gate 2 round
 parse_latest_round():
   r = read_review(); g = gate1_round(r); return (g.verdict,        # ✅ APPROVED | ⚠️ CHANGES REQUESTED | 🚫 BLOCKED

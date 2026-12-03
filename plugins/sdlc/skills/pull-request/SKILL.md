@@ -104,9 +104,10 @@ args = remove "--auto", "--no-slack", "--no-copilot", "--draft" from $ARGUMENTS,
 
 if args.lower() in ("", "create", "open"):
   session.mode = "author"
-elif re.match(r"^gate2(?:\s+#?(\d+))?$", args):
-  session.mode      = "gate2"
-  session.pr_number = that group(1)                            # null → the branch's PR
+elif re.match(r"^gate2(?:\s+#?(\d+))?(?:\s+(--issue\s+\d+|--story\s+\S+|--no-story))?$", args):
+  session.mode       = "gate2"
+  session.pr_number  = that group(1)                           # null → the branch's PR
+  session.story_flag = that group(2)                           # null → pr-gate.js finds the story (gate2.md)
 elif re.match(r"^#?(\d+)$", args):
   session.mode      = "nudge"
   session.pr_number = re.match(r"^#?(\d+)$", args).group(1)
@@ -114,7 +115,7 @@ elif re.match(r"^https://github\.com/[^/\s]+/[^/\s]+/pull/(\d+)/?$", args):
   session.mode      = "nudge"
   session.pr_number = that group(1)
 else:
-  ❌ Error — could not interpret '{$ARGUMENTS}'; expected empty (author path), gate2 [#N], or a PR number / URL (nudge)
+  ❌ Error — could not interpret '{$ARGUMENTS}'; expected empty (author path), gate2 [#N] [--issue N | --story PATH | --no-story], or a PR number / URL (nudge)
   STOP
 
 if session.pr_number is not null AND not re.match(r"^[1-9][0-9]*$", session.pr_number):
@@ -293,7 +294,6 @@ session.slack_caveat = null    # ⚠️ risk line(s) for the Slack post and the 
 (r, ec) = node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/review-file.js" parse --root "$(git rev-parse --show-toplevel)" --name '{session.name}' --pr auto
 if ec != 0: ⚠️ Warning — could not read the review (exit {ec}): {r.error}; treating it as having no Gate 1 lock; r = {rounds: []}
 if r.pr_error: ⚠️ Warning — the PR's review records are unreadable ({r.pr_error}); using the committed review only
-session.review_file         = "docs/code-reviews/{session.name}-code-review.md"
 session.gate1               = r.gate1 or {state: "none"}   # {state: locked | overridden | open | none, round, sha}: the latest Gate 1 round
 g = the round in r.rounds whose n == session.gate1.round, else null   # Gate 1 only: a legacy Gate 2 round in the doc is never read
 session.review_present      = (g is not null)
@@ -301,6 +301,7 @@ session.review_verdict      = g.verdict      if g else null   # "✅ APPROVED" |
 session.review_round_n      = g.n            if g else null
 session.review_advisory     = g.advisory     if g else []     # [{id, severity, title, location}]
 session.review_summary_url  = g.url          if g else null   # set when the round was posted on the PR
+session.review_file         = session.review_summary_url or "docs/code-reviews/{session.name}-code-review.md"   # where a person reads the round
 session.gate1_closed        = session.gate1.state in ("locked", "overridden")
 
 if session.gate1.state == "overridden":
@@ -377,7 +378,7 @@ if result != "PASS":
   🛑 Hard stop — Gate 2 {result} on draft PR #{session.pr_number} ({session.gate2.url}); it stays a draft. Fix what it lists
      (the body: re-run /sdlc:pull-request; code: sdlc:review first), then re-run /sdlc:pull-request
   STOP
-(r, ec) = `node "${CLAUDE_PLUGIN_ROOT}/bin/pr-checks.js" ready --pr {session.pr_number}`   # refuses unless that PASS judged the head's code
+(r, ec) = `node "${CLAUDE_PLUGIN_ROOT}/bin/pr-checks.js" ready --pr {session.pr_number}`   # refuses unless that PASS is bound to the head's tree and the current body
 if ec != 0 or not r.readied: ❌ Error — could not mark PR #{session.pr_number} ready: {r.reason or r.error}; STOP
 for r in session.reviewers:
   `gh pr edit {session.pr_number} --add-reviewer '{r}'`; on failure ⚠️ Warning — could not request {r}: {stderr}

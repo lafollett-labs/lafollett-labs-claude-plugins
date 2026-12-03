@@ -11,7 +11,7 @@
  * vars.json (every key optional; title is required by create):
  *   { title, summary: [string], criteria: [{ n, text, status, evidence?, deferred_to? }],
  *     review: { round, verdict, url } | null, advisory: [{ severity, id, title, location }], notes: [string],
- *     test_plan: string | null, issue: number | null }
+ *     test_plan: string | null, issue: number | null, no_criteria: boolean }
  *   status: satisfied | deferred | not-satisfied | not-verifiable | open. evidence: a string or a list; its path:line
  *   citations become the line's evidence. deferred_to: "#<issue>" or a story code (LT-03).
  *
@@ -37,7 +37,9 @@
  *            Prints { pr, head, changed, repinned: [{ path, from }], stale: [{ path, ref, reason }] }.
  *   criteria prints { criteria: [{ n, ticked, text, evidence: [{ path, line, end, url }], deferred_to, ok, problem }] }.
  *
- * Closes #<issue> is written only when every criterion is ticked with evidence or deferred.
+ * Closes #<issue> is written only when every criterion is ticked with evidence or deferred; with no criteria, only when
+ * vars.no_criteria is true (the ticket states none). A section the template owns by heading runs to the next heading of
+ * any level, so its sub-sections stay; a lone "Closes #N" or "Closes #<issue>" placeholder line is the closes region.
  * gh is $SDLC_GH or `gh`. Exit codes: 0 success; 2 any error, { error } on stdout.
  */
 'use strict';
@@ -61,6 +63,8 @@ const DEFER_TARGET = /^(#[1-9]\d*|[A-Z][A-Z0-9]+-\d+)$/;
 const CRITERION = /^\s*[-*] \[( |x|X)\] AC-(\d+) — (.*)$/;
 const TEMPLATES = ['.github/pull_request_template.md', 'pull_request_template.md', 'docs/pull_request_template.md'];
 const SEP = ' — ';
+// A lone closing line, real or a template placeholder ("Closes #<issue>"): the closes region's home.
+const CLOSES_LINE = /^\s*(close[sd]?|fix(e[sd])?|resolve[sd]?):? #(\d+|<[^>]*>|\{[^}]*\}|N)\s*$/i;
 
 const oneLine = (s) => String(s ?? '').replace(/\s*\r?\n\s*/g, ' ').trim();
 const open = (name) => `<!-- sdlc:${name} -->`;
@@ -153,6 +157,7 @@ function regionText(name, vars, criteriaForCloses) {
     case 'closes': {
       if (!vars.issue) return '';
       const all = criteriaForCloses;
+      if (!all.length) return vars.no_criteria === true ? `Closes #${vars.issue}` : '';   // empty: closes only when the ticket states none
       return all.every((c) => c.ok) ? `Closes #${vars.issue}` : '';
     }
     default: throw new BodyError(`unknown region ${name}`);
@@ -170,7 +175,7 @@ function placeRegion(lines, name, text) {
     return lines;
   }
   if (name === 'closes') {
-    const at = lines.findIndex((l) => /^Closes #\d+\s*$/.test(l));
+    const at = lines.findIndex((l) => CLOSES_LINE.test(l));
     if (at !== -1) {
       lines.splice(at, 1, ...block(name, text));
       return lines;
@@ -179,9 +184,9 @@ function placeRegion(lines, name, text) {
     const heading = new RegExp(`^(#{1,6})\\s+${HEADINGS[name]}\\s*$`, 'i');
     const h = lines.findIndex((l) => heading.test(l));
     if (h !== -1) {
-      const level = heading.exec(lines[h])[1].length;
-      let stop = lines.findIndex((l, i) => i > h && (/^#{1,6}\s/.test(l) && l.match(/^#+/)[0].length <= level
-        || REGIONS.some((r) => l.trim() === open(r)) || l.trim() === FOOTER || /^Closes #\d+\s*$/.test(l)));
+      // The section runs to the next heading of any level, so a sub-section (### Risk) is never part of it.
+      let stop = lines.findIndex((l, i) => i > h && (/^#{1,6}\s/.test(l)
+        || REGIONS.some((r) => l.trim() === open(r)) || l.trim() === FOOTER || CLOSES_LINE.test(l)));
       if (stop === -1) stop = lines.length;
       const tail = stop < lines.length ? [''] : [];
       lines.splice(h + 1, stop - h - 1, '', ...block(name, text), ...tail);

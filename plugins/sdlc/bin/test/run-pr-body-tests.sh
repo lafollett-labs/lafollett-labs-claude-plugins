@@ -173,6 +173,23 @@ newcase; init_repo
 run create --base main --head feat/42-widget <<< "$(printf '%s' "$VARS" | jq 'del(.title)')"
 check "create needs a title" 2 '/title/.test(o.error)'
 
+newcase; init_repo
+mkdir -p "$CASE/repo/.github"
+printf '%s\n' '## Summary' '' '<!-- what -->' '' '### Risk' '' '- hand-written risk notes' '' '## Test Plan' '' '- [ ] old' '' 'Closes #<issue>' > "$CASE/repo/.github/pull_request_template.md"
+run render <<< "$VARS"
+body_has "a sub-section under an owned heading survives" '### Risk'
+body_has "and its hand-written lines" '- hand-written risk notes'
+check "the owned heading's own placeholder is replaced, before the sub-section" 0 \
+  'o.body.indexOf("<!-- /sdlc:summary -->") < o.body.indexOf("### Risk") && !o.body.includes("<!-- what -->")'
+check "a template's Closes #<issue> placeholder becomes the one closes region" 0 \
+  '!o.body.includes("Closes #<issue>") && (o.body.match(/<!-- sdlc:closes -->/g) || []).length === 1 && o.body.includes("Closes #42")'
+
+newcase; init_repo
+run render <<< '{"criteria": [], "issue": 42}'
+body_lacks "no criteria withholds Closes unless the ticket states none" 'Closes #42'
+run render <<< '{"criteria": [], "issue": 42, "no_criteria": true}'
+body_has "no_criteria: a ticket with no criteria closes" 'Closes #42'
+
 # --- update --------------------------------------------------------------------------------
 LIVE_HEAD=1111111111111111111111111111111111111111
 live_view() { # live_view <head> <body file> — writes view.json for gh pr view
