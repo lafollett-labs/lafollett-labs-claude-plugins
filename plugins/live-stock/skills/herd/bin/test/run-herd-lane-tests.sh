@@ -813,6 +813,11 @@ adopt_case unknown "$GUARDED"
 run $ADOPT
 check "adopt of a guarded pane in unknown status renames it and reports unknown" 0 "o.action === 'renamed' && o.status === 'unknown'"
 
+adopt_case unknown "$BARE"
+run $ADOPT
+check "adopt relaunches an unguarded pane in unknown status without waiting on it" 0 "o.action === 'relaunched' && o.interrupted === undefined"
+named "adopt sends no esc to an unknown pane" not logged '"agent","send-keys"'
+
 adopt_case blocked "$BARE"
 lane_gets "agent-idle.json,ERR:err-not-found.json"
 run $ADOPT

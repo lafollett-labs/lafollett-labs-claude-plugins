@@ -104,7 +104,7 @@ for row in run.lanes where row.State not in (queued, closed):
     pr.state == OPEN                                     -> pr-open
     else                                                 -> row.State
   if state != row.State: set it and log the correction in Decisions
-  if row has a Hold "<KEY> adopted" older than 10 min and its lane is idle: lane-prompts "adopted" again; set the Hold's since to now
+  if row has a Hold "<KEY> adopted (...)": Adopted Hold (Lane restart)
   if state == merged and main_ci is false: Main green (below)
   elif state == merged or (state == parked and the row has a "<KEY> base CI" Hold):
     (base, sha) = (pr.baseRefName, pr.mergeCommit.oid)
@@ -215,7 +215,7 @@ The first matching row wins. For `lane_settled`, match on what the lane's last r
 
 | Event | Condition | Action |
 | - | - | - |
-| `lane_settled` | row has a Hold "<KEY> adopted" | Lane restart: the adopted reply |
+| `lane_settled` | row has a Hold "<KEY> adopted (...)" | Adopted Hold (Lane restart) |
 | `lane_blocked` | any | Answer per [references/gate-answers.md](references/gate-answers.md), or escalate |
 | `review_round` | any | Judge convergence from `ledger` (Model routing: Not converging) |
 | `lane_settled` | lane reports Gate 1 review started | State reviewing; answer any gate per gate-answers |
@@ -235,7 +235,7 @@ The first matching row wins. For `lane_settled`, match on what the lane's last r
 | `pr_checks` | PR of a lane row | Merge (below); `failed` or `incomplete` reaches the lane through the verdict's reasons |
 | `review_request` | allowlisted author | Add to the run file's "For <stand-in>" list; never approve |
 | `ci_done` | `success` on a `<project>:<base>@<sha>` pinned for a merged row, or for a row parked on that commit's Hold | Main green (Reconcile) |
-| `ci_done` | `success` on another ref a lane waits for | Tell dependent lanes (lane-prompts "merge main"); clear the hold |
+| `ci_done` | `success` on another ref a lane waits for | Tell dependent lanes (lane-prompts "merge main"); clear the dependency hold |
 | `ci_done` | `failed` or `canceled` on a pinned base commit for a merged row | Park on main (Reconcile), with the failed runs in the escalation |
 | `ci_done` | `none` on a pinned base commit for a merged row | Park on main (Reconcile) with status "no CI run" when the PR merged > 15 min ago, else nothing; the `heartbeat` Reconcile asks again |
 | `ci_done` | `failed`, `canceled` or `none` on another watched ref, pinned or not | Escalate once with the failed runs; leave the dependent lanes' holds as they are |
@@ -314,18 +314,36 @@ Adopt:
 
 ```text
 r = herd-lane.js adopt --lane <n> --session <newest session> --model <row model> --effort <row effort>
-if r.error:
+if r.error and `herdr agent get <n>` shows it working or blocked:
+  Hold "<KEY> adopted (retry) since <now>"
+elif r.error:
   restart --lane <n> --pane <pane> --resume <newest session> with lane-prompts "resume"
   if that fails: State parked; Hold "lane lost"
 else:
   match r.status:
     working     -> nothing; its next settle routes as usual
     blocked     -> answer per gate-answers
-    unknown     -> Lane restart "wedged" if it is still unknown 5 min later
-    idle | done -> lane-prompts "adopted"; Hold "<KEY> adopted since <now>"
+    unknown     -> Hold "<KEY> adopted (unknown) since <now>"
+    idle | done -> lane-prompts "adopted"; Hold "<KEY> adopted (asked) since <now>"
 ```
 
-The adopted reply (`lane_settled` on a row with a Hold "<KEY> adopted"): drop the Hold; route the report through the lane_settled rows, skipping each row whose effect the run file already records (PR, Announcement, State, a rerequest logged for that review); if no prompt was sent and row State is implementing or reviewing, lane-prompts "resume".
+A row has at most one "<KEY> adopted" Hold; setting one replaces it. Its lane still gets every other prompt.
+
+Adopted Hold (from a `lane_settled` on the row, or Reconcile):
+
+```text
+match the Hold:
+  "(retry)"   -> on lane_settled, or once older than 5 min: drop it; Adopt
+  "(unknown)" -> lane idle or done: drop it; lane-prompts "adopted"; Hold "<KEY> adopted (asked) since <now>"
+                 still unknown and older than 5 min: drop it; Lane restart "wedged"
+  "(asked)"   -> on lane_settled (the reply):
+                   drop it
+                   route the report through the lane_settled rows, skipping each row whose effect the run file
+                     already records (PR, Announcement, State, a rerequest logged for that review)
+                   if row State == pr-open: Merge, unless routing ran it
+                   elif no prompt was sent and row State in (implementing, reviewing): lane-prompts "resume"
+                 on Reconcile, lane idle and Hold older than 10 min: lane-prompts "adopted" again; set its since to now
+```
 
 Every restart passes the row's model and effort as `--model` and `--effort`, fills `<reviewers-flag>` from the row's reviewers, and appends `r.session_id` to the row's Session cell, also when it exits 2 with one; then read the pane and answer per gate-answers before sending the prompt again. `restart` refuses a lane that is working or blocked; answer or interrupt it first.
 

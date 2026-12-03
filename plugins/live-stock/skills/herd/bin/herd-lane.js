@@ -45,7 +45,7 @@
  *         --session, which is renamed to the lane. The settings file is written first (Claude Code reloads it in a
  *         running session). Then: claude runs with --settings and --permission-mode auto and without
  *         --dangerously-skip-permissions → "present" (already named) or "renamed", with the pane's status; else a working,
- *         blocked or unknown turn is interrupted (esc, then wait for idle; interrupted = its status), and claude is
+ *         or blocked turn is interrupted (esc, then wait for idle; interrupted = its status), and claude is
  *         started again with the lane flags and --resume <session> ("relaunched", status idle). Never prompts.
  *         Prints { lane, pane_id, session_id, action, status, interrupted?, settings_file }.
  *         The settings file also sets permissions.disableBypassPermissionsMode; it cannot set auto mode (Claude Code
@@ -492,8 +492,8 @@ function adopt(opts) {
     rec.settings_file = persistAt(agent.cwd, settings, lm);
     if (!named) herdr(['agent', 'rename', pane, lane]);
     if (guarded(pane)) return emit({ ...rec, action: named ? 'present' : 'renamed', status: agent.agent_status });
-    // Unguarded: a working or blocked turn is interrupted (the conversation survives --resume), then relaunched.
-    if (agent.agent_status !== 'idle' && agent.agent_status !== 'done') {
+    // Unguarded: a working or blocked turn is interrupted; an unknown one goes straight to /exit (the conversation survives --resume), then relaunched.
+    if (agent.agent_status === 'working' || agent.agent_status === 'blocked') {
       herdr(['agent', 'send-keys', lane, 'esc']);
       rec.interrupted = agent.agent_status;
       waitSettled(lane);
