@@ -649,6 +649,222 @@
           "self_inflicted": false
         }
       ]
+    },
+    {
+      "round": 3,
+      "target": "feat/sdlc-pr-flow",
+      "gate": "Gate 1",
+      "sha": "e911186123c68d7ab08cd5be2ff7113d52c4675d",
+      "decision": "CONTINUE",
+      "clean": false,
+      "lock_at": 1,
+      "reopen_events": 0,
+      "findings": [
+        {
+          "fingerprint": "sha256:82bfe12efbc309079bc0035e73702ae1aefd8cf669646407f8771904e1860d32",
+          "file": "plugins/sdlc/bin/pr-gate.js",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "Gate 2's closing-keyword check now ignores HTML comments, but a comment can still close an issue on merge",
+          "summary_normalized": "gate 2 s closing keyword check now ignores html comments but a comment can still close an issue on merge",
+          "status": "OPEN",
+          "first_seen_round": 3,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:0f81809fbecdeea2c80f3aa70e7ec5f86bbee73bbe437506c946a1bc16cf7b00",
+          "file": "plugins/sdlc/bin/pr-body.js",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "Gate 2 fails every ToneGeek PR whose ticket gives no criteria, because sdlc keeps the template's placeholder criterion line",
+          "summary_normalized": "gate 2 fails every tonegeek pr whose ticket gives no criteria because sdlc keeps the template s placeholder criterion line",
+          "status": "OPEN",
+          "first_seen_round": 3,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:62d86481d55c4e65f7edf659c34aeed4ab5915a89cd3704298e06f3cef886852",
+          "file": "plugins/sdlc/skills/pull-request/references/pr-description.md",
+          "category": "correctness",
+          "severity": "LOW",
+          "title": "`Closes #N` is written whenever no criteria are known, because `[].every(...)` is true",
+          "summary_normalized": "closes n is written whenever no criteria are known because every is true",
+          "status": "OPEN",
+          "first_seen_round": 3,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:07b48e5b46f48b03489f94eb42277fc79d1a7cf7f209e7dcf638ed65f9843e96",
+          "file": "plugins/sdlc/skills/review/bin/review-file.js",
+          "category": "docs",
+          "severity": "LOW",
+          "title": "Doc comments still say only records from an OWNER, MEMBER or COLLABORATOR count",
+          "summary_normalized": "doc comments still say only records from an owner member or collaborator count",
+          "status": "OPEN",
+          "first_seen_round": 3,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:4eb88a29da3728bbcd85b11c588cff8ab6d7991fe241bdf09bdc07df2ee86beb",
+          "file": "plugins/sdlc/bin/pr-gate.js",
+          "category": "correctness",
+          "severity": "LOW",
+          "title": "Gate 2 can drop a judgment finding from the last run without anyone verifying it",
+          "summary_normalized": "gate 2 can drop a judgment finding from the last run without anyone verifying it",
+          "status": "OPEN",
+          "first_seen_round": 3,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:6638ada3a0189df2aaec7164feab019a8ac5465d6a5a000528cba0359d94b1bf",
+          "file": "plugins/sdlc/bin/pr-gate.js",
+          "category": "correctness",
+          "severity": "LOW",
+          "title": "When Gate 2 runs under a different GitHub account, a person's dismissal is ignored",
+          "summary_normalized": "when gate 2 runs under a different github account a person s dismissal is ignored",
+          "status": "OPEN",
+          "first_seen_round": 3,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:30ea2026f3e571e291b1b6f681b2d4129e1d032134c768056b060058a3b43bf5",
+          "file": "plugins/sdlc/bin/test/run-pr-gate-tests.sh",
+          "category": "test-coverage",
+          "severity": "LOW",
+          "title": "Two of this round's new behaviours have no working test",
+          "summary_normalized": "two of this round s new behaviours have no working test",
+          "status": "OPEN",
+          "first_seen_round": 3,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:9c27b50bb68b04a48ffc182e707b53b61941d4864403dc168219d730e0d4339c",
+          "file": "plugins/sdlc/skills/review/references/round-state.md",
+          "category": "data-integrity",
+          "severity": "HIGH",
+          "title": "A second branch for the same story wipes the findings-ledger history it inherited from main",
+          "summary_normalized": "a second branch for the same story wipes the findings ledger history it inherited from main",
+          "status": "RESOLVED",
+          "first_seen_round": 2,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:5d5960c06f65fda6a0456f2cd7078c52e1e4304a9ecd7ac3726489841ebbff9d",
+          "file": "plugins/sdlc/bin/pr-gate.js",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "A person can no longer dismiss a Gate 2 judgment finding",
+          "summary_normalized": "a person can no longer dismiss a gate 2 judgment finding",
+          "status": "RESOLVED",
+          "first_seen_round": 2,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:b7a8d1a6ec8cf01f9b05f035c8b57ca97222a66b4ae4f0ddaa30372bd4e6c25d",
+          "file": "plugins/sdlc/bin/pr-gate.js",
+          "category": "concurrency",
+          "severity": "HIGH",
+          "title": "A Gate 2 PASS can be bound to a PR body the judge never read",
+          "summary_normalized": "a gate 2 pass can be bound to a pr body the judge never read",
+          "status": "RESOLVED",
+          "first_seen_round": 2,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:df31fd66bb5d5856870026e24857403b1bfeee44a2e5aaa9ce136bc5594b3c97",
+          "file": "plugins/sdlc/skills/deliver/SKILL.md",
+          "category": "error-handling",
+          "severity": "HIGH",
+          "title": "deliver still treats a GitHub failure as 'never reviewed'",
+          "summary_normalized": "deliver still treats a github failure as never reviewed",
+          "status": "RESOLVED",
+          "first_seen_round": 2,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:9ca0a4f506124f7765b7a6357a5c6f8e2c00e3c3796f6143bd4a08109a4be152",
+          "file": "plugins/sdlc/bin/pr-gate.js",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "Gate 2 fails every PR built from ToneGeek's template because of a placeholder link inside an HTML comment",
+          "summary_normalized": "gate 2 fails every pr built from tonegeek s template because of a placeholder link inside an html comment",
+          "status": "RESOLVED",
+          "first_seen_round": 2,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:8cca7d194d98197cebd7be5e139eb6d35332a4509f6e26dd64489ec4a1944b32",
+          "file": "plugins/sdlc/bin/pr-body.js",
+          "category": "correctness",
+          "severity": "LOW",
+          "title": "Filling ToneGeek's real template leaves its `Closes #<issue>` placeholder in the body",
+          "summary_normalized": "filling tonegeek s real template leaves its closes issue placeholder in the body",
+          "status": "RESOLVED",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:8a457d2548a72205406e61fccd9b573ade9ec2275cf5544f1a795e1c41b69259",
+          "file": "plugins/sdlc/bin/pr-body.js",
+          "category": "correctness",
+          "severity": "LOW",
+          "title": "`Closes #N` is written whenever no criteria are known, because `[].every(...)` is true",
+          "summary_normalized": "closes n is written whenever no criteria are known because every is true",
+          "status": "RESOLVED",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:60c127ec13f3a6d4f86ed0e60b96bf1cf45bdedc68d0918a4e82c07d4477fede",
+          "file": "plugins/sdlc/bin/pr-gate.js",
+          "category": "docs",
+          "severity": "LOW",
+          "title": "The header's check list has two entries merged onto one line: 'story (gate2) the story was found, or --no-story * gate1 the newest Gate 1…",
+          "summary_normalized": "the header s check list has two entries merged onto one line story gate2 the story was found or no story gate1 the newest gate 1",
+          "status": "RESOLVED",
+          "first_seen_round": 2,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:11ea4bdbebd51dcc297caa594b77e6be6009d61a534207285836edb39c43eb41",
+          "file": "plugins/sdlc/bin/lib/github.js",
+          "category": "docs",
+          "severity": "LOW",
+          "title": "Doc comments still say only records from an OWNER, MEMBER or COLLABORATOR count",
+          "summary_normalized": "doc comments still say only records from an owner member or collaborator count",
+          "status": "RESOLVED",
+          "first_seen_round": 2,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:52d096a335c18cb4c53aba55f4f123762c47ac7523b45ea634e8de0a9df738fb",
+          "file": "plugins/sdlc/skills/review/references/round-state.md",
+          "category": "maintainability",
+          "severity": "LOW",
+          "title": "The fix adds justification comments to governance pseudocode that don't change what the model does",
+          "summary_normalized": "the fix adds justification comments to governance pseudocode that don t change what the model does",
+          "status": "RESOLVED",
+          "first_seen_round": 2,
+          "reopen_count": 0,
+          "self_inflicted": false
+        }
+      ]
     }
   ],
   "counters": {

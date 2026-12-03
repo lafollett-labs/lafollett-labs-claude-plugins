@@ -612,4 +612,144 @@ Breaks /Users/clafollett/.claude/CLAUDE.md § Authoring Agent Governance Files: 
 
 ---
 
+## Review Round 3
+
+| | |
+| - | - |
+| **Engineer Reviewer** | @clafollett |
+| **Agent Reviewers** | `native /code-review` — opus (xhigh) |
+| **SDLC Version** | 1.4.1 |
+| **Reviewed SHA** | `e911186123c68d7ab08cd5be2ff7113d52c4675d` |
+| **Gate Status** | OPEN — need 1 more consecutive clean round(s) |
+| **Tier** | DEEP (classifier) · model-by-review-tier: off (native engine) |
+| **Routing** | classifier globs — no judgment re-route |
+| **Verdict** | 🚫 BLOCKED |
+| **Date** | 2026-12-02 |
+
+### Summary
+
+Fix round for round 2 (10 findings). 8 are resolved; P7 and P9 are still present as nits. 2 new HIGH (a closing keyword inside an HTML comment still closes an issue on squash merge; a template placeholder criterion line fails Gate 2 when the ticket gives no criteria) and 3 new LOW.
+
+### Acceptance-Criteria Conformance
+
+skipped — no ticket key resolvable from the branch
+
+### Findings Overview
+
+| Severity | In Scope | Out of Scope |
+| - | - | - |
+| 🔴 CRITICAL | 0 | 0 |
+| 🟠 HIGH | 2 | 0 |
+| 🟡 MEDIUM | 0 | 0 |
+| 🟢 LOW | 5 | 0 |
+| ℹ️ INFO | 0 | 0 |
+
+### In Scope Findings
+
+#### 🟠 HIGH-001: Gate 2's closing-keyword check now ignores HTML comments, but a comment can still close an issue on merge
+
+**Domains:** [native] · **Category:** correctness
+**Location:** `plugins/sdlc/bin/pr-gate.js:270`
+
+Gate 2's closing-keyword check now ignores HTML comments, but a comment can still close an issue on merge. `load()` builds `ctx.text = visible(body)` and `criteriaChecks` scans only that, so `<!-- Closes #42 -->` or `<!-- fixes #57 -->` passes the check. ToneGeek's squash commit uses the PR title and body as written (its template says so: ADR-0005), and `merge_command` passes no `--body`. So the comment text lands in the commit message on main, and GitHub closes issues named by keywords in commit messages. Fix: scan the raw body (`ctx.body`) for closing keywords and use the comment-free text only for criteria, blob links and expects. Or make skipping comments a per-repo setting.
+
+The author comments out the closing line rather than deleting it because AC-3 is deferred: `<!-- Closes #42 -->`. Gate 2's closing check reports 'no closing keyword' and gives a PASS, and merge-ready is green. `gh pr merge 7 --squash --match-head-commit <sha>` writes a squash commit whose message contains `<!-- Closes #42 -->`, and GitHub closes #42 with AC-3 still open. The brief says the body may contain no close/fix/resolve keyword plus an issue reference except its own Closes line, and this round's test ('closing keywords … inside an HTML comment are not scanned') now asserts the opposite.
+
+**Recommendation:** scan the raw body (`ctx.body`) for closing keywords and use the comment-free text only for criteria, blob links and expects. Or make skipping comments a per-repo setting.
+
+#### 🟠 HIGH-002: Gate 2 fails every ToneGeek PR whose ticket gives no criteria, because sdlc keeps the template's placeholder criterion line
+
+**Domains:** [native] · **Category:** correctness
+**Location:** `plugins/sdlc/bin/pr-body.js:255`
+
+Gate 2 fails every ToneGeek PR whose ticket gives no criteria, because sdlc keeps the template's placeholder criterion line. `render` fills the criteria region only when `vars.criteria` is non-empty, so `- [ ] AC-1 — <criterion> — evidence: <file:line>` stays in the body. Gate 2's criteria check then fails it as unsettled. `fill` also reads that placeholder as a real criterion and withholds `Closes #N` even when `no_criteria` is true. This round empties the template's `Closes #<issue>` placeholder but not this one. Fix: when there are no criteria, empty the template's Acceptance Criteria section (place an empty criteria region), as the closes placeholder now is.
+
+Reproduced with ToneGeek's real template. `render` with {criteria: [], issue: null} keeps 'AC-1 — <criterion> — evidence: <file:line>', and `pr-body.js criteria` reports it ok:false with 'neither ticked with evidence nor deferred'. `gate2 --phase ready --no-story` therefore FAILs the criteria check, and the draft can't become ready until someone deletes the line by hand. With {criteria: [], issue: 42, no_criteria: true} the body has no 'Closes #42'.
+
+**Recommendation:** when there are no criteria, empty the template's Acceptance Criteria section (place an empty criteria region), as the closes placeholder now is.
+
+#### 🟢 LOW-001: `Closes #N` is written whenever no criteria are known, because `[].every(...)` is true
+
+**Domains:** [native] · **Category:** correctness
+**Location:** `plugins/sdlc/skills/pull-request/references/pr-description.md:26`
+
+`Closes #N` is written whenever no criteria are known, because `[].every(...)` is true
+
+Still reachable when the ticket can't be read. `gh issue view 42` fails (a 502 or rate limit), so `fetch_ticket_body_md` returns null and `ac_md` is null. Then `criteria = ticket_criteria(null) = []`, and `no_criteria` ('ac_md has no … heading and no Gherkin') is true. pr-body.js:162 then writes 'Closes #42' into the draft with no criterion lines. Gate 2's script checks pass it: 'no criterion lines', and the closes region is settled. Only the judge prompt's drift rule might catch it. Fix: set no_criteria only when the ticket body was actually read (ac_md not null).
+
+**Recommendation:** set no_criteria only when the ticket body was actually read (ac_md not null).
+
+#### 🟢 LOW-002: Doc comments still say only records from an OWNER, MEMBER or COLLABORATOR count
+
+**Domains:** [native] · **Category:** docs
+**Location:** `plugins/sdlc/skills/review/bin/review-file.js:33`
+
+Doc comments still say only records from an OWNER, MEMBER or COLLABORATOR count
+
+lib/github.js:10 and pr-threads.js:29 were fixed, but review-file.js:33-34, added by this branch, still says '--pr adds the round records … (<!-- sdlc:review-round --> markers by an OWNER, MEMBER or COLLABORATOR …)'. `records()` also trusts the signed-in user. Someone debugging why a CONTRIBUTOR-association round counts in `parse --pr` reads that it can't. Fix: add 'or the signed-in user' there too.
+
+**Recommendation:** add 'or the signed-in user' there too.
+
+#### 🟢 LOW-003: Gate 2 can drop a judgment finding from the last run without anyone verifying it
+
+**Domains:** [native] · **Category:** correctness
+**Location:** `plugins/sdlc/bin/pr-gate.js:397`
+
+Gate 2 can drop a judgment finding from the last run without anyone verifying it. `priorJudgment` treats a finding as dismissed whenever any resolved gate2 thread has its key and no open one does. It never checks that the resolved thread is older than the newest record that re-raised the finding. When a re-raised finding isn't threaded (off the diff, past INLINE_MAX, or the 422 all-in-body fallback), the next run removes it from `prior`. Fix: dismiss a key only when its resolved thread belongs to the newest record's run (the thread marker's `round === last.run`), or when that run threaded the key.
+
+Run 1: drift K on src/app.js:7 gets thread T1, and a person resolves it (or run 2's judge verifies it and gate2 resolves T1). A later run's judge reports K again with the same title and location. syncThreads skips the resolved T1, and this time the line is outside the diff, so K goes in the summary body with no thread, and the result is FAIL. Next run: the record has K, but `mine` holds only the resolved T1, so K is deleted from `prior`. The judge never sees it, nothing carries it forward, and Gate 2 PASSes with the drift unverified.
+
+**Recommendation:** dismiss a key only when its resolved thread belongs to the newest record's run (the thread marker's `round === last.run`), or when that run threaded the key.
+
+#### 🟢 LOW-004: When Gate 2 runs under a different GitHub account, a person's dismissal is ignored
+
+**Domains:** [native] · **Category:** correctness
+**Location:** `plugins/sdlc/bin/pr-gate.js:392`
+
+When Gate 2 runs under a different GitHub account, a person's dismissal is ignored. `priorJudgment` keeps record findings from any trusted author but looks only at threads the signed-in user (`me`) started. A thread posted by account A and resolved by a person never cancels the record finding when account B runs Gate 2. B carries it forward, fails, and posts a duplicate thread. Fix: match judgment threads to record findings by gate2 marker key whatever the author, using the same trust rule as `records()` (TRUSTED or me).
+
+The author (account A) runs `gate2 --phase ready`, and judgment finding K gets thread T1. The author resolves T1 as a false positive. The herd conductor, under a bot or second identity (a setup round 1 LOW-001 already considered), runs `/sdlc:pull-request gate2`. The record from A (MEMBER) lists K, and T1 isn't B's, so K stays in prior and is carried forward. Gate 2 FAILs, and B posts K as a new thread on every run.
+
+**Recommendation:** match judgment threads to record findings by gate2 marker key whatever the author, using the same trust rule as `records()` (TRUSTED or me).
+
+#### 🟢 LOW-005: Two of this round's new behaviours have no working test
+
+**Domains:** [native] · **Category:** test-coverage
+**Location:** `plugins/sdlc/bin/test/run-pr-gate-tests.sh:464`
+
+Two of this round's new behaviours have no working test. No case covers `gate2 --post` refusing when the head tree moved (only the body-moved refusal is tested). And the 'criterion lines inside an HTML comment are not scanned' assertion can't fail: its `- [ ] AC-9` sits mid-line inside a one-line comment, so CRITERION (anchored at line start) never matched it, even before `visible()`. Fix: add a tree-moved case (post with another `--tree`, expect exit 2 and nothing posted), and put the AC line on its own line inside a multi-line comment.
+
+If someone deleted the `ctx.tree !== opts.tree` check, or stopped criteriaChecks from calling `visible()`, the suite would still pass 70/70, so a regression that judges stale code, or fails ToneGeek's template comments again, would ship unnoticed.
+
+**Recommendation:** add a tree-moved case (post with another `--tree`, expect exit 2 and nothing posted), and put the AC line on its own line inside a multi-line comment.
+
+### Advisory Findings
+
+- [LOW] LOW-001: `Closes #N` is written whenever no criteria are known, because `[].every(...)` is true — `plugins/sdlc/skills/pull-request/references/pr-description.md:26`
+- [LOW] LOW-002: Doc comments still say only records from an OWNER, MEMBER or COLLABORATOR count — `plugins/sdlc/skills/review/bin/review-file.js:33`
+- [LOW] LOW-003: Gate 2 can drop a judgment finding from the last run without anyone verifying it — `plugins/sdlc/bin/pr-gate.js:397`
+- [LOW] LOW-004: When Gate 2 runs under a different GitHub account, a person's dismissal is ignored — `plugins/sdlc/bin/pr-gate.js:392`
+- [LOW] LOW-005: Two of this round's new behaviours have no working test — `plugins/sdlc/bin/test/run-pr-gate-tests.sh:464`
+
+### Action Items
+
+#### Must Fix (blocks merge)
+
+- [ ] HIGH-001: Gate 2's closing-keyword check now ignores HTML comments, but a comment can still close an issue on merge — `plugins/sdlc/bin/pr-gate.js:270`
+- [ ] HIGH-002: Gate 2 fails every ToneGeek PR whose ticket gives no criteria, because sdlc keeps the template's placeholder criterion line — `plugins/sdlc/bin/pr-body.js:255`
+
+#### Should Fix
+
+- None
+
+#### Consider
+
+- [ ] LOW-001: `Closes #N` is written whenever no criteria are known, because `[].every(...)` is true — `plugins/sdlc/skills/pull-request/references/pr-description.md:26`
+- [ ] LOW-002: Doc comments still say only records from an OWNER, MEMBER or COLLABORATOR count — `plugins/sdlc/skills/review/bin/review-file.js:33`
+- [ ] LOW-003: Gate 2 can drop a judgment finding from the last run without anyone verifying it — `plugins/sdlc/bin/pr-gate.js:397`
+- [ ] LOW-004: When Gate 2 runs under a different GitHub account, a person's dismissal is ignored — `plugins/sdlc/bin/pr-gate.js:392`
+- [ ] LOW-005: Two of this round's new behaviours have no working test — `plugins/sdlc/bin/test/run-pr-gate-tests.sh:464`
+
+---
+
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
