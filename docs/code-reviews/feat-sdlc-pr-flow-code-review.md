@@ -1,0 +1,439 @@
+# Code Review: feat-sdlc-pr-flow
+
+**Verdict:** 🚫 BLOCKED
+
+| | |
+| - | - |
+| **Branch** | `feat/sdlc-pr-flow` |
+| **PR** | — |
+| **Author** | @— |
+| **Engineer Reviewer** | @clafollett |
+| **Agent Reviewers** | `native /code-review` — opus (xhigh) |
+| **SDLC Version** | 1.4.1 |
+| **Review Round** | 1 |
+| **Reviewed SHA** | `a8af84b0fef31d3510264891f4e7906748066cbd` |
+| **Gate Status** | OPEN — need 1 more consecutive clean round(s) |
+| **Tier** | DEEP (classifier) · model-by-review-tier: off (native engine) |
+| **Routing** | classifier globs — no judgment re-route |
+| **Verdict** | 🚫 BLOCKED |
+| **Title** | draft PRs, review threads, Gate 2 PR checks and merge-ready |
+| **Files Changed** | 37 |
+| **Lines Changed** | +3111 / -211 |
+| **Date** | 2026-12-02 |
+
+---
+
+## Summary
+
+Adds draft PRs, PR review threads, a PR-checking Gate 2 and merge-ready to sdlc. The xhigh review against the brief and rulings found 12 HIGH gaps (round numbering without a PR, gh errors read as no PR, Gate 2 story lookup and missing-story PASS, PASS surviving body edits, uncited stale evidence, template sections wiped, unreported required checks, oversized review bodies) and 10 LOW. Blocked until they are fixed.
+
+---
+
+## Acceptance-Criteria Conformance
+
+skipped — no ticket key resolvable from the branch
+
+---
+
+## Findings Overview
+
+| Severity | In Scope | Out of Scope |
+| - | - | - |
+| 🔴 CRITICAL | 0 | 0 |
+| 🟠 HIGH | 12 | 0 |
+| 🟡 MEDIUM | 0 | 0 |
+| 🟢 LOW | 10 | 0 |
+| ℹ️ INFO | 0 | 0 |
+
+---
+
+## In Scope Findings
+
+### 🟠 HIGH-001: A review that can't see the branch's PR numbers its round 1 and wipes the findings ledger's history
+
+**Domains:** [native] · **Category:** data-integrity
+**Location:** `plugins/sdlc/skills/review/references/round-state.md:45`
+
+A review that can't see the branch's PR numbers its round 1 and wipes the findings ledger's history. Once a PR exists, rounds are recorded only on the PR, but `session.round_n = p.next_round` is computed without the ledger. Whenever `session.thread_pr` is null (`gh pr list` fails, which SKILL.md:94 turns into `base_pr = null`, or gh is unavailable), `p` is the committed doc alone, which doesn't exist, so round_n is 1 and `convergence.js record --round 1` replaces every later ledger round. Fix: bind round_n to max(p.next_round, the ledger's last round + 1), or stop when the ledger already has a round at or after p.next_round.
+
+PR #7 has Gate 1 rounds 1-3 recorded on GitHub and in the committed ledger. A transient gh error during `review my branch --auto` leaves thread_pr null, so round_n = 1. convergence prints 'replacing ledger round(s) 1, 2, 3', the clean streak, reopen counts and unverified-fix entries are lost, and a stray committed round-1 doc is pushed that the PR's round-1 record then hides.
+
+**Recommendation:** bind round_n to max(p.next_round, the ledger's last round + 1), or stop when the ledger already has a round at or after p.next_round.
+
+---
+
+### 🟠 HIGH-002: `parse --pr auto` treats every non-zero `gh pr view` exit as 'no PR' and reports `pr_error: null`
+
+**Domains:** [native] · **Category:** error-handling
+**Location:** `plugins/sdlc/skills/review/bin/review-file.js:681`
+
+`parse --pr auto` treats every non-zero `gh pr view` exit as 'no PR' and reports `pr_error: null`. The doc says a gh failure is reported as pr_error, and rule 5 requires every reader to work from GitHub. A 401, a network error or a rate limit therefore looks exactly like a branch with no PR, so deliver and pull-request silently fall back to a committed doc that no longer exists. Fix: return 'no PR' only when stderr says no pull requests were found; otherwise set pr_error (or fail).
+
+The gh token expires and `gh pr view` exits 1 with 'HTTP 401'. deliver's read_review() gets rounds=[] and gate1 none, sets review_present false, and shows Menu B ('code committed, never reviewed'). In --auto it re-runs review from round 1 (see the ledger-wipe finding). pull-request's `if r.pr_error` warning never fires.
+
+**Recommendation:** return 'no PR' only when stderr says no pull requests were found; otherwise set pr_error (or fail).
+
+---
+
+### 🟠 HIGH-003: With a PR, the PE engine loses round-to-round continuity, because `review_file = output_path = null` and the review doc is no longer comm…
+
+**Domains:** [native] · **Category:** correctness
+**Location:** `plugins/sdlc/skills/review/references/round-state.md:43`
+
+With a PR, the PE engine loses round-to-round continuity, because `review_file = output_path = null` and the review doc is no longer committed. dispatch-and-collect.md:265 sends `PRIOR REVIEW: {review_file if round > 1}`, and the § Round-to-round continuity block runs only `if review_file exists`. So from round 2 on, PEs never see the prior round's findings or ids, yet `findings.js validate` still requires `introduced_by` from prior_ids. Fix: give PEs the prior round from `review-file.js parse --pr` (for example the latest record written to a session temp file), or render the doc locally without committing it.
+
+`--engine pe` on a branch with a draft PR, round 2: PRIOR REVIEW is omitted, so PEs can't mark findings STILL_PRESENT or RESOLVED and can't quote prior ids for `introduced_by`. Validation then rejects or re-dispatches them, or they guess lineage and fingerprints drift, so threads never match.
+
+**Recommendation:** give PEs the prior round from `review-file.js parse --pr` (for example the latest record written to a session temp file), or render the doc locally without committing it.
+
+---
+
+### 🟠 HIGH-004: In `/sdlc:pull-request gate2` mode no `--issue` or `--story` is passed (Phase 2 never binds them), so `story()` guesses from the branch name
+
+**Domains:** [native] · **Category:** correctness
+**Location:** `plugins/sdlc/bin/pr-gate.js:367`
+
+In `/sdlc:pull-request gate2` mode no `--issue` or `--story` is passed (Phase 2 never binds them), so `story()` guesses from the branch name. That guess misses sdlc's real story files: they are named `NN-Story-<slug>.md` and carry a `**Code:** LT-02` line (plan SKILL.md:38), but the lookup only matches a basename that starts with the code. It is also a bare prefix match, so LT-1 picks LT-10*.md, and the issue regex takes 2026 from `release/2026-12`. Fix: resolve a story code as pull-request does (grep docs/epics for `^\*\*Code:\*\* +CODE *$`), match the code exactly, and bind the ticket before entering gate2 mode.
+
+Branch feat/lt-02-live-tuner in ToneGeek (docs/epics/002-long-tone-trainer/02-Story-Live-Tuner.md contains '**Code:** LT-02'): gate2-context returns story null with 'no issue or story found', so the judgment pass runs without the requirements.
+
+**Recommendation:** resolve a story code as pull-request does (grep docs/epics for `^\*\*Code:\*\* +CODE *$`), match the code exactly, and bind the ticket before entering gate2 mode.
+
+---
+
+### 🟠 HIGH-005: Gate 2 can post a judged PASS without reading the story
+
+**Domains:** [native] · **Category:** correctness
+**Location:** `plugins/sdlc/skills/pull-request/references/gate2.md:17`
+
+Gate 2 can post a judged PASS without reading the story. When `ctx.story` is null, run_gate2 only warns and lets the judge 'check the body against the diff only', and the posted record (`judged: true`) doesn't say a story was missing. ready and merge-ready then accept a PASS that never did the brief's required drift check (a requirement dropped or narrowed, scope added). Fix: treat a missing story as FAIL (or an error) unless the engineer explicitly passes a no-story flag, and store the story source in the gate2 record.
+
+A story-code branch where the lookup misses the story, or an issue that gh can't read: the judge sees no criteria, reports nothing, gate2 posts PASS, and merge-ready reports ready even though a requirement was silently dropped.
+
+**Recommendation:** treat a missing story as FAIL (or an error) unless the engineer explicitly passes a no-story flag, and store the story source in the gate2 record.
+
+---
+
+### 🟠 HIGH-006: A Gate 2 judgment finding that gets no thread is forgotten on the next run, so it clears just because the judge doesn't repeat it
+
+**Domains:** [native] · **Category:** correctness
+**Location:** `plugins/sdlc/bin/pr-gate.js:339`
+
+A Gate 2 judgment finding that gets no thread is forgotten on the next run, so it clears just because the judge doesn't repeat it. `priorJudgment` builds the judge's `prior` list only from open gate2 threads. A finding located at `AC-N` (which the JUDGE prompt allows) or on a line outside the diff has no anchor and goes into the review body. Fix: also take unresolved judgment findings from the newest gate2 record's `findings`, and require each to be re-reported or listed in `verified` before a PASS.
+
+Run 1 reports a drift finding at 'AC-3': it lands in the body and the result is FAIL. Run 2's context has prior: [] and the nondeterministic judge doesn't mention AC-3 again, so the run PASSes and the drift ships unverified.
+
+**Recommendation:** also take unresolved judgment findings from the newest gate2 record's `findings`, and require each to be re-reported or listed in `verified` before a PASS.
+
+---
+
+### 🟠 HIGH-007: A Gate 2 PASS still counts after the PR body changes, even though the judgment (whether the evidence proves each criterion, drift, claims…
+
+**Domains:** [native] · **Category:** correctness
+**Location:** `plugins/sdlc/bin/pr-gate.js:436`
+
+A Gate 2 PASS still counts after the PR body changes, even though the judgment (whether the evidence proves each criterion, drift, claims the diff doesn't support) was made on the old body. `lastPass` checks only that the code is the same (`sameCode(rec.head, head)`). `ready` and `merge-ready` therefore accept the PASS after the body is edited by hand or by `pr-body.js update`, as long as the script checks still hold. Fix: store a hash of the judged body (or of its sdlc regions) in the gate2 record and require it to match in lastPass.
+
+Gate 2 PASSes at head H. The author then rewrites the Summary to claim behaviour the diff doesn't have, or swaps one criterion's evidence for another path:line that exists. merge-ready reports ready=true with Gate 2 'passed at H' and prints the merge command.
+
+**Recommendation:** store a hash of the judged body (or of its sdlc regions) in the gate2 record and require it to match in lastPass.
+
+---
+
+### 🟠 HIGH-008: Criterion lines outside the sdlc criteria region are never checked
+
+**Domains:** [native] · **Category:** correctness
+**Location:** `plugins/sdlc/bin/pr-gate.js:103`
+
+Criterion lines outside the sdlc criteria region are never checked. When the region exists, `criteriaText` returns only the region, so an unticked `- [ ] AC-5 — …` anywhere else in the body passes. The brief requires every criterion line in the body to be ticked with evidence or deferred, and `pr-body.js` itself parses the whole body when it decides on `Closes` (`fill` → `parseCriteria(body)`). Fix: parse AC lines across the whole body (or fail any AC line outside the region), so pr-body and Gate 2 agree.
+
+The body has an sdlc criteria region with AC-1..AC-4 settled, plus a hand-added '- [ ] AC-5 — offline mode' under Notes. Gate 2's criteria check passes, while `pr-body.js criteria` lists AC-5 as not ok.
+
+**Recommendation:** parse AC lines across the whole body (or fail any AC line outside the region), so pr-body and Gate 2 agree.
+
+---
+
+### 🟠 HIGH-009: Evidence citations go stale after a rebase and still pass
+
+**Domains:** [native] · **Category:** correctness
+**Location:** `plugins/sdlc/bin/pr-gate.js:239`
+
+Evidence citations go stale after a rebase and still pass. Criterion evidence is written as plain `path:line` with no commit, so neither `pr-body.js update` nor Gate 2 can tell whether the cited file changed since it was cited. The citations check only confirms the line number is within the file at the head. Rule 7 wants a cited path:line kept only when its file is byte-identical at the head and otherwise left for Gate 2 to fail. Fix: record the commit each citation was made at (for example as a blob link with `#L` or a marker), re-pin it when `rev-parse <old>:<path>` equals `<head>:<path>`, and fail it when the file changed.
+
+AC-1 cites src/app.js:40 at the reviewed SHA. A rebase inserts 30 lines above it, so line 40 now holds unrelated code. The citations check passes because the file has more than 40 lines, and only the nondeterministic judge might notice.
+
+**Recommendation:** record the commit each citation was made at (for example as a blob link with `#L` or a marker), re-pin it when `rev-parse <old>:<path>` equals `<head>:<path>`, and fail it when the file changed.
+
+---
+
+### 🟠 HIGH-010: Filling a section the template doesn't mark deletes everything under that heading, including deeper sub-headings and hand-written text
+
+**Domains:** [native] · **Category:** data-integrity
+**Location:** `plugins/sdlc/bin/pr-body.js:183`
+
+Filling a section the template doesn't mark deletes everything under that heading, including deeper sub-headings and hand-written text. The section's end is the next heading of the same or a higher level (`length <= level`), so a `### Risk` or `### Manual checks` under `## Summary` or `## Test Plan` is wiped. `update` does the same to a hand-written body with no markers. Rule 6 says to leave every other byte and to add markers around a section, never rewrite it. Fix: end the region at any heading (or at the first non-placeholder line), and on `update` of an unmarked body wrap the existing content in markers instead of replacing it.
+
+Reproduced: a template with '## Summary / <!-- what --> / ### Risk / - hand-written risk notes' renders as '## Summary' plus the summary region, and the '### Risk' subsection is gone.
+
+**Recommendation:** end the region at any heading (or at the first non-placeholder line), and on `update` of an unmarked body wrap the existing content in markers instead of replacing it.
+
+---
+
+### 🟠 HIGH-011: The merge phase passes a required check that hasn't reported yet
+
+**Domains:** [native] · **Category:** correctness
+**Location:** `plugins/sdlc/bin/pr-gate.js:277`
+
+The merge phase passes a required check that hasn't reported yet. When the filtered list is empty, gh exits 1 with 'no required checks reported on the <branch> branch', and that is mapped to ok with 'no required checks on the base branch'. That happens while a required check has not been created yet (just after `gh pr ready` or a push), and when some required checks have reported but others haven't. The rulings require SUCCESS only. Fix: read the base branch's required contexts (branch protection or rulesets) and fail any that are missing; treat 'no required checks reported' as passing only when nothing is configured.
+
+After `gh pr ready`, `/sdlc:pull-request gate2` runs before the `gate` workflow has created its check run. `--settle` sees no pending checks, the required check reports ok, and a merge-phase PASS is posted with CI not yet started. merge-ready is saved only by CLEAN being BLOCKED.
+
+**Recommendation:** read the base branch's required contexts (branch protection or rulesets) and fail any that are missing; treat 'no required checks reported' as passing only when nothing is configured.
+
+---
+
+### 🟠 HIGH-012: A large round can't be posted at all
+
+**Domains:** [native] · **Category:** error-handling
+**Location:** `plugins/sdlc/bin/pr-threads.js:168`
+
+A large round can't be posted at all. The summary body carries the full record (every in-scope finding with a recommendation of up to 500 characters, a 64-hex key, and the advisory list again) plus each off-diff finding's unclipped recommendation, and GitHub caps a review body at 65,536 characters. The 422 that results is read as 'an inline line GitHub refuses', so the code re-posts with every finding moved into the body, which is larger, and that fails too. Fix: tell a body-length 422 apart from a bad line, cap or trim the body and record (for example drop recommendations from the body lines), and test a 60+ finding round.
+
+A round with about 60 findings, `maxFindings: all`, gives a summary body over 65,536 characters. Both postReview calls get 422, sync exits 2 and persist_on_pr returns 'stopped'. No record reaches the PR, so the round never counts toward Gate 1, and every retry fails the same way.
+
+**Recommendation:** tell a body-length 422 apart from a bad line, cap or trim the body and record (for example drop recommendations from the body lines), and test a 60+ finding round.
+
+---
+
+### 🟢 LOW-001: sdlc's own review records can be ignored when its author isn't reported as OWNER, MEMBER or COLLABORATOR
+
+**Domains:** [native] · **Category:** correctness
+**Location:** `plugins/sdlc/bin/lib/github.js:179`
+
+sdlc's own review records can be ignored when its author isn't reported as OWNER, MEMBER or COLLABORATOR. `records()` trusts only those associations. An org member with private membership seen through a token that can't see it, or a bot or App identity running herd, can come back as CONTRIBUTOR or NONE, and then every Gate 1 round and Gate 2 record that identity posts is dropped. Fix: also trust records whose author is `lib.me()` or the PR author, and check the association for the ToneGeek org setup.
+
+Herd lanes post rounds as an identity GitHub reports as CONTRIBUTOR. `parse --pr` sees no rounds, gate1Check fails with 'no Gate 1 round', and Gate 2 and merge-ready can never pass.
+
+**Recommendation:** also trust records whose author is `lib.me()` or the PR author, and check the association for the ToneGeek org setup.
+
+---
+
+### 🟢 LOW-002: Filling ToneGeek's real template leaves its `Closes #<issue>` placeholder in the body
+
+**Domains:** [native] · **Category:** correctness
+**Location:** `plugins/sdlc/bin/pr-body.js:172`
+
+Filling ToneGeek's real template leaves its `Closes #<issue>` placeholder in the body. The fallback only replaces a line matching `^Closes #\d+`, so it appends a second closes region at the end instead. Fix: also recognise a template's `Closes #<…>` or `Refs #<…>` placeholder line as the closes region's home.
+
+ToneGeek's .github/pull_request_template.md ends with 'Closes #<issue>'. The rendered body still contains that placeholder, and later a separate '<!-- sdlc:closes -->Closes #42<!-- /sdlc:closes -->' after Test Plan.
+
+**Recommendation:** also recognise a template's `Closes #<…>` or `Refs #<…>` placeholder line as the closes region's home.
+
+---
+
+### 🟢 LOW-003: `Closes #N` is written whenever no criteria are known, because `[].every(...)` is true
+
+**Domains:** [native] · **Category:** correctness
+**Location:** `plugins/sdlc/bin/pr-body.js:156`
+
+`Closes #N` is written whenever no criteria are known, because `[].every(...)` is true. That includes a draft where `ticket_criteria()` extracted nothing from a ticket that does have criteria, and Gate 2's closing check also passes with no criterion lines. Fix: write Closes on an empty list only when the ticket truly states no criteria (pass that in explicitly), and have Gate 2 flag Closes when the story has criteria but the body has none.
+
+The ticket's criteria sit under a heading that ticket_criteria doesn't recognise, so criteria is []. The draft body carries 'Closes #42' with no criteria listed, and Gate 2's script checks pass it.
+
+**Recommendation:** write Closes on an empty list only when the ticket truly states no criteria (pass that in explicitly), and have Gate 2 flag Closes when the story has criteria but the body has none.
+
+---
+
+### 🟢 LOW-004: `load()` and `ensureHead` assume the PR's repository is the `origin` remote
+
+**Domains:** [native] · **Category:** correctness
+**Location:** `plugins/sdlc/bin/pr-gate.js:89`
+
+`load()` and `ensureHead` assume the PR's repository is the `origin` remote. In a fork checkout (CLAUDE.md mentions `upstream/main` in a fork), gh resolves the upstream PR but git fetches `refs/pull/N/head` and the base branch from the fork. The changed-file list, path-scoped extra checks and `.claude/sdlc.json` 'at origin/<base>' then come from the fork's main. Fix: resolve the remote whose URL matches the PR's repository (`repoOf(view.url)`) instead of hard-coding origin.
+
+A collaborator runs gate2 in a fork checkout whose main is behind upstream: the merge-base is wrong, so `changed` includes upstream commits, and extraChecks come from the fork's own sdlc.json.
+
+**Recommendation:** resolve the remote whose URL matches the PR's repository (`repoOf(view.url)`) instead of hard-coding origin.
+
+---
+
+### 🟢 LOW-005: implement pushes once, when the draft PR is opened after the first commit, and then stops pushing (`until this run has a PR`)
+
+**Domains:** [native] · **Category:** correctness
+**Location:** `plugins/sdlc/skills/implement/references/tdd-and-commits.md:98`
+
+implement pushes once, when the draft PR is opened after the first commit, and then stops pushing (`until this run has a PR`). Commits 2..N stay local until a review round pushes, so the comment 'so no commit lives only here' is false, and the dead-battery case that motivated this change is still open. Fix: push after every commit once the draft exists (`git push`, or re-run `pull-request --draft`, whose existing-PR path already only pushes).
+
+implement makes 6 TDD commits and the draft opens after commit 1. The laptop dies before review, and commits 2-6 never reach GitHub.
+
+**Recommendation:** push after every commit once the draft exists (`git push`, or re-run `pull-request --draft`, whose existing-PR path already only pushes).
+
+---
+
+### 🟢 LOW-006: Several messages still send the user to `docs/code-reviews/<name>-code-review.md`, which is no longer written when the branch has a PR
+
+**Domains:** [native] · **Category:** docs
+**Location:** `plugins/sdlc/skills/deliver/SKILL.md:309`
+
+Several messages still send the user to `docs/code-reviews/<name>-code-review.md`, which is no longer written when the branch has a PR. Examples: 'open findings in {session.review_file}' (deliver :303/:309/:335/:340/:358/:369), pull-request SKILL.md:307 (in the Slack caveat) and :330, and review SKILL.md:392-394 ('full detail → {output_path}', where output_path is null). Fix: point to the round's PR review URL (`session.round_url` or `g.url`) when the round came from the PR.
+
+deliver hard-stops with 'open findings in docs/code-reviews/42-code-review.md', which doesn't exist. Slack posts 'see docs/code-reviews/…' after an override.
+
+**Recommendation:** point to the round's PR review URL (`session.round_url` or `g.url`) when the round came from the PR.
+
+---
+
+### 🟢 LOW-007: `markerOf` returns the first marker of a kind in a body, but sdlc always writes its real marker last, after free text: finding descriptio…
+
+**Domains:** [native] · **Category:** correctness
+**Location:** `plugins/sdlc/bin/lib/github.js:173`
+
+`markerOf` returns the first marker of a kind in a body, but sdlc always writes its real marker last, after free text: finding descriptions, titles and the advisory list. Any text placed before it that contains a valid `<!-- sdlc:finding {...} -->` or `<!-- sdlc:review-round {...} -->`, such as a finding that quotes sdlc code when reviewing this plugin, overrides the real record. Fix: take the last marker of the kind.
+
+A finding on pr-threads.js quotes '<!-- sdlc:finding {"source":"review","key":"x"} -->' in its description. The thread is keyed 'x', so it never matches its fingerprint and is never resolved, and a duplicate is posted.
+
+**Recommendation:** take the last marker of the kind.
+
+---
+
+### 🟢 LOW-008: The closing-keyword check scans only the PR body, but a squash merge whose message lists the branch's commit messages also closes any iss…
+
+**Domains:** [native] · **Category:** correctness
+**Location:** `plugins/sdlc/bin/pr-gate.js:255`
+
+The closing-keyword check scans only the PR body, but a squash merge whose message lists the branch's commit messages also closes any issue a commit names (for example `fix: resolve #12 race`). That is not the PR's own Closes line. Fix: also scan `git log base..head --format=%B` with CLOSING, or confirm the repo's squash setting uses the PR body.
+
+A branch commit 'fix(auth): fixes #12 retry' passes Gate 2. On squash merge with the default commit list, issue #12 closes unexpectedly.
+
+**Recommendation:** resolve #12 race`). That is not the PR's own Closes line. Fix: also scan `git log base..head --format=%B` with CLOSING, or confirm the repo's squash setting uses the PR body.
+
+---
+
+### 🟢 LOW-009: With `--engine pe` a round never verifies a fix (`# PE rounds verify nothing`), so every fixed MEDIUM+ thread stays open after the lock w…
+
+**Domains:** [native] · **Category:** correctness
+**Location:** `plugins/sdlc/skills/review/SKILL.md:358`
+
+With `--engine pe` a round never verifies a fix (`# PE rounds verify nothing`), so every fixed MEDIUM+ thread stays open after the lock with an 'unverified' reply. Gate 2 needs 0 unresolved threads, so an unattended deliver can't finalize the draft until a person resolves every thread by hand. Fix: have PE rounds emit prior-finding verdicts (STILL_PRESENT or RESOLVED with a citation) as `verified`, or document this hard stop in deliver.
+
+`deliver --auto --engine pe` locks Gate 1 after fixing 5 MEDIUM findings. Finalize runs Gate 2, the threads check fails with '5 unresolved', and the draft stays a draft with a hard stop.
+
+**Recommendation:** have PE rounds emit prior-finding verdicts (STILL_PRESENT or RESOLVED with a citation) as `verified`, or document this hard stop in deliver.
+
+---
+
+### 🟢 LOW-010: This governance file adds a justification paragraph that the user's CLAUDE.md says to cut
+
+**Domains:** [native] · **Category:** maintainability
+**Location:** `plugins/sdlc/skills/review/references/review-store.md:49`
+
+This governance file adds a justification paragraph that the user's CLAUDE.md says to cut. The paragraph is: 'The ledger commit and the push come first: the review's comments need the reviewed code at the PR head. … since Gate 2 needs 0 unresolved threads.' The rule in /Users/clafollett/.claude/CLAUDE.md § Authoring Agent Governance Files says 'CUT: … any "this works because…" paragraph' and 'if removing it does NOT change what the model does: cut it'. Similar lines: spike.md '# A spike ships nothing, so it opens no PR…' and tdd-and-commits.md:98's '# the branch reaches GitHub early, so…'. Fix: delete the paragraph; the pseudocode already sets the order.
+
+Breaks the CLAUDE.md HARD RULE (governance files): justification and cross-reference prose that doesn't change behaviour is loaded on every invocation.
+
+**Recommendation:** delete the paragraph; the pseudocode already sets the order.
+
+---
+
+## Advisory Findings
+
+- [LOW] LOW-001: sdlc's own review records can be ignored when its author isn't reported as OWNER, MEMBER or COLLABORATOR — `plugins/sdlc/bin/lib/github.js:179`
+- [LOW] LOW-002: Filling ToneGeek's real template leaves its `Closes #<issue>` placeholder in the body — `plugins/sdlc/bin/pr-body.js:172`
+- [LOW] LOW-003: `Closes #N` is written whenever no criteria are known, because `[].every(...)` is true — `plugins/sdlc/bin/pr-body.js:156`
+- [LOW] LOW-004: `load()` and `ensureHead` assume the PR's repository is the `origin` remote — `plugins/sdlc/bin/pr-gate.js:89`
+- [LOW] LOW-005: implement pushes once, when the draft PR is opened after the first commit, and then stops pushing (`until this run has a PR`) — `plugins/sdlc/skills/implement/references/tdd-and-commits.md:98`
+- [LOW] LOW-006: Several messages still send the user to `docs/code-reviews/<name>-code-review.md`, which is no longer written when the branch has a PR — `plugins/sdlc/skills/deliver/SKILL.md:309`
+- [LOW] LOW-007: `markerOf` returns the first marker of a kind in a body, but sdlc always writes its real marker last, after free text: finding descriptio… — `plugins/sdlc/bin/lib/github.js:173`
+- [LOW] LOW-008: The closing-keyword check scans only the PR body, but a squash merge whose message lists the branch's commit messages also closes any iss… — `plugins/sdlc/bin/pr-gate.js:255`
+- [LOW] LOW-009: With `--engine pe` a round never verifies a fix (`# PE rounds verify nothing`), so every fixed MEDIUM+ thread stays open after the lock w… — `plugins/sdlc/skills/review/SKILL.md:358`
+- [LOW] LOW-010: This governance file adds a justification paragraph that the user's CLAUDE.md says to cut — `plugins/sdlc/skills/review/references/review-store.md:49`
+
+---
+
+## Out of Scope
+
+None.
+
+---
+
+## Action Items
+
+### Must Fix (blocks merge)
+
+- [ ] HIGH-001: A review that can't see the branch's PR numbers its round 1 and wipes the findings ledger's history — `plugins/sdlc/skills/review/references/round-state.md:45`
+- [ ] HIGH-002: `parse --pr auto` treats every non-zero `gh pr view` exit as 'no PR' and reports `pr_error: null` — `plugins/sdlc/skills/review/bin/review-file.js:681`
+- [ ] HIGH-003: With a PR, the PE engine loses round-to-round continuity, because `review_file = output_path = null` and the review doc is no longer comm… — `plugins/sdlc/skills/review/references/round-state.md:43`
+- [ ] HIGH-004: In `/sdlc:pull-request gate2` mode no `--issue` or `--story` is passed (Phase 2 never binds them), so `story()` guesses from the branch name — `plugins/sdlc/bin/pr-gate.js:367`
+- [ ] HIGH-005: Gate 2 can post a judged PASS without reading the story — `plugins/sdlc/skills/pull-request/references/gate2.md:17`
+- [ ] HIGH-006: A Gate 2 judgment finding that gets no thread is forgotten on the next run, so it clears just because the judge doesn't repeat it — `plugins/sdlc/bin/pr-gate.js:339`
+- [ ] HIGH-007: A Gate 2 PASS still counts after the PR body changes, even though the judgment (whether the evidence proves each criterion, drift, claims… — `plugins/sdlc/bin/pr-gate.js:436`
+- [ ] HIGH-008: Criterion lines outside the sdlc criteria region are never checked — `plugins/sdlc/bin/pr-gate.js:103`
+- [ ] HIGH-009: Evidence citations go stale after a rebase and still pass — `plugins/sdlc/bin/pr-gate.js:239`
+- [ ] HIGH-010: Filling a section the template doesn't mark deletes everything under that heading, including deeper sub-headings and hand-written text — `plugins/sdlc/bin/pr-body.js:183`
+- [ ] HIGH-011: The merge phase passes a required check that hasn't reported yet — `plugins/sdlc/bin/pr-gate.js:277`
+- [ ] HIGH-012: A large round can't be posted at all — `plugins/sdlc/bin/pr-threads.js:168`
+
+### Should Fix
+
+- None
+
+### Consider
+
+- [ ] LOW-001: sdlc's own review records can be ignored when its author isn't reported as OWNER, MEMBER or COLLABORATOR — `plugins/sdlc/bin/lib/github.js:179`
+- [ ] LOW-002: Filling ToneGeek's real template leaves its `Closes #<issue>` placeholder in the body — `plugins/sdlc/bin/pr-body.js:172`
+- [ ] LOW-003: `Closes #N` is written whenever no criteria are known, because `[].every(...)` is true — `plugins/sdlc/bin/pr-body.js:156`
+- [ ] LOW-004: `load()` and `ensureHead` assume the PR's repository is the `origin` remote — `plugins/sdlc/bin/pr-gate.js:89`
+- [ ] LOW-005: implement pushes once, when the draft PR is opened after the first commit, and then stops pushing (`until this run has a PR`) — `plugins/sdlc/skills/implement/references/tdd-and-commits.md:98`
+- [ ] LOW-006: Several messages still send the user to `docs/code-reviews/<name>-code-review.md`, which is no longer written when the branch has a PR — `plugins/sdlc/skills/deliver/SKILL.md:309`
+- [ ] LOW-007: `markerOf` returns the first marker of a kind in a body, but sdlc always writes its real marker last, after free text: finding descriptio… — `plugins/sdlc/bin/lib/github.js:173`
+- [ ] LOW-008: The closing-keyword check scans only the PR body, but a squash merge whose message lists the branch's commit messages also closes any iss… — `plugins/sdlc/bin/pr-gate.js:255`
+- [ ] LOW-009: With `--engine pe` a round never verifies a fix (`# PE rounds verify nothing`), so every fixed MEDIUM+ thread stays open after the lock w… — `plugins/sdlc/skills/review/SKILL.md:358`
+- [ ] LOW-010: This governance file adds a justification paragraph that the user's CLAUDE.md says to cut — `plugins/sdlc/skills/review/references/review-store.md:49`
+
+---
+
+## Files Reviewed
+
+| File | Findings |
+| - | - |
+| `changelog.d/feat-sdlc-pr-flow.md` | 0 |
+| `plugins/sdlc/README.md` | 0 |
+| `plugins/sdlc/assets/pr-description-template.md` | 0 |
+| `plugins/sdlc/bin/lib/github.js` | 2 |
+| `plugins/sdlc/bin/pr-body.js` | 3 |
+| `plugins/sdlc/bin/pr-checks.js` | 0 |
+| `plugins/sdlc/bin/pr-gate.js` | 8 |
+| `plugins/sdlc/bin/pr-threads.js` | 1 |
+| `plugins/sdlc/bin/test/run-pe-agent-tests.sh` | 0 |
+| `plugins/sdlc/bin/test/run-pr-body-tests.sh` | 0 |
+| `plugins/sdlc/bin/test/run-pr-gate-tests.sh` | 0 |
+| `plugins/sdlc/bin/test/run-pr-threads-tests.sh` | 0 |
+| `plugins/sdlc/bin/test/stub-gh.sh` | 0 |
+| `plugins/sdlc/references/settings.md` | 0 |
+| `plugins/sdlc/skills/deliver/SKILL.md` | 1 |
+| `plugins/sdlc/skills/deliver/references/override.md` | 0 |
+| `plugins/sdlc/skills/implement/README.md` | 0 |
+| `plugins/sdlc/skills/implement/SKILL.md` | 0 |
+| `plugins/sdlc/skills/implement/references/spike.md` | 0 |
+| `plugins/sdlc/skills/implement/references/tdd-and-commits.md` | 1 |
+| `plugins/sdlc/skills/pull-request/README.md` | 0 |
+| `plugins/sdlc/skills/pull-request/SKILL.md` | 0 |
+| `plugins/sdlc/skills/pull-request/references/gate2.md` | 1 |
+| `plugins/sdlc/skills/pull-request/references/pr-description.md` | 0 |
+| `plugins/sdlc/skills/pull-request/references/push-and-create.md` | 0 |
+| `plugins/sdlc/skills/review/README.md` | 0 |
+| `plugins/sdlc/skills/review/SKILL.md` | 1 |
+| `plugins/sdlc/skills/review/bin/convergence.js` | 0 |
+| `plugins/sdlc/skills/review/bin/native.js` | 0 |
+| `plugins/sdlc/skills/review/bin/review-file.js` | 1 |
+| `plugins/sdlc/skills/review/bin/test/run-convergence-tests.sh` | 0 |
+| `plugins/sdlc/skills/review/bin/test/run-native-tests.sh` | 0 |
+| `plugins/sdlc/skills/review/bin/test/run-review-file-tests.sh` | 0 |
+| `plugins/sdlc/skills/review/references/native-engine.md` | 0 |
+| `plugins/sdlc/skills/review/references/publish.md` | 0 |
+| `plugins/sdlc/skills/review/references/review-store.md` | 1 |
+| `plugins/sdlc/skills/review/references/round-state.md` | 2 |
+
+---
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
