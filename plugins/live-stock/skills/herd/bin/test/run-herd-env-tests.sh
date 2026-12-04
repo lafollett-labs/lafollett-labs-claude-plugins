@@ -258,6 +258,16 @@ newcase; write_config "$CASE/checkout" pr-only ',"lane_compact_window":277778'
 run
 check "a positive integer lane_compact_window is valid" 0 "o.config.errors.length === 0"
 
+newcase; write_config "$CASE/checkout" pr-only ',"lane_deny_extra":["Bash(gh pr merge*)","WebFetch"]'
+run
+check "a list of permission rules is a valid lane_deny_extra" 0 "o.config.errors.length === 0"
+
+for bad in '"Bash(x)"' '[1]' '["Bash(gh pr merge*"]' '[""]'; do
+  newcase; write_config "$CASE/checkout" pr-only ",\"lane_deny_extra\":$bad"
+  run
+  check "lane_deny_extra $bad is a config error" 0 "o.config.errors.some((e) => /defaults\.lane_deny_extra must be a list/.test(e))"
+done
+
 for bad in 0 -1 2.5 '"277778"' null; do
   newcase; write_config "$CASE/checkout" pr-only ",\"lane_compact_window\":$bad"
   run

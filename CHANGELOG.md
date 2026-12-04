@@ -9,6 +9,24 @@ from the `changelog.d/` fragments: the heading is the marketplace version, and
 **Plugins** lists the plugin versions it bumped. Unreleased work lives in
 `changelog.d/`; never edit this file by hand.
 
+## [1.35.16] — 2026-12-03
+
+**Plugins:** live-stock 0.3.1
+
+### Fixed
+- **live-stock** herd lanes may push with `--force-with-lease` to their own branch, which a project that rebases before merge needs. Bare `--force` and `-f` (quoted, redirected or bundled), `--all`, `--mirror`, `+refspec` pushes and any push naming a protected branch stay denied. Protected branches are main, master, each configured project's default branch and the lane's base, in every form: a plain name, a `:` refspec, `refs/heads/`, or quoted. The settings merge drops the broader force rules an earlier version wrote into `.claude/settings.local.json`. A lane that is still running keeps its old rules until it is restarted.
+
+## [1.35.15] — 2026-12-03
+
+**Plugins:** live-stock 0.3.0
+
+### Added
+- **live-stock** herd lanes survive a herdr or laptop restart. `herd-lane.js start` and `restart` merge the lane's deny rules, model and effort into the worktree's `.claude/settings.local.json` (kept out of git through `info/exclude`), so a lane relaunched without herd's flags keeps its guardrails. `herd-lane.js adopt` takes back a lane herdr restored unnamed: it names the pane, then relaunches it with the lane flags and `--resume` when it runs without them, interrupting a running turn first. The settings file also disables bypass permissions mode.
+- **live-stock** `defaults.lane_deny_extra` adds permission rules every lane denies on top of the built-in push guards.
+
+### Changed
+- **live-stock** lane prompts keep drafts under the worktree's `.claude/scratch/`, never in `/tmp`.
+
 ## [1.35.14] — 2026-11-29
 
 **Plugins:** sdlc 1.4.1

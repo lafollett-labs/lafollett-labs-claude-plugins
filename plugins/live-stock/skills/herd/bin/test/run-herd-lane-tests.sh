@@ -48,6 +48,12 @@ JS
   WT="$CASE/repos/.sdlc-worktrees/checkout/42"
   g init -q -b main && g commit -q --allow-empty -m init
   printf '{"result":{"type":"worktree_list","worktrees":[]}}' > "$CASE/fx/worktree-list-none.json"
+  # agents and panes sit in a real linked worktree, so the lane settings land where a lane's would
+  LANE_WT="$CASE/repos/.sdlc-worktrees/checkout/43"
+  g worktree add -q -b feat/43-y "$LANE_WT"
+  "$NODE" -e 'const fs=require("fs"),p=require("path");for(const f of fs.readdirSync(process.argv[1]).filter((n)=>n.startsWith("agent-")))fs.writeFileSync(p.join(process.argv[1],f),fs.readFileSync(p.join(process.argv[1],f),"utf8").replace(/"cwd":"\/x"/g,JSON.stringify({cwd:process.argv[2]}).slice(1,-1)))' "$CASE/fx" "$LANE_WT"
+  printf '{"result":{"pane":{"pane_id":"w9:p2","cwd":"%s"}}}' "$LANE_WT" > "$CASE/fx/pane-get.json"
+  route "pane get" "pane-get.json"
   write_config "$CHECKOUT"
   RUN_PATH="$CASE/bin"
   STDIN="do the story"
@@ -214,15 +220,26 @@ named "start creates the worktree off origin/main" logged '"worktree","create".*
 named "start launches claude with the lane flags" logged '"agent","start","lane-42","--kind","claude","--pane","w5:p1","--","--permission-mode","auto","--settings",".*","--model","sonnet","--effort","medium","--session-id"'
 named "start never bypasses permissions" not logged 'dangerously-skip-permissions'
 named "start gives the lane its own deny rules for pushes to main and force pushes" lane_denies \
-  'Bash(git push origin main*)' 'Bash(git push origin HEAD:main*)' 'Bash(git push --force*)' 'Bash(git push -f*)'
+  'Bash(git push origin main*)' 'Bash(git push origin HEAD:main*)' 'Bash(git push --force *)' 'Bash(git push -f*)'
 named "the lane deny rules catch a push to main with flags anywhere, a full ref, or a trailing redirect" lane_push deny \
   'git push origin main' 'git push -u origin main' 'git push origin HEAD:main' 'git push origin HEAD:refs/heads/main' \
   'git push -u origin main 2>&1'
 named "the lane deny rules catch a force push in any position and a +refspec" lane_push deny \
   'git push --force origin feat/42-x' 'git push origin feat/42-x --force' 'git push -f origin feat/42-x' \
-  'git push origin feat/42-x -f' 'git push --force-with-lease origin feat/42-x' 'git push origin +HEAD:feat/42-x'
-named "the lane deny rules allow the lane's own branch push" lane_push allow \
-  "git push -u origin 'feat/42-x'" 'git push -u origin feat/42-maintenance-fix' 'git push origin HEAD'
+  'git push origin feat/42-x -f' 'git push origin +HEAD:feat/42-x' 'git push --force' 'git push -fu origin feat/42-x' \
+  'git push --force-with-lease origin main' 'git push origin main --force-with-lease'
+named "the lane deny rules catch a lease to main by full ref, quoted, or through --all and --mirror" lane_push deny \
+  'git push --force-with-lease origin refs/heads/main' 'git push origin refs/heads/main' \
+  "git push --force-with-lease origin 'main'" 'git push --force-with-lease origin "HEAD:main"' \
+  "git push --force-with-lease origin 'refs/heads/main'" \
+  'git push --force-with-lease --all origin' 'git push --mirror origin' 'git push --force-with-lease origin master'
+named "the lane deny rules catch a quoted, redirected or bundled bare force" lane_push deny \
+  'git push origin feat/42-x "--force"' "git push origin feat/42-x '--force'" 'git push origin feat/42-x --force>/dev/null' \
+  'git push -uf origin feat/42-x' 'git push origin feat/42-x -vf'
+named "the lane deny rules allow the lane's own branch push, with --force-with-lease after a rebase" lane_push allow \
+  "git push -u origin 'feat/42-x'" 'git push -u origin feat/42-maintenance-fix' 'git push origin HEAD' \
+  'git push --force-with-lease origin feat/42-x' 'git push origin feat/42-x --force-with-lease' \
+  'git push --force-with-lease=feat/42-x:abc123 origin feat/42-x' 'git push --force-with-lease --force-if-includes origin HEAD'
 named "start without lane_compact_window adds no env to the lane settings" lane_env '!("env" in s)'
 named "start prompts with --wait --until working" logged '"agent","prompt","lane-42","do the story","--wait","--until","working","--timeout","60000"'
 
@@ -243,6 +260,7 @@ newcase; start_routes
 run $START --base origin/develop --model opus --effort high
 check "start honours --base, --model and --effort" 0 "o.model === 'opus' && o.effort === 'high'"
 named "start passes --base through" logged '"--base","origin/develop"'
+named "the lane's base is a protected branch" lane_push deny 'git push --force-with-lease origin develop' 'git push origin refs/heads/develop'
 
 newcase; start_routes; LANE_DEFAULTS='' write_config "$CHECKOUT"
 run $START
@@ -412,7 +430,7 @@ write_config "$CHECKOUT" ',"lane_compact_window":277778'
 run $RESTART --pane w9:p2
 check "restart with lane_compact_window starts the lane" 0 "o.pane_id === 'w9:p2'"
 named "restart puts lane_compact_window in the lane settings as a string" lane_env 'env.CLAUDE_CODE_AUTO_COMPACT_WINDOW === "277778"'
-named "restart keeps auto mode and the lane deny rules" lane_denies 'Bash(git push origin main*)' 'Bash(git push --force*)'
+named "restart keeps auto mode and the lane deny rules" lane_denies 'Bash(git push origin main*)' 'Bash(git push --force *)'
 
 newcase; route "agent get lane-42" "ERR:err-not-found.json"; route "agent prompt" "ok.json"; route "agent start" "ok.json"
 write_config "$CHECKOUT" ',"lane_compact_window":0'
@@ -646,6 +664,215 @@ route "agent get lane-42" "ERR:err-not-found.json"; route "worktree list" "workt
 worktree_list w5
 run $CLOSE
 check "close matches herdr's real path when the checkout is reached through a symlink" 0 "o.closed === true"
+
+# --- lane settings in the worktree -------------------------------------------
+# sfile <file> <expr over s> — the settings file parses and <expr> holds
+sfile() { "$NODE" -e 'const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.exit((new Function("s", "return (" + process.argv[2] + ")"))(s) ? 0 : 1)' "$1" "$2" 2>/dev/null; }
+# sfile_push <file> <deny|allow> <command>... — the file's Bash deny rules deny (or allow) every command, globbed as Claude Code does
+sfile_push() {
+  # shellcheck disable=SC2016 # ${...} is a JavaScript template literal
+  "$NODE" -e '
+const deny = (JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).permissions || {}).deny || [];
+const re = deny.map((r) => /^Bash\((.*)\)$/.exec(r)).filter(Boolean)
+  .map((m) => new RegExp(`^${m[1].split("*").map((p) => p.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`));
+const want = process.argv[2] === "deny";
+process.exit(process.argv.slice(3).every((c) => re.some((r) => r.test(c)) === want) ? 0 : 1);
+' "$@" 2>/dev/null
+}
+excluded() { grep -cxF '.claude/settings.local.json' "$CHECKOUT/.git/info/exclude" 2>/dev/null; }
+
+newcase; start_routes
+run $START
+check "start writes the lane settings and starts the lane" 0 "o.pane_id === 'w5:p1'"
+named "start writes settings.local.json in the worktree with the deny rules" sfile "$WT/.claude/settings.local.json" \
+  's.permissions.deny.includes("Bash(git push origin main*)") && s.permissions.deny.includes("Bash(git push --force *)")'
+named "start writes the lane model and its effort to the settings file" sfile "$WT/.claude/settings.local.json" \
+  's.model === "sonnet" && s.modelSettings.sonnet.effortLevel === "medium"'
+named "start keeps the settings file out of git through info/exclude" test "$(excluded)" = 1
+named "start keeps .claude/scratch/ out of git too" grep -qxF '.claude/scratch/' "$CHECKOUT/.git/info/exclude"
+named "a relaunch without --settings still denies a push to main" sfile_push "$WT/.claude/settings.local.json" deny 'git push origin main' 'git push -f origin feat/42-x'
+named "start still passes --settings on the command line" logged '"--permission-mode","auto","--settings"'
+
+newcase; start_routes; LANE_DEFAULTS='' write_config "$CHECKOUT"
+run $START
+check "start with no lane model starts the lane" 0 "o.model === null"
+named "no lane model leaves model and modelSettings out of the file" sfile "$WT/.claude/settings.local.json" '!("model" in s) && !("modelSettings" in s)'
+
+newcase; route "agent get lane-42" "ERR:err-not-found.json"; route "agent prompt" "ok.json"; route "agent start" "ok.json"
+write_config "$CHECKOUT" ',"lane_compact_window":277778'
+mkdir -p "$LANE_WT/.claude"
+printf '{"permissions":{"deny":["Bash(rm -rf*)","Bash(git push --force*)","Bash(git push *--force*)"],"allow":["Bash(ls)"]},"env":{"FOO":"1","CLAUDE_CODE_AUTO_COMPACT_WINDOW":"5"},"model":"haiku","modelSettings":{"haiku":{"effortLevel":"low"}},"other":true}' > "$LANE_WT/.claude/settings.local.json"
+run $RESTART --pane w9:p2
+check "restart merges into an existing settings file" 0 "o.pane_id === 'w9:p2'"
+named "the merge unions deny and keeps the file's other keys" sfile "$LANE_WT/.claude/settings.local.json" \
+  's.permissions.deny.includes("Bash(rm -rf*)") && s.permissions.deny.includes("Bash(git push origin main*)") && s.permissions.allow[0] === "Bash(ls)" && s.env.FOO === "1" && s.other === true && s.modelSettings.haiku.effortLevel === "low"'
+named "the merge drops the retired force rules, so --force-with-lease works after an upgrade" sfile_push "$LANE_WT/.claude/settings.local.json" allow 'git push --force-with-lease origin feat/42-x'
+named "the merge keeps denying a bare force push" sfile_push "$LANE_WT/.claude/settings.local.json" deny 'git push --force origin feat/42-x'
+named "the merge takes our compact window, model and effort" sfile "$LANE_WT/.claude/settings.local.json" \
+  's.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW === "277778" && s.model === "sonnet" && s.modelSettings.sonnet.effortLevel === "medium"'
+run $RESTART --pane w9:p2
+named "a second write adds no duplicate deny rule or exclude line" sfile "$LANE_WT/.claude/settings.local.json" \
+  's.permissions.deny.length === new Set(s.permissions.deny).size'
+named "info/exclude holds the file once" test "$(excluded)" = 1
+
+newcase; route "agent get lane-42" "ERR:err-not-found.json"; route "agent prompt" "ok.json"; route "agent start" "ok.json"
+printf '.claude/settings.local.json\n.claude/scratch/\n' > "$LANE_WT/.gitignore"
+run $RESTART --pane w9:p2
+check "restart in a repo that already ignores the file starts the lane" 0 "o.pane_id === 'w9:p2'"
+named "an ignored settings file is not added to info/exclude" test "$(excluded)" = 0
+
+newcase; route "agent get lane-42" "ERR:err-not-found.json"; route "agent prompt" "ok.json"; route "agent start" "ok.json"
+mkdir -p "$LANE_WT/.claude"; printf '{not json' > "$LANE_WT/.claude/settings.local.json"
+run $RESTART --pane w9:p2
+check "a settings file that is not JSON is an error" 2 "/not valid JSON/.test(o.error)"
+named "a bad settings file starts nothing" not logged '"agent","start"'
+
+newcase; route "agent get lane-42" "ERR:err-not-found.json"; route "agent prompt" "ok.json"; route "agent start" "ok.json"
+write_config "$CHECKOUT" ',"lane_deny_extra":["Bash(gh pr merge*)","Bash(gh api *rulesets*)"]'
+run $RESTART --pane w9:p2
+check "restart with lane_deny_extra starts the lane" 0 "o.pane_id === 'w9:p2'"
+named "lane_deny_extra joins the --settings deny rules" lane_denies 'Bash(gh pr merge*)' 'Bash(gh api *rulesets*)' 'Bash(git push origin main*)'
+named "lane_deny_extra joins the settings file, so a bare relaunch still denies merge and push to main" \
+  sfile_push "$LANE_WT/.claude/settings.local.json" deny 'gh pr merge 1' 'git push origin main'
+named "lane_deny_extra still allows a feature push" sfile_push "$LANE_WT/.claude/settings.local.json" allow 'git push -u origin feat/42-x'
+
+newcase; route "agent get lane-42" "ERR:err-not-found.json"; route "agent start" "ok.json"
+write_config "$CHECKOUT" ',"lane_deny_extra":"Bash(gh pr merge*)"'
+run $RESTART --pane w9:p2
+check "a lane_deny_extra that is not a list is refused" 2 "/lane_deny_extra/.test(o.error)"
+
+newcase; route "agent get lane-42" "ERR:err-not-found.json"; route "agent prompt" "ok.json"; route "agent start" "ok.json"
+run $RESTART --pane w9:p2
+named "the settings file disables bypass permissions mode" sfile "$LANE_WT/.claude/settings.local.json" 's.permissions.disableBypassPermissionsMode === "disable"'
+
+newcase; route "agent get lane-42" "ERR:err-not-found.json"; route "agent prompt" "ok.json"; route "agent start" "ok.json"
+LANE_DEFAULTS=',"lane_effort":"high"' write_config "$CHECKOUT"
+run $RESTART --pane w9:p2
+check "restart with an effort and no model starts the lane" 0 "o.pane_id === 'w9:p2'"
+named "an effort with no model goes to top-level effortLevel" sfile "$LANE_WT/.claude/settings.local.json" 's.effortLevel === "high" && !("model" in s)'
+
+newcase; route "agent get lane-42" "ERR:err-not-found.json"; route "agent start" "ok.json"
+write_config "$CHECKOUT" ',"lane_deny_extra":["Bash(gh pr merge*"]'
+run $RESTART --pane w9:p2
+check "a malformed lane_deny_extra rule is refused" 2 "/lane_deny_extra/.test(o.error)"
+
+newcase; route "agent get lane-42" "ERR:err-not-found.json"; route "agent start" "ok.json"
+mkdir -p "$LANE_WT/.claude"; printf '{}' > "$LANE_WT/.claude/settings.local.json"
+"$GIT" -C "$LANE_WT" add -f .claude/settings.local.json
+run $RESTART --pane w9:p2
+check "a tracked settings file is refused" 2 "/tracked/.test(o.error)"
+named "a tracked settings file starts nothing" not logged '"agent","start"'
+
+newcase; route "agent get lane-42" "ERR:err-not-found.json"; route "agent start" "ok.json"
+printf '{"result":{"pane":{"pane_id":"w9:p2","cwd":"%s"}}}' "$CHECKOUT" > "$CASE/fx/pane-get.json"
+run $RESTART --pane w9:p2
+check "restart refuses to write lane settings into the main checkout" 2 "/main checkout/.test(o.error)"
+
+newcase; start_routes; mkdir -p "$(dirname "$WT")"; g worktree add -q -b feat/42-x "$WT"; herdr_worktrees "$WT|"
+mkdir -p "$WT/.claude"; printf '{}' > "$WT/.claude/settings.local.json"; "$GIT" -C "$WT" add -f .claude/settings.local.json
+run $START
+check "start refuses a settings file the adopted branch tracks, checked in the lane worktree" 2 "/tracked/.test(o.error)"
+named "start with a tracked settings file starts no claude" not logged '"agent","start"'
+
+# --- adopt ---------------------------------------------------------------------
+SID=11111111-2222-3333-4444-555555555555
+ADOPT="adopt --lane lane-42 --session $SID"
+# adopt_case <status> <argv JSON> [argv0] — a herdr-restored pane w5:p1 running session $SID, unnamed
+adopt_case() {
+  newcase
+  printf '{"result":{"agents":[{"pane_id":"w2:p1","agent_status":"idle","cwd":"/elsewhere","agent_session":{"value":"99999999-2222-3333-4444-555555555555"}},{"pane_id":"w5:p1","agent_status":"%s","cwd":"%s","agent_session":{"kind":"id","value":"%s"}}]}}' "$1" "$LANE_WT" "$SID" > "$CASE/fx/agent-list.json"
+  printf '{"result":{"process_info":{"foreground_processes":[{"argv":%s,"argv0":"%s"}]}}}' "$2" "${3:-claude}" > "$CASE/fx/proc.json"
+  route "agent get lane-42" "ERR:err-not-found.json"; route "agent get w5:p1" "ERR:err-not-found.json"
+  route "agent list" "agent-list.json"; route "pane process-info" "proc.json"
+  route "agent rename" "ok.json"; route "agent prompt" "ok.json"; route "agent start" "ok.json"; route "agent send-keys" "ok.json"
+}
+# lane_gets <fixture,...> — what agent get lane-42 answers after the rename
+lane_gets() { grep -v '^agent get lane-42	' "$CASE/fx/herdr-routes" > "$CASE/fx/r.tmp"; mv "$CASE/fx/r.tmp" "$CASE/fx/herdr-routes"; route "agent get lane-42" "ERR:err-not-found.json,$1"; }
+GUARDED='["claude","--permission-mode","auto","--settings","{}","--resume","'$SID'"]'
+BARE='["claude","--resume","'$SID'"]'
+BYPASS='["claude","--dangerously-skip-permissions","--permission-mode","auto","--settings","{}","-r"]'
+
+adopt_case idle "$GUARDED"
+run $ADOPT
+check "adopt renames a restored pane that already has the lane flags, with its status" 0 "o.action === 'renamed' && o.status === 'idle' && o.pane_id === 'w5:p1' && o.session_id === '$SID'"
+named "adopt rename calls herdr agent rename on that pane" logged '"agent","rename","w5:p1","lane-42"'
+named "adopt rename neither exits nor starts claude" not logged '"agent","(prompt|start)"'
+named "adopt writes the settings file even on rename" sfile "$LANE_WT/.claude/settings.local.json" 's.permissions.deny.includes("Bash(git push origin main*)")'
+
+adopt_case idle "$BARE"
+run $ADOPT
+check "adopt relaunches an idle restored pane that runs without the lane flags" 0 "o.action === 'relaunched' && o.status === 'idle'"
+named "adopt relaunch names the pane, then sends /exit to the lane" logged '"agent","rename","w5:p1","lane-42"'
+named "adopt relaunch sends /exit" logged '"agent","prompt","lane-42","/exit"\]'
+named "adopt relaunch starts claude with the lane flags and --resume" logged '"agent","start","lane-42","--kind","claude","--pane","w5:p1","--","--permission-mode","auto","--settings",".*","--model","sonnet","--effort","medium","--resume","'$SID'"'
+named "adopt relaunch never prompts the lane beyond /exit" not logged '"agent","prompt","lane-42","[^/]'
+
+adopt_case idle "$BYPASS"
+run $ADOPT
+check "adopt relaunches a pane running with --dangerously-skip-permissions" 0 "o.action === 'relaunched'"
+
+adopt_case working "$BARE"; lane_gets "agent-working.json"
+run $ADOPT
+check "adopt of a working unguarded pane whose turn never ends is an error naming the pane" 2 "/did not settle/.test(o.error) && o.pane_id === 'w5:p1'"
+named "adopt of a working unguarded pane interrupts it with esc" logged '"agent","send-keys","lane-42","esc"'
+named "an unsettled interrupt neither exits nor starts claude" not logged '"agent","(prompt|start)"'
+named "adopt of a working unguarded pane still writes the deny rules a running session reloads" sfile_push "$LANE_WT/.claude/settings.local.json" deny 'git push origin main'
+
+adopt_case working "$BARE"; lane_gets "agent-working.json,agent-idle.json,ERR:err-not-found.json"
+run $ADOPT
+check "adopt interrupts a working unguarded pane, then relaunches it" 0 "o.action === 'relaunched' && o.status === 'idle' && o.interrupted === 'working'"
+named "an interrupted lane is exited, then started with --resume" logged '"agent","start","lane-42","--kind","claude","--pane","w5:p1","--",.*"--resume","'$SID'"'
+
+adopt_case unknown "$GUARDED"
+run $ADOPT
+check "adopt of a guarded pane in unknown status renames it and reports unknown" 0 "o.action === 'renamed' && o.status === 'unknown'"
+
+adopt_case unknown "$BARE"
+run $ADOPT
+check "adopt relaunches an unguarded pane in unknown status without waiting on it" 0 "o.action === 'relaunched' && o.interrupted === undefined"
+named "adopt clears an unknown pane with esc before /exit" logged '"agent","send-keys","lane-42","esc"'
+
+adopt_case blocked "$BARE"
+lane_gets "agent-idle.json,ERR:err-not-found.json"
+run $ADOPT
+check "adopt interrupts a blocked unguarded pane, then relaunches it" 0 "o.action === 'relaunched' && o.interrupted === 'blocked'"
+
+adopt_case idle "$GUARDED"; route "agent get lane-42" "agent-idle.json"
+: > "$CASE/fx/herdr-routes.tmp"; grep -v '^agent get lane-42	ERR' "$CASE/fx/herdr-routes" > "$CASE/fx/herdr-routes.tmp"; mv "$CASE/fx/herdr-routes.tmp" "$CASE/fx/herdr-routes"
+run $ADOPT
+check "adopt of a lane herdr already names reports present, with its status" 0 "o.action === 'present' && o.status === 'idle'"
+named "adopt present touches no pane" not logged '"agent","(list|rename|prompt|start)"'
+
+adopt_case idle "$BARE"; route "agent get lane-42" "agent-idle.json,ERR:err-not-found.json"
+: > "$CASE/fx/herdr-routes.tmp"; grep -v '^agent get lane-42	ERR' "$CASE/fx/herdr-routes" > "$CASE/fx/herdr-routes.tmp"; mv "$CASE/fx/herdr-routes.tmp" "$CASE/fx/herdr-routes"
+run $ADOPT
+check "adopt relaunches a named lane that runs without the lane flags" 0 "o.action === 'relaunched'"
+named "adopt of a named lane does not rename it" not logged '"agent","rename"'
+
+adopt_case working '["node","/usr/local/lib/node_modules/@anthropic-ai/claude-code/cli.js","--permission-mode","auto","--settings","{}"]' node
+run $ADOPT
+check "adopt sees an npm-installed claude with the lane flags as guarded" 0 "o.action === 'renamed'"
+
+adopt_case working '["/Users/x/.local/share/claude/versions/2.1.3","--permission-mode","auto","--settings","{}"]' 2.1.3
+run $ADOPT
+check "adopt sees a native-installer claude with the lane flags as guarded" 0 "o.action === 'renamed'"
+
+adopt_case idle "$GUARDED"
+"$NODE" -e 'const f=process.argv[1],fs=require("fs");fs.writeFileSync(f,fs.readFileSync(f,"utf8").split(process.argv[2]).join(process.argv[3]))' "$CASE/fx/agent-list.json" "$LANE_WT" "$CHECKOUT"
+run $ADOPT
+check "adopt refuses a pane in the main checkout, naming the pane" 2 "/main checkout/.test(o.error) && o.pane_id === 'w5:p1' && o.session_id === '$SID'"
+named "a refused adopt does not rename the pane" not logged '"agent","rename"'
+named "a refused adopt writes no settings in the main checkout" test ! -e "$CHECKOUT/.claude/settings.local.json"
+
+adopt_case idle "$GUARDED"
+run adopt --lane lane-42 --session 22222222-2222-3333-4444-555555555555
+check "adopt with no pane on that session is an error naming restart" 2 "/no herdr pane runs session/.test(o.error) && /restart/.test(o.error)"
+named "adopt with no match touches no pane" not logged '"agent","(rename|prompt|start)"'
+
+adopt_case idle "$GUARDED"
+run adopt --lane lane-42 --session not-a-uuid
+check "adopt refuses a session that is not a UUID" 2 "/--session/.test(o.error)"
+named "adopt with a bad session makes no herdr call" not logged '.'
 
 # --- the whole suite ----------------------------------------------------------
 # every herdr call from every case above was logged under $TMP; no argument may be --force
