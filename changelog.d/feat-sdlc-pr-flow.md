@@ -6,6 +6,7 @@
 
 ### Changed
 - **sdlc** PR bodies are written only between `<!-- sdlc:NAME -->` markers, fill the project's PR template, reach GitHub on stdin, and are updated from GitHub's copy; blob links re-pin to the head when the file is unchanged.
+- **sdlc** `copilot-review` waits for Copilot's review in a background task, and keeps waiting (up to an hour) while GitHub's timeline shows Copilot still reviewing, instead of giving up after 12 minutes.
 - **sdlc** review records are read from the PR (`review-file.js parse --pr`), so `deliver` and `pull-request` work on a fresh clone; with a PR, only the findings ledger is committed.
 
 ### Deprecated

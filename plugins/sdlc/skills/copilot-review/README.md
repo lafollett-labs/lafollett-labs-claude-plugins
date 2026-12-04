@@ -16,7 +16,7 @@ Requests a GitHub Copilot code review on a pull request, waits for Copilot to re
 ## How it works
 
 1. **Request**: asks Copilot to review the PR, unless Copilot already reviewed the current head or a request is already pending. When the Copilot review quota is exhausted it says so and stops; nothing else is affected. A rate limit (HTTP 429) or an outage (HTTP 503) is reported as an error to retry later.
-2. **Wait**: polls until Copilot's review of the current head commit appears (up to about 12 minutes). When Copilot posts "unable to review this pull request" instead, for exhausted quota or another reason, it says so and stops.
+2. **Wait**: polls in a background task until Copilot's review of the current head commit appears: up to 10 minutes, extended to an hour while GitHub's timeline shows Copilot still reviewing. When Copilot posts "unable to review this pull request" instead, for exhausted quota or another reason, it says so and stops.
 3. **Judge**: rates each open Copilot thread with the `sdlc:review` severity scale and picks a disposition: `fix`, `advisory`, `defer`, `already-fixed`, `copilot-wrong` (only with a command or test that proves it), or `needs-human`.
 4. **Act**: after one confirmation it commits and pushes fixes, opens a `status:todo` issue for each deferral, replies to each thread, and resolves it. A `needs-human` thread is left open for the reviewer.
 
