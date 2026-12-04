@@ -12,7 +12,8 @@
  *   node review-file.js verdict                                        < findings.json
  *   node review-file.js gate2    --pr <N> --head <sha> --root <dir>    < current.json
  *
- * render   Creates the file (round 1) or appends the next "## Review Round N" before the footer, then syncs
+ * render   Creates the file (round round.n, else 1) or appends "## Review Round N" (round.n, which must be after the
+ *          file's latest round; else the next) before the footer, then syncs
  *          the top-level Verdict line. The verdict is computed here from round.findings. A branch Gate 1 round
  *          whose prior branch round (partial-scope rounds skipped) is a clean Gate 1 round that has not closed
  *          the gate is headed as a confirmation (same code) or an invalidation (code changed); no other round
@@ -411,14 +412,18 @@ function render(opts, stdin) {
   const r = { ...readJson(stdin), sdlc_version: SDLC_VERSION };
   requireRound(r);
   const { verdict: v } = verdict(r.findings);
+  const want = r.n === undefined || r.n === null ? null : r.n;
+  if (want !== null && !(Number.isInteger(want) && want >= 1)) throw new CliError('round.n must be a positive integer');
   if (!fs.existsSync(opts.file)) {
     fs.mkdirSync(path.dirname(opts.file), { recursive: true });
-    fs.writeFileSync(opts.file, renderInitial(r, v));
-    return { path: opts.file, round: 1, verdict: v };
+    fs.writeFileSync(opts.file, renderInitial(r, v, want ?? 1));
+    return { path: opts.file, round: want ?? 1, verdict: v };
   }
   // CRLF files are normalized to LF so the footer is found and the file keeps one line-ending style.
   const text = fs.readFileSync(opts.file, 'utf8').replace(/\r\n/g, '\n');
-  const n = parseText(text).latest.n + 1;
+  const latest = parseText(text).latest.n;
+  if (want !== null && want <= latest) throw new CliError(`round.n ${want} is not after the file's latest round ${latest}; file left unchanged`);
+  const n = want ?? latest + 1;
   fs.writeFileSync(opts.file, appendRound(text, r, v, n, opts.root));
   return { path: opts.file, round: n, verdict: v };
 }

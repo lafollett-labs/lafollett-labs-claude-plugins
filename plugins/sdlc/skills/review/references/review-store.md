@@ -55,7 +55,12 @@ persist_on_pr(round):
       (no) "Don't post — the round is printed here only"
   if not session.auto and no: render every finding in round to the terminal; return "stopped"
   git -C "{session.review_root}" add -- "{session.ledger_path}"
-  git -C "{session.review_root}" commit -m "docs: {session.name} findings ledger" -- "{session.ledger_path}"   # the ledger only; an empty commit failing is fine
+  c = `git -C "{session.review_root}" commit -m "docs: {session.name} findings ledger" -- "{session.ledger_path}"`   # the ledger only
+  if c exits non-zero and `git -C "{session.review_root}" diff --quiet HEAD -- "{session.ledger_path}"` exits non-zero:
+    ❌ Error — the ledger commit failed: {c.stderr}; render every finding in round to the terminal; return "stopped"
+  if session.pr and session.pr.isCrossRepository:
+    ⚠️ ledger committed on {branch}, not pushed — push it to your fork's {session.pr.headRefName} (e.g. `git push <fork remote> HEAD:{session.pr.headRefName}`), then re-run to post the round
+    render every finding in round to the terminal; return "stopped"
   if `git -C "{session.review_root}" push origin "{branch}"` exits non-zero:
     ❌ Error — push failed: {stderr}; render every finding in round to the terminal; return "stopped"
   session.pushed_sha = `git -C "{session.review_root}" rev-parse HEAD`

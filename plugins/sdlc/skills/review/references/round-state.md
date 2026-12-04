@@ -1,6 +1,6 @@
 # Round State
 
-Loaded by SKILL.md at Phase 2, after scope classification and gate detection. Binds `session.thread_pr`, the review paths, the round number and the Gate 1 state, checks the findings ledger, and checks the gate prerequisites before any PE is dispatched. `same_code` and `restore_stash()` are SKILL.md § Shared routines.
+Loaded by SKILL.md at Phase 2, after scope classification and gate detection. Binds `session.thread_pr` (where a round is posted), `session.read_pr` (whose records are read), the review paths, the round number and the Gate 1 state, checks the findings ledger, and checks the gate prerequisites before any PE is dispatched. `same_code` and `restore_stash()` are SKILL.md § Shared routines.
 
 ## Contents
 
@@ -29,7 +29,8 @@ session.head_sha = `git -C "{session.review_root}" rev-parse HEAD`   # bound onc
 session.thread_pr = (null if session.engine == "pe"
                      else session.pr.number if review_type == "PR Review" and session.gate == "Gate 1"
                      else session.base_pr if review_type == "Branch Diff" else null)   # the PR a Gate 1 round lives on (review-store.md)
-session.review_args = `--root "{session.review_root}" --name "{session.name}"` + (` --pr {session.thread_pr}` if session.thread_pr else "")
+session.read_pr = session.pr.number if review_type == "PR Review" else session.base_pr   # the PR whose round records are read
+session.review_args = `--root "{session.review_root}" --name "{session.name}"` + (` --pr {session.read_pr}` if session.read_pr else "")
 author = read_review(session.review_args)        # the committed Gate 1 review, plus the round records on the PR
 session.gate1 = author.gate1             # the latest Gate 1 branch round: locked | overridden | open | none
 session.skip_rounds = join(author.partial_rounds, ",")   # Staged / Files / Folder / Ad-hoc round numbers: never a ledger gap

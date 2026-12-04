@@ -17,9 +17,9 @@
  * the raw body, comments included, since a squash commit carries them.
  * Script checks (no LLM), each { name, ok, detail }:
  *   story       (gate2) the story was found, or --no-story
- *   gate1       the newest Gate 1 round (the PR's sdlc:review-round records, else a docs/code-reviews/*-code-review.md
- *               the PR changes) is LOCKED or OVERRIDDEN, and the code is unchanged since its reviewed SHA
- *               (git diff outside docs/code-reviews/)
+ *   gate1       the newest Gate 1 round (each docs/code-reviews/*-code-review.md the PR changes, merged by round
+ *               number with the PR's sdlc:review-round records, which win; with no doc, the records alone) is LOCKED
+ *               or OVERRIDDEN, and the code is unchanged since its reviewed SHA (git diff outside docs/code-reviews/)
  *   criteria    every criterion line (pr-body.js format) anywhere in the body is ticked with path:line evidence or
  *               deferred to an issue or story code; a checkbox line in the criteria region that is not one fails
  *   citations   every cited path:line exists at the head
@@ -211,19 +211,25 @@ function runExtra(ctx, c) {
 function gate1Check(ctx) {
   const name = 'gate1';
   const fail = (detail) => ({ name, ok: false, detail, findings: [{ key: 'script:gate1', title: 'Gate 1 is not closed on this code', detail }] });
+  // Each committed review doc the PR changes, merged with the PR's round records by round number (the PR's record
+  // wins), so a PE round committed after native PR rounds counts; with no doc, the PR's records alone.
+  const pr = reviewFile.prRounds({ root: ctx.root, pr: String(ctx.pr) }).rounds.map((r) => ({ ...r, from: `PR #${ctx.pr}` }));
+  const merged = (doc) => {
+    const byN = new Map(doc.map((r) => [r.n, r]));
+    for (const r of pr) byN.set(r.n, r);
+    return [...byN.values()].sort((a, b) => a.n - b.n);
+  };
   const sources = [];
-  const pr = reviewFile.prRounds({ root: ctx.root, pr: String(ctx.pr) });
-  if (pr.rounds.length) sources.push({ from: `PR #${ctx.pr}`, rounds: pr.rounds.sort((a, b) => a.n - b.n) });
-  else {
-    for (const f of ctx.changed.filter((p) => REVIEW_DOC.test(p))) {
-      const text = lib.showFile(ctx.head, f, ctx.root);
-      if (text !== null) sources.push({ from: f, rounds: reviewFile.parseText(text).rounds });
-    }
+  for (const f of ctx.changed.filter((p) => REVIEW_DOC.test(p))) {
+    const text = lib.showFile(ctx.head, f, ctx.root);
+    if (text !== null) sources.push(merged(reviewFile.parseText(text).rounds.map((r) => ({ ...r, from: f }))));
   }
+  if (!sources.length && pr.length) sources.push(merged([]));
   if (!sources.length) return fail('no Gate 1 round: neither a review record on the PR nor a committed review doc');
   const details = [];
-  for (const s of sources) {
-    const g = reviewFile.gate1Of(s.rounds);
+  for (const rounds of sources) {
+    const g = reviewFile.gate1Of(rounds);
+    const s = { from: (rounds.find((r) => r.n === g.round) || rounds.at(-1)).from };
     if (g.state === 'none') return fail(`${s.from} has no Gate 1 round`);
     if (g.state === 'open') return fail(`${s.from}: Gate 1 round ${g.round} is open, not locked or overridden`);
     if (!g.sha) return fail(`${s.from}: Gate 1 round ${g.round} names no reviewed SHA`);

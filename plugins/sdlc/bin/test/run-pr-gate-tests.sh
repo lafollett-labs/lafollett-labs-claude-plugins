@@ -209,6 +209,21 @@ printf '[%s]' "$(rec 3 review-round "$LATE" OWNER me | jq -c --arg q '<!-- sdlc:
 run gate2 --pr 7 --phase ready
 check "a record counts by its last marker, not a quoted one before it" 1 '!c("gate1").ok && /round 2 is open/.test(c("gate1").detail)'
 
+newcase
+REVIEW_CLI="$HERE/../../skills/review/bin/review-file.js"
+jq --arg h "$REVIEWED" '.n = 3 | .head_sha = $h | .gate_status = "LOCKED — ready" | .findings = []' "$HERE/../../skills/review/bin/test/fixtures/review-file/gate1-initial.json" \
+  | node "$REVIEW_CLI" render --file "$CASE/42-code-review.md" >/dev/null
+g checkout -q -b pe-doc "$HEAD" && cp "$CASE/42-code-review.md" "$REPO/docs/code-reviews/42-code-review.md" && g add -A && g commit -qm "docs: 42 code-review (PE)"
+PEHEAD="$(g rev-parse HEAD)"; g checkout -q feat/42-lock
+printf '[%s]' "$(locked "$BASE")" > "$CASE/reviews.json"
+view '.headRefOid = "'"$PEHEAD"'"'
+run gate2 --pr 7 --phase ready
+check "gate1 merges a committed PE round with the PR's records: the later PE lock wins over a stale native one" 1 \
+  'c("gate1").ok && /docs\/code-reviews\/42-code-review\.md: round 3 locked/.test(c("gate1").detail)'
+printf '[%s]' "$(rec 1 review-round '{"v":1,"n":4,"verdict":"🚫 BLOCKED","gate_status":"OPEN — need 1 more","reviewed_sha":"'"$REVIEWED"'"}')" > "$CASE/reviews.json"
+run gate2 --pr 7 --phase ready
+check "and a newer open round on the PR wins over the doc's older lock" 1 '!c("gate1").ok && /PR #7: Gate 1 round 4 is open/.test(c("gate1").detail)'
+
 # --- criteria, citations, closing ------------------------------------------------------------------------------
 newcase
 with_body "$(good_body | sed 's/^- \[x\] AC-1 — Locks after five attempts — evidence: .*/- [x] AC-1 — Locks after five attempts/' | sed 's/^- \[ \] AC-2 .*/- [ ] AC-2 — Emails the owner\

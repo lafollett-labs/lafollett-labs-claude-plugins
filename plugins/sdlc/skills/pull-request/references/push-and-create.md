@@ -101,8 +101,9 @@ session.pr_url = c.url; session.pr_number = c.number
 for f in c.reviewers_failed: ⚠️ Warning — could not request {f.login}: {f.error}
 if session.draft:
   ✅ Done — draft PR #{session.pr_number} {session.pr_url} (criteria open; finalize with /sdlc:pull-request once Gate 1 locks); exit
-if not settings.pullRequest.draft:
-  run SKILL.md § Finalize a draft                          # Gate 2 ready phase, pr-checks.js ready, then the reviewers
+if settings.pullRequest.draft:
+  ✅ Done — draft PR #{session.pr_number} {session.pr_url} (pullRequest.draft keeps it a draft; re-run /sdlc:pull-request to run Gate 2 and mark it ready); exit
+run SKILL.md § Finalize a draft                            # Gate 2 ready phase, pr-checks.js ready, then the reviewers
 ```
 
 ## Post-create verification

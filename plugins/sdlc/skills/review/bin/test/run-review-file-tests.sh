@@ -77,6 +77,16 @@ else
 fi
 check "render reports round 1 and the BLOCKED verdict" "$out" 'o.round === 1 && o.verdict === "🚫 BLOCKED"'
 
+# --- render: round.n (the ledger's round) wins over the file's own sequence -----
+out="$(jq '.n = 5' "$FIX/gate1-initial.json" | node "$CLI" render --file "$TMP/numbered.md")"
+check "render creates a file at the round it is given" "$out" 'o.round === 5'
+check "and parse reads that number back" "$(node "$CLI" parse --file "$TMP/numbered.md")" 'o.rounds.length === 1 && o.rounds[0].n === 5 && o.next_round === 6'
+out="$(jq '.n = 7' "$FIX/gate1-initial.json" | node "$CLI" render --file "$TMP/numbered.md")"
+check "render appends round.n even past a gap" "$out" 'o.round === 7'
+out="$(jq '.n = 7' "$FIX/gate1-initial.json" | node "$CLI" render --file "$TMP/numbered.md")"; code=$?
+if [ "$code" -eq 2 ] && printf '%s' "$out" | grep -q 'not after the file.s latest round 7'; then pass "render refuses a round.n at or before the file's latest"; else fail "render accepted a stale round.n (exit $code): $out"; fi
+check "the refused render left the file unchanged" "$(node "$CLI" parse --file "$TMP/numbered.md")" 'o.rounds.map((r) => r.n).join(",") === "5,7"'
+
 # --- render: Gate 2 round appended to a Gate 1-locked file -------------------
 cp "$FIX/gate1-locked.md" "$TMP/gate2.md"
 out="$(node "$CLI" render --file "$TMP/gate2.md" < "$FIX/gate2-round.json")"

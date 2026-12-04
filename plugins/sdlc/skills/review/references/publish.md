@@ -18,7 +18,7 @@ A Gate 2 round never commits or pushes to the author's branch: its record is Ste
 ```text
 review_branch = `git -C "{session.review_root}" rev-parse --abbrev-ref HEAD`    # the worktree's branch in worktree mode
 default_branch = `git -C "{session.review_root}" symbolic-ref --quiet --short refs/remotes/origin/HEAD` minus "origin/", else "main"
-session.review_committed = false; session.pushed_sha = null
+if output_path is not null: session.review_committed = false; session.pushed_sha = null   # a PR round keeps Phase 6's
 skip = "the round is on PR #{session.thread_pr} ({session.round_url})" if output_path is null
        else "Gate 2 never commits to the author's branch" if session.gate == "Gate 2"
        else "pasted code has no branch" if review_type == "Ad-hoc"
