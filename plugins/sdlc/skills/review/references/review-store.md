@@ -49,6 +49,10 @@ return "persisted"
 ```text
 persist_on_pr(round):
   branch = `git -C "{session.review_root}" rev-parse --abbrev-ref HEAD`
+  default_branch = `git -C "{session.review_root}" symbolic-ref --quiet --short refs/remotes/origin/HEAD` minus "origin/", else "main"
+  if branch == "HEAD" or branch == default_branch:
+    ⚠️ round not posted — {"HEAD is detached" if branch == "HEAD" else branch + " is the default branch"}; the ledger is never committed there
+    render every finding in round to the terminal; return "stopped"
   if not session.auto:
     AskUserQuestion → "Post round {session.round_n} ({session.verdict}) on PR #{session.thread_pr}: commit the findings ledger and push {branch}?"; options:
       (yes) "Commit the ledger, push, post the round (recommended)"
