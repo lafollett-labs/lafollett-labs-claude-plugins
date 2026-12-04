@@ -18,13 +18,18 @@
  *               consecutive; omitted 2). The lock is recorded on the round, and status reads it there
  *
  *   findings.json = [{ location: "path:line", severity, title, category?, in_scope? }, ...]
+ *                 | { findings: [...], verified: [{ location, category?, title }] }
+ *     verified: prior findings this round proved fixed (native.js parse's verified). An OPEN finding absent now is
+ *     recorded RESOLVED with verified: true only when listed there, else verified: false; an unverified one is carried
+ *     RESOLVED into every later round until one verifies it. Each round lists its verified fingerprints (verified[]).
  *
  * A round is clean when no open in-scope finding is MEDIUM or above (after the category floor).
  * LOW/INFO findings are advisory: recorded OPEN in the ledger, never gating, never waived.
  *
  * record prints { decision, gate_status, round, counters, reasons } where
  *   decision ∈ LOCKED | HUMAN_GATE | CONTINUE — the controller never waives a finding
- * status prints { rounds, locked, consecutive_clean_rounds, last_clean: {round, sha} | null }
+ * status prints { rounds, locked, consecutive_clean_rounds, last_clean: {round, sha} | null, last_round }
+ *   (last_round: the ledger's newest round number on any target; the next round on any branch is above it)
  *
  * Exit codes:
  *   0 — success
@@ -160,6 +165,26 @@ function writeLedger(ledgerPath, ledger) {
   }
 }
 
+// A finding's ledger identity: line numbers stripped from the location, the category mapped onto the enum (else
+// general), the title normalized. Throws on a missing location or title.
+function identity(f, label) {
+  const location = f.location ?? f.file;
+  const summary = f.title ?? f.summary;
+  if (typeof location !== 'string' || !location) throw new ControllerError(`${label} has no location`);
+  if (typeof summary !== 'string' || !summary) throw new ControllerError(`${label} has no title`);
+  // Strip line suffixes: ":12", ":3-9", ":12:4", ":12:4-12:9", ":L42", "#L42", ":12, 40", en-dash ranges, " (lines 10-20)".
+  const canonical = location.trim().replace(/\\/g, '/').replace(/^\.\//, '');
+  const stripped = canonical.replace(/\s*\([^)]*\)$/, '').replace(/(#L|:L?)\d+(:\d+)?([-–]L?\d+(:\d+)?)?(,\s*L?\d+([-–]L?\d+)?)*$/, '');
+  const file = stripped || canonical; // e.g. Phase 5.5's "(not implemented)"
+  const requested = typeof f.category === 'string' ? f.category.trim().toLowerCase() : '';
+  const category = CATEGORIES.has(requested) ? requested : 'general';
+  const summaryNormalized = normalize(summary);
+  if (!summaryNormalized) throw new ControllerError(`${label} title has no letters or digits`);
+  return { fingerprint: fingerprint(file, category, summaryNormalized), file, category, requested, summary, summaryNormalized };
+}
+
+// stdin: a findings array, or { findings, verified } where verified lists prior findings ({ location, category, title })
+// the round proved fixed.
 function parseFindings(raw) {
   let input;
   try {
@@ -167,7 +192,18 @@ function parseFindings(raw) {
   } catch (e) {
     throw new ControllerError(`findings input is not valid JSON (${e.message})`);
   }
+  let verifiedInput = [];
+  if (input !== null && typeof input === 'object' && !Array.isArray(input)) {
+    if (!Array.isArray(input.findings)) throw new ControllerError('findings input object needs a findings array');
+    if (input.verified !== undefined && !Array.isArray(input.verified)) throw new ControllerError('verified must be an array');
+    verifiedInput = input.verified || [];
+    input = input.findings;
+  }
   if (!Array.isArray(input)) throw new ControllerError('findings input must be a JSON array');
+  const verified = new Set(verifiedInput.map((v, i) => {
+    if (v === null || typeof v !== 'object' || Array.isArray(v)) throw new ControllerError(`verified ${i} is not an object`);
+    return identity(v, `verified ${i}`).fingerprint;
+  }));
 
   const notes = [];
   const findings = input
@@ -178,24 +214,13 @@ function parseFindings(raw) {
     })
     .filter(({ f }) => f.in_scope !== false)
     .map(({ f, i }) => {
-      const location = f.location ?? f.file;
-      const summary = f.title ?? f.summary;
-      if (typeof location !== 'string' || !location) throw new ControllerError(`finding ${i} has no location`);
-      if (typeof summary !== 'string' || !summary) throw new ControllerError(`finding ${i} has no title`);
+      const id = identity(f, `finding ${i}`);
+      const { file, category, requested, summary, summaryNormalized } = id;
       if (rank(f.severity) < 0) throw new ControllerError(`finding ${i} has invalid severity "${f.severity}"`);
-
-      // Strip line suffixes: ":12", ":3-9", ":12:4", ":12:4-12:9", ":L42", "#L42", ":12, 40", en-dash ranges, " (lines 10-20)".
-      const canonical = location.trim().replace(/\\/g, '/').replace(/^\.\//, '');
-      const stripped = canonical.replace(/\s*\([^)]*\)$/, '').replace(/(#L|:L?)\d+(:\d+)?([-–]L?\d+(:\d+)?)?(,\s*L?\d+([-–]L?\d+)?)*$/, '');
-      const file = stripped || canonical; // e.g. Phase 5.5's "(not implemented)"
-      const requested = typeof f.category === 'string' ? f.category.trim().toLowerCase() : '';
-      const category = CATEGORIES.has(requested) ? requested : 'general';
       if (requested && category !== requested) notes.push(`finding ${i} category '${f.category.trim()}' not in enum → general`);
       const floored = FLOOR_CATEGORIES.has(category) && rank(f.severity) < FLOOR_RANK;
-      const summaryNormalized = normalize(summary);
-      if (!summaryNormalized) throw new ControllerError(`finding ${i} title has no letters or digits`);
       return {
-        fingerprint: fingerprint(file, category, summaryNormalized),
+        fingerprint: id.fingerprint,
         file,
         category,
         severity: floored ? 'MEDIUM' : f.severity,
@@ -204,7 +229,7 @@ function parseFindings(raw) {
         summary_normalized: summaryNormalized,
       };
     });
-  return { findings, notes };
+  return { findings, notes, verified };
 }
 
 // Per-fingerprint history across prior rounds: when first seen, last status, reopen count.
@@ -308,7 +333,7 @@ function record(opts, stdin) {
   if (!GATES.has(gate)) throw new ControllerError(`--gate must be "Gate 1" or "Gate 2", got "${gate}"`);
   if (opts.engine !== undefined && !Object.hasOwn(LOCK_BY_ENGINE, opts.engine)) throw new ControllerError(`--engine must be native or pe, got "${opts.engine}"`);
   const lockAt = opts.engine === undefined ? LOCK_AT : LOCK_BY_ENGINE[opts.engine];
-  const { findings: incoming, notes } = parseFindings(stdin);
+  const { findings: incoming, notes, verified } = parseFindings(stdin);
   const ledger = loadLedger(opts.ledger) ?? { schema_version: 1, target: opts.target, rounds: [] };
 
   // Re-recording round N replaces it (and anything after) — retries never duplicate.
@@ -341,19 +366,27 @@ function record(opts, stdin) {
 
   // Only a Gate 1 round resolves findings: an OPEN finding absent now is carried forward as RESOLVED,
   // taken from every round since (and including) the previous Gate 1 round. A peer (Gate 2) round never
-  // resolves anything, so it cannot inflate reopen_count.
+  // resolves anything, so it cannot inflate reopen_count. Absence is not proof: a RESOLVED entry is verified only
+  // when this round's input verified its fingerprint; an unverified one (verified: false) is carried again each
+  // round until a round verifies it or it reopens.
   const previous = prior[prior.length - 1];
+  const verifiedNow = [];
   if (gate === 'Gate 1') {
     let from = prior.length - 1;
     while (from > 0 && prior[from].gate === 'Gate 2') from--;
     const carried = new Map();
     for (const round of prior.slice(Math.max(from, 0))) {
       for (const f of round.findings) {
-        if (f.status === 'OPEN' && !current.has(f.fingerprint)) carried.set(f.fingerprint, { ...f, status: 'RESOLVED' });
-        else carried.delete(f.fingerprint); // a later RESOLVED entry supersedes an earlier OPEN one
+        const pending = f.status === 'OPEN' || (f.status === 'RESOLVED' && f.verified === false);
+        if (pending && !current.has(f.fingerprint)) {
+          carried.set(f.fingerprint, { ...f, status: 'RESOLVED', verified: verified.has(f.fingerprint) });
+        } else {
+          carried.delete(f.fingerprint); // a later RESOLVED entry supersedes an earlier OPEN one
+        }
       }
     }
     findings.push(...carried.values());
+    verifiedNow.push(...[...carried.values()].filter((f) => f.verified).map((f) => f.fingerprint));
   }
 
   const missing = previous ? missingBetween(previous.round, roundNumber, skip) : [];
@@ -381,6 +414,7 @@ function record(opts, stdin) {
       clean: result.clean,
       lock_at: lockAt,
       reopen_events: roundReopens,
+      verified: verifiedNow,
       findings,
     },
   ];
@@ -419,6 +453,8 @@ function status(opts) {
     locked: Boolean(latest && latest.decision === 'LOCKED' && streak >= (latest.lock_at ?? LOCK_AT)),
     consecutive_clean_rounds: streak,
     last_clean: lastClean ? { round: lastClean.round, sha: lastClean.sha } : null,
+    // Every target's: rounds are one sequence across branches (record replaces by number; a target change restarts the streak).
+    last_round: all.reduce((m, r) => (Number.isInteger(r.round) && r.round > m ? r.round : m), 0),
   };
 }
 
@@ -446,4 +482,6 @@ function main() {
   }
 }
 
-main();
+module.exports = { identity, fingerprint, normalize };
+
+if (require.main === module) main();

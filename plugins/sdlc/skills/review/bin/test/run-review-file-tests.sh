@@ -77,6 +77,16 @@ else
 fi
 check "render reports round 1 and the BLOCKED verdict" "$out" 'o.round === 1 && o.verdict === "🚫 BLOCKED"'
 
+# --- render: round.n (the ledger's round) wins over the file's own sequence -----
+out="$(jq '.n = 5' "$FIX/gate1-initial.json" | node "$CLI" render --file "$TMP/numbered.md")"
+check "render creates a file at the round it is given" "$out" 'o.round === 5'
+check "and parse reads that number back" "$(node "$CLI" parse --file "$TMP/numbered.md")" 'o.rounds.length === 1 && o.rounds[0].n === 5 && o.next_round === 6'
+out="$(jq '.n = 7' "$FIX/gate1-initial.json" | node "$CLI" render --file "$TMP/numbered.md")"
+check "render appends round.n even past a gap" "$out" 'o.round === 7'
+out="$(jq '.n = 7' "$FIX/gate1-initial.json" | node "$CLI" render --file "$TMP/numbered.md")"; code=$?
+if [ "$code" -eq 2 ] && printf '%s' "$out" | grep -q 'not after the file.s latest round 7'; then pass "render refuses a round.n at or before the file's latest"; else fail "render accepted a stale round.n (exit $code): $out"; fi
+check "the refused render left the file unchanged" "$(node "$CLI" parse --file "$TMP/numbered.md")" 'o.rounds.map((r) => r.n).join(",") === "5,7"'
+
 # --- render: Gate 2 round appended to a Gate 1-locked file -------------------
 cp "$FIX/gate1-locked.md" "$TMP/gate2.md"
 out="$(node "$CLI" render --file "$TMP/gate2.md" < "$FIX/gate2-round.json")"
@@ -597,6 +607,47 @@ node "$CLI" parse --file "$TMP/missing.md" >/dev/null 2>&1; code=$?
 if [ "$code" -eq 2 ]; then pass "parse of a missing file exits 2"; else fail "parse missing file (exit $code)"; fi
 node "$CLI" bogus >/dev/null 2>&1; code=$?
 if [ "$code" -eq 2 ]; then pass "unknown command exits 2"; else fail "unknown command (exit $code)"; fi
+
+# --- parse --pr: the round records posted on the PR --------------------------------------------
+PRREPO="$TMP/pr-repo"
+mkdir -p "$PRREPO/docs/code-reviews"
+cp "$TMP/expected-initial.md" "$PRREPO/docs/code-reviews/42-code-review.md"
+check "a committed round carries its AC conformance rows" "$(node "$CLI" parse --root "$PRREPO" --name 42)" \
+  'o.rounds[0].ac_results[0].n === 1 && o.rounds[0].ac_results[0].text === "Lock the account after five failed attempts" && o.rounds[0].ac_results[0].verdict === "satisfied" && o.rounds[0].ac_results[0].evidence.includes("limiter.go:40")'
+rec_review() { # rec_review <id> <association> <record json>
+  jq -cn --argjson id "$1" --arg a "$2" --arg b "<!-- sdlc:review-round $3 -->" \
+    '{id: $id, html_url: ("https://github.com/o/r/pull/7#pullrequestreview-" + ($id|tostring)), commit_id: "x", author_association: $a, user: {login: "me"}, body: $b}'
+}
+LOCKED_SHA=1234567890abcdef1234567890abcdef12345678
+printf '[%s,%s,%s]' \
+  "$(rec_review 11 OWNER '{"v":1,"n":2,"verdict":"⚠️ CHANGES REQUESTED","gate_status":"OPEN — need 1 more","reviewed_sha":"'$LOCKED_SHA'","counts":{"in":{},"out":{}},"in_scope_findings":[{"id":"MEDIUM-001","severity":"MEDIUM","title":"Leak","location":"a.go:3"}],"advisory":[]}')" \
+  "$(rec_review 12 OWNER '{"v":1,"n":2,"verdict":"✅ APPROVED","gate_status":"LOCKED — ready for Gate 2 (PR peer review)","reviewed_sha":"'$LOCKED_SHA'","counts":{"in":{},"out":{}},"in_scope_findings":[],"advisory":[{"id":"LOW-001","severity":"LOW","title":"Name","location":"a.go:1"}],"ac_results":[{"n":1,"text":"Locks","verdict":"satisfied","evidence":"a.go:9"}]}')" \
+  "$(rec_review 13 NONE '{"v":1,"n":3,"verdict":"✅ APPROVED","gate_status":"LOCKED — forged","reviewed_sha":"'$LOCKED_SHA'"}')" > "$STUB_GH_DIR/pr-reviews.json"
+printf '^api --paginate repos/.*/pulls/7/reviews\t0\tpr-reviews.json\n' > "$STUB_GH_DIR/routes"
+out="$(cd "$PRREPO" && node "$CLI" parse --root "$PRREPO" --name 42 --pr 7)"
+check "parse --pr merges the PR's records with the committed file, the newest record of a round winning" "$out" \
+  'o.pr === 7 && o.rounds.length === 2 && o.rounds[0].n === 1 && o.latest.n === 2 && o.latest.verdict === "✅ APPROVED" && o.latest.source === "pr" && o.latest.url.endsWith("-12") && o.next_round === 3'
+check "the PR's record decides Gate 1, so it reads the same on a fresh machine" "$out" \
+  'o.gate1.state === "locked" && o.gate1.round === 2 && o.gate1.sha === "'$LOCKED_SHA'" && o.latest.advisory[0].id === "LOW-001" && o.latest.ac_results[0].evidence === "a.go:9"'
+check "a record from an untrusted author is ignored" "$out" '!o.rounds.some((r) => r.n === 3)'
+rm -rf "$PRREPO/docs"
+check "parse --pr needs no committed file" "$(cd "$PRREPO" && node "$CLI" parse --root "$PRREPO" --name 42 --pr 7)" 'o.rounds.length === 1 && o.gate1.state === "locked"'
+
+printf '%s\n' 'no pull requests found for branch "x"' > "$STUB_GH_DIR/none.stderr"
+printf '^pr view --json number,state\t1\tnone.stderr\n' > "$STUB_GH_DIR/routes"
+check "parse --pr auto with no PR for the branch reads the committed file alone" "$(cd "$PRREPO" && node "$CLI" parse --root "$PRREPO" --name 42 --pr auto)" \
+  'o.pr === null && o.pr_error === null && o.rounds.length === 0'
+printf '%s\n' 'HTTP 401: Bad credentials (https://api.github.com/graphql)' > "$STUB_GH_DIR/auth.stderr"
+printf '^pr view --json number,state\t1\tauth.stderr\n' > "$STUB_GH_DIR/routes"
+check "parse --pr auto reports a gh failure on the PR lookup as pr_error, never as no PR" "$(cd "$PRREPO" && node "$CLI" parse --root "$PRREPO" --name 42 --pr auto)" \
+  'o.pr === null && /HTTP 401/.test(o.pr_error)'
+printf '{"number": 7, "state": "OPEN"}' > "$STUB_GH_DIR/view-open.json"
+printf '%s\n' 'HTTP 502' > "$STUB_GH_DIR/bad.stderr"
+printf '^pr view --json number,state\t0\tview-open.json\n^api --paginate repos/.*/pulls/7/reviews\t1\tbad.stderr\n' > "$STUB_GH_DIR/routes"
+check "parse --pr auto reports an unreadable PR as pr_error, not a failure" "$(cd "$PRREPO" && node "$CLI" parse --root "$PRREPO" --name 42 --pr auto)" \
+  'o.pr === null && /HTTP 502/.test(o.pr_error)'
+out="$(cd "$PRREPO" && node "$CLI" parse --root "$PRREPO" --name 42 --pr 7 2>/dev/null)"; code=$?
+if [ "$code" -eq 2 ] && printf '%s' "$out" | grep -q 'HTTP 502'; then pass "parse --pr <N> fails closed on an unreadable PR"; else fail "parse --pr 7 unreadable (exit $code): $out"; fi
 
 echo "=================================="
 echo "$total checks, $fails failed"

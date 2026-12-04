@@ -1,65 +1,85 @@
 # PR Description Template
 
-The pull-request description `sdlc:pull-request` renders (and `sdlc:deliver` through it). Standard GitHub markdown, passed to `gh pr create --body-file`.
+The pull-request body `sdlc:pull-request` writes (and `sdlc:deliver` through it). `bin/pr-body.js` owns it: it renders, creates, updates and parses it, so never hand-assemble a body. A body reaches GitHub only on stdin (`gh pr create|edit --body-file -`), never through a file.
 
-## Template
+## Regions
+
+sdlc writes only between its markers and leaves every other byte alone (hand-filled checklists, receipts, notes):
+
+```markdown
+<!-- sdlc:summary -->      … <!-- /sdlc:summary -->
+<!-- sdlc:criteria -->     … <!-- /sdlc:criteria -->
+<!-- sdlc:review -->       … <!-- /sdlc:review -->
+<!-- sdlc:test-plan -->    … <!-- /sdlc:test-plan -->
+<!-- sdlc:closes -->       … <!-- /sdlc:closes -->
+```
+
+| Repo has | Body |
+| - | - |
+| `.github/pull_request_template.md` (or `pull_request_template.md`, `docs/pull_request_template.md`) | that template, filled: its own markers where it has them, else an owned heading's section becomes the region, else the region is appended under its heading |
+| no template | sdlc's own, below |
+
+## sdlc's own template
 
 ```markdown
 ## Summary
 
-{summary_bullets}
+<!-- sdlc:summary -->…<!-- /sdlc:summary -->
 
 ## Acceptance Criteria
 
-{ac_checklist}
+<!-- sdlc:criteria -->…<!-- /sdlc:criteria -->
 
 ## Code Reviews
 
-{review_line}
-
-{advisory_findings}
+<!-- sdlc:review -->…<!-- /sdlc:review -->
 
 ## Notes
 
-{notes_bullets}
+{notes}
 
 ## Test Plan
 
-{test_plan_items}
+<!-- sdlc:test-plan -->…<!-- /sdlc:test-plan -->
 
-{closes_line}
+<!-- sdlc:closes -->…<!-- /sdlc:closes -->
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 ```
 
-## Variable Reference
+`## Acceptance Criteria` is omitted when the ticket states none, `## Notes` when there are none, and the closes region when there is no issue.
 
-| Variable | Source |
-| - | - |
-| `{summary_bullets}` | One bullet per logical change, clustered from `git log --no-merges 'origin/{session.base_branch}..HEAD' --format=%s`, where `session.base_branch` is the PR's confirmed base (its default comes from `git-conventions.js base`). Covers the whole branch, not the last commit: a squash merge keeps only the PR title, so the description is where the multi-commit context survives. |
-| `{ac_checklist}` | When the review doc's (`docs/code-reviews/{key_slug}-code-review.md`) latest Gate 1 round has an AC conformance table: one item per row, in row order, marked per § AC checklist. Otherwise one unchecked item per acceptance criterion of the branch's story file when it states criteria, else of the issue body (`gh issue view {N} --json body`): its Gherkin scenario titles if it has any, else its "Acceptance Criteria" / "Expected Behavior" section's items. |
-| `{review_line}` | With a recorded review: `Local sdlc:review (round {N}): {verdict} — see [{key_slug}-code-review.md]({review_url})`, where `{review_url}` is the review doc's blob URL on the PR branch. Otherwise: `No local code reviews performed`. |
-| `{advisory_findings}` | The latest Gate 1 round's Advisory Findings lines (open in-scope LOW/INFO findings) under the bold lead-in `**Advisory findings (LOW/INFO — non-gating, for the reviewer):**`. |
-| `{notes_bullets}` | Optional context: design decisions, trade-offs, dependencies, migration steps. |
-| `{test_plan_items}` | The ticket's `## Test Plan` section verbatim, extracted by `skills/pull-request/bin/extract-test-plan.js` from the issue body or story file. Fallback: `- [ ] Verify the changes locally and in the deployed environment` when the ticket has none, there is no ticket key, or the ticket is unreadable. |
-| `{closes_line}` | `Closes #{issue_number}` when the ticket is a GitHub issue, or a story code whose file links one. GitHub closes the issue only when the PR merges into the repository's default branch; a PR into another base leaves it open. |
+## vars.json
 
-## AC checklist
+The input to `pr-body.js render | create | update`. `update` rewrites only the regions whose key is present.
 
-| Review result for the AC | Item |
-| - | - |
-| `satisfied` | `- [x] {ac} — {evidence}` |
-| `not-satisfied` | `- [ ] {ac} — ❌ not satisfied: {evidence}` |
-| `not-verifiable` | `- [ ] {ac} — ⚠️ not verifiable: {evidence}` |
-| `deferred` | `- [ ] {ac} — ⏭️ {evidence}` |
-| no review, or its latest Gate 1 round has no AC conformance table | `- [ ] {ac}` |
+| Key | Source | Region |
+| - | - | - |
+| `title` | `session.first_commit_subject` (create only) | — |
+| `summary` | one bullet per logical change, clustered from `git log --no-merges 'origin/{base}..HEAD' --format=%s` | summary |
+| `criteria` | `[{n, text, status, evidence, deferred_to}]`: the latest Gate 1 round's `ac_results` when it has them, else the ticket's criteria with `status: "open"` | criteria |
+| `review` | `{round, verdict, url}`: the round's summary review URL on the PR, else a blob URL pinned to the head SHA; null when no round | review |
+| `advisory` | the round's advisory list `[{severity, id, title, location}]` | review |
+| `notes` | design decisions, trade-offs, migration steps | — (own template only) |
+| `test_plan` | the ticket's `## Test Plan` verbatim (`extract-test-plan.js`), else null for the generic bullet | test-plan |
+| `issue` | the ticket's issue number, else null | closes |
 
-`{ac}` is a row's AC cell without its leading `#N `, or a ticket criterion on one line; `{evidence}` is the row's evidence: `file:line`, or for a deferred row its deferral target and marking line.
+`status`: `satisfied` (needs a `path:line` in `evidence`) · `deferred` (needs `deferred_to`: `#<issue>` or a story code) · `not-satisfied` · `not-verifiable` · `open`.
+
+## Criterion lines
+
+The format is sdlc's own; Gate 2 parses it (`pr-body.js criteria`):
+
+```markdown
+- [x] AC-<n> — <text> — evidence: <path:line>[, <path:line>]
+- [ ] AC-<n> — <text> — deferred to <#issue | CODE>
+- [ ] AC-<n> — <text>                                   # open; also "— not satisfied: …" / "— not verifiable: …"
+```
+
+A draft's criteria are open. `Closes #<issue>` is written only when every criterion is ticked with evidence or deferred, and never without an issue.
 
 ## Rules
 
 - The footer line (`🤖 Generated with [Claude Code](https://claude.com/claude-code)`) is verbatim, never templated.
-- Omit `## Acceptance Criteria` when the ticket states none, and `## Notes` when `{notes_bullets}` is empty; never leave an empty section.
-- Omit the `{advisory_findings}` and `{closes_line}` lines (and their blank lines) when empty.
-- `## Test Plan` is always present, with at least the fallback bullet.
-- `Closes #N` appears once, on its own line; never a `Closes` line for a story code without an issue.
+- `## Test Plan` always holds at least `- [ ] Verify the changes locally and in the deployed environment`.
+- `pr-body.js update` re-pins this repository's blob links to the head commit when the linked file's blob is identical there; a link to a changed file stays for Gate 2 to fail.

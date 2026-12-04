@@ -4,6 +4,7 @@
  *
  * Usage (run inside a checkout of the repository, so gh resolves it):
  *   node pr-checks.js check --pr <N> --head <sha> [--settle <seconds>]
+ *   node pr-checks.js gate2-context | gate2 | ready | merge-ready …      (Gate 2 and merge readiness: pr-gate.js)
  *
  * Confirms --head is the PR's head (gh pr view <N> --json headRefOid), then reads the head's checks
  * (gh pr checks <N> --json name,workflow,state,bucket,link) and classifies them by gh's bucket:
@@ -228,6 +229,8 @@ function fromRuns(result, opts) {
 }
 
 async function main() {
+  const gate = require('./pr-gate');
+  if (gate.COMMANDS.includes(process.argv[2])) return gate.main(process.argv[2], process.argv.slice(3));
   try {
     process.stdout.write(`${JSON.stringify(await settled(parseArgs(process.argv.slice(2))), null, 2)}\n`);
   } catch (e) {

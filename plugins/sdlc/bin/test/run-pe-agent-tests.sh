@@ -108,7 +108,7 @@ check_tree() {
   docs_section '^#+ Dispatch input contract' "${docs[@]}" | grep -qF 'FIX DIFF:' || echo "review: dispatch prompt does not carry FIX DIFF"
   docs_section '^#+ Dispatch input contract' "${docs[@]}" | grep -qF 'RIPPLE RECEIPTS:' || echo "review: dispatch prompt does not carry RIPPLE RECEIPTS"
   grep -qF 'prior_ids: session.prior_ids}' "$skill" || echo "review: validate does not get the prior round's ids"
-  grep -qxF -- '  if lower(session.pr.author.login) != lower(session.reviewer_username): ⚠️ Gate 2 is deprecated — for an outside review, run sdlc:copilot-review on the PR' "$skill" || echo "review: Gate 2 runs without its deprecation warning"
+  grep -qxF -- '  if lower(session.pr.author.login) != lower(session.reviewer_username): ⚠️ Gate 2 peer review is deprecated — the author'"'"'s /sdlc:pull-request runs Gate 2 on the PR itself; for an outside review, run sdlc:copilot-review' "$skill" || echo "review: Gate 2 runs without its deprecation warning"
   # test budget + dispatch cap
   docs_section '^#+ Dispatch input contract' "${docs[@]}" | grep -qF 'TEST BUDGET:     {test_budget(pe)}' || echo "review: dispatch prompt does not carry each PE's TEST BUDGET"
   for want in 'if pe in SUITE_FREE:                               return "none"' \
@@ -283,7 +283,7 @@ check_build_output() {
   grep -qF "session.base_pr if session.base_pr else" "$root/skills/review/SKILL.md" || echo "review: --branch-diff ignores the open PR's base"
   grep -qF 'session.branch_diff = ("--branch-diff" in tokenize(user_request)); session.base_pr = null' "$root/skills/review/SKILL.md" || echo "review: a stale base_pr outlives its review"
   grep -qF 'if exit != 0 and session.base_pr:' "$root/skills/review/SKILL.md" || echo "review: an unreadable PR base stops the review"
-  grep -qF 'one item per row, in row order, marked per § AC checklist' "$root/assets/pr-description-template.md" || echo "pull-request: the PR checklist is not built from the review's AC rows"
+  grep -qF 'ac_results` when it has them, else the ticket' "$root/assets/pr-description-template.md" || echo "pull-request: the PR checklist is not built from the review's AC rows"
   grep -qF 'Each skill runs it before its first step that reads these bindings' "$root/references/github-preflight.md" || echo "preflight: a skill reuses another skill's bindings"
   grep -qF '#{r.index} {one-line r.ac}' "$root/skills/review/references/review-store.md" || echo "review: AC rows lose the #N prefix the PR checklist strips"
   grep -qF "that m.issues maps to session.issue_number" "$root/skills/pull-request/SKILL.md" || echo "pull-request: an issue-keyed branch never finds its story file"
@@ -1007,7 +1007,7 @@ mutant preflight-per-skill \
 mutant ac-row-no-index \
   'sedall "s/#{r.index} {one-line r.ac}/{one-line r.ac}/"' 'review: AC rows lose the #N prefix the PR checklist strips'
 mutant ac-checklist-from-ticket \
-  'sed "s/one item per row, in row order, marked per § AC checklist/one item per ticket criterion/" assets/pr-description-template.md > t && mv t assets/pr-description-template.md' "pull-request: the PR checklist is not built from the review's AC rows"
+  'sed "s/ac_results. when it has them, else the ticket/the ticket/" assets/pr-description-template.md > t && mv t assets/pr-description-template.md' "pull-request: the PR checklist is not built from the review's AC rows"
 mutant branch-diff-base \
   'grepvall "session.base_pr if session.base_pr else"' "review: --branch-diff ignores the open PR's base"
 mutant pr-issue-story-file \

@@ -18,7 +18,8 @@
  *        "all" (default) and is always sent, because /code-review keeps the last choice. target is a branch,
  *        path or PR number. Prints { args, effort }.
  * prior  Reads the findings ledger's latest round and prints { prior: [{ id: "P<n>", file, title, category,
- *        severity }] } for its OPEN code findings (acceptance-criteria findings keep a fixed identity);
+ *        severity, unverified? }] } for its OPEN code findings, then its fixes no round has verified (RESOLVED with
+ *        verified: false; acceptance-criteria findings keep a fixed identity);
  *        an absent ledger prints { prior: [] }. --target: only that branch's rounds count, so a ledger an earlier
  *        branch of the same ticket left never hands its findings on.
  * parse  stdin: the /code-review reply — a { findings, acs } object or a findings array, in the last ```json
@@ -26,7 +27,9 @@
  *        an empty reply is zero findings. HTML entities are decoded in string values. Prints { findings, format }
  *        (plus ac_results with --acs). A reply none of these read exits 3 with { error }.
  *        A finding whose prior_id names a --prior entry keeps that entry's title and category (ledger identity),
- *        and never drops below its severity or out of scope.
+ *        and never drops below its severity or out of scope. With --prior it also prints verified: [{ location,
+ *        category, title, evidence }], each prior entry the reply's "prior" list calls fixed with a path:line citation
+ *        and that no finding re-reports; convergence.js record takes it as { findings, verified }.
  *        --acs <path>: a JSON array of the criteria sent to args. ac_results is [{ index, ac, status, evidence }];
  *        a verdict without a path:line citation is not-verifiable. Each not-satisfied criterion, or an
  *        "Unmet AC-N:" finding, becomes the fixed-identity HIGH finding legitimacy-gate.md § Phase 5.5 defines.
@@ -158,15 +161,17 @@ function buildArgs(input) {
   }
   const prior = (input.prior || []).filter((p) => p && p.id && p.file && p.title);
   if (prior.length) {
-    parts.push('PRIOR ROUND FINDINGS (still open): '
+    parts.push('PRIOR ROUND FINDINGS (open, or fixed but not yet verified): '
       + prior.map((p) => `[${p.id}] ${oneLine(p.file)} "${oneLine(p.title)}"`).join(' · ')
-      + '. For each prior finding still present, re-report it with its summary copied VERBATIM and add "prior_id": "<id>";'
-      + ' do not report resolved ones.');
+      + '. Check each one in the code. For each prior finding still present, re-report it with its summary copied VERBATIM and add "prior_id": "<id>".'
+      + ' List every prior finding in "prior": [{"id": "<id>", "status": "fixed" | "present", "evidence": "<path:line>"}];'
+      + ' "fixed" needs the path:line that shows the fix.');
   }
   const finding = `{file, line, summary, failure_scenario, severity, category${prior.length ? ', prior_id?' : ''}}`
     + ` where category is one of ${CATEGORIES.join('|')}`;
-  parts.push(acs.length
-    ? `Return ONE JSON object {"findings": [${finding}], "acs": [{ac: N, status, evidence}]}; findings is [] when there are none.`
+  const extra = [acs.length ? '"acs": [{ac: N, status, evidence}]' : null, prior.length ? '"prior": [{id, status, evidence}]' : null].filter(Boolean);
+  parts.push(extra.length
+    ? `Return ONE JSON object {"findings": [${finding}], ${extra.join(', ')}}; findings is [] when there are none.`
     : `Return the findings as a JSON array of ${finding}; return [] when there are none.`);
   return { args: parts.filter(Boolean).join(' '), effort };
 }
@@ -178,9 +183,12 @@ function priorFromLedger(opts) {
   const rounds = (Array.isArray(ledger.rounds) ? ledger.rounds : [])
     .filter((r) => opts.target === undefined || (r.target ?? ledger.target) === opts.target); // older rounds carry only the ledger's target
   const latest = rounds.reduce((a, r) => (!a || r.round > a.round ? r : a), null);
-  const open = (latest?.findings || []).filter((f) => f.status === 'OPEN' && !String(f.file).startsWith('('));
+  const code = (latest?.findings || []).filter((f) => !String(f.file).startsWith('('));
+  const open = code.filter((f) => f.status === 'OPEN');
+  const unverified = code.filter((f) => f.status === 'RESOLVED' && f.verified === false);
   return {
-    prior: open.map((f, i) => ({ id: `P${i + 1}`, file: f.file, title: f.title, category: f.category, severity: f.severity })),
+    prior: [...open, ...unverified].map((f, i) => ({ id: `P${i + 1}`, file: f.file, title: f.title, category: f.category,
+      severity: f.severity, ...(f.status === 'RESOLVED' ? { unverified: true } : {}) })),
   };
 }
 
@@ -204,7 +212,7 @@ const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 function shape(v) {
   const items = Array.isArray(v) ? v : isObj(v) && Array.isArray(v.findings) ? v.findings : null;
   if (!items || !items.every(isObj)) return null;
-  return { items, acs: isObj(v) && Array.isArray(v.acs) ? v.acs : null };
+  return { items, acs: isObj(v) && Array.isArray(v.acs) ? v.acs : null, prior: isObj(v) && Array.isArray(v.prior) ? v.prior : null };
 }
 
 // The first JSON value in text that has a reply shape; an empty one only when allowEmpty.
@@ -245,6 +253,7 @@ function readOnce(text) {
     return {
       items: lines.map((m) => ({ file: m[1], line: Number(m[2]), severity: m[3].toLowerCase(), summary: m[4] })),
       acs: null,
+      prior: null,
       format: 'lines',
     };
   }
@@ -253,11 +262,11 @@ function readOnce(text) {
 
 function readReply(raw) {
   const text = String(raw).trim();
-  if (!text || /^\(none\)$/i.test(text)) return { items: [], acs: null, format: 'none' };
+  if (!text || /^\(none\)$/i.test(text)) return { items: [], acs: null, prior: null, format: 'none' };
   // Entities are decoded inside string values; the whole text is decoded only when its JSON needs it.
   const got = readOnce(text) || readOnce(decode(text));
   if (!got) throw new Unreadable('the /code-review reply has no JSON findings or "file:line — severity — summary" lines');
-  return { ...got, items: decodeDeep(got.items), acs: got.acs && decodeDeep(got.acs) };
+  return { ...got, items: decodeDeep(got.items), acs: got.acs && decodeDeep(got.acs), prior: got.prior ? decodeDeep(got.prior) : null };
 }
 
 const SEV_TAG = /^(important|nit|pre_existing)\s*[—–:-]+\s*/i;
@@ -295,7 +304,7 @@ function parseReply(raw, opts) {
   const prior = new Map(priorList.map((p) => [p.id, p]));
   const acs = opts.acs === undefined ? null : readFile(opts.acs, 'acs');
   if (acs !== null && !Array.isArray(acs)) throw new CliError('--acs must name a JSON array of criteria');
-  const { items, acs: verdicts, format } = readReply(raw);
+  const { items, acs: verdicts, prior: priorVerdicts, format } = readReply(raw);
 
   const unmet = new Map(); // AC index → evidence, from "Unmet AC-N:" findings
   const findings = [];
@@ -332,7 +341,13 @@ function parseReply(raw, opts) {
       ...(p ? { prior_id: p.id } : {}),
     });
   });
-  if (!acs) return { findings, format };
+  // A prior finding is verified fixed only on an explicit "fixed" verdict with a citation, and never when re-reported.
+  const reReported = new Set(findings.map((f) => f.prior_id).filter(Boolean));
+  const verified = (priorVerdicts || []).filter((v) => isObj(v) && oneLine(v.status).toLowerCase() === 'fixed'
+    && CITATION.test(oneLine(v.evidence)) && prior.has(String(v.id)) && !reReported.has(String(v.id)))
+    .map((v) => { const p = prior.get(String(v.id)); return { location: p.file, category: p.category, title: p.title, evidence: oneLine(v.evidence) }; });
+  const base = opts.prior ? { findings, format, verified } : { findings, format };
+  if (!acs) return base;
 
   const byIndex = new Map((verdicts || []).filter((v) => v && typeof v === 'object')
     .map((v) => [Number(String(v.ac ?? '').replace(/^AC-/i, '')), v]));
@@ -348,7 +363,7 @@ function parseReply(raw, opts) {
     return { index, ac, status, evidence: evidence || 'not verifiable from the diff' };
   });
   findings.push(...acResults.filter((r) => r.status === 'not-satisfied').map(acFinding));
-  return { findings, format, ac_results: acResults };
+  return { ...base, findings, ac_results: acResults };
 }
 
 function main() {

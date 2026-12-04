@@ -165,6 +165,32 @@ check "  status timeout" "$(j .status)" timeout
 check "wait --after an older id: the review at the head completes it" "$(run wait --pr 7 --head "$A" --after 102 --interval 0 --timeout 0)" 0
 check "  review 103" "$(j .review.id)" 103
 
+TL='^api --paginate repos/\{owner\}/\{repo\}/issues/7/timeline'
+stub "$PRA" '^api --paginate .*/pulls/7/reviews|0|reviews-old.json,reviews-old.json,reviews-a.json' "$TL|0|timeline-working.json"
+check "wait: Copilot is still reviewing at --timeout → waits on, up to --max" "$(run wait --pr 7 --interval 0 --timeout 0 --max 60)" 0
+check "  status complete" "$(j .status)" complete
+check "  the timeline is read once, at --timeout" "$(calls '/timeline')" 1
+
+stub "$PRA" '^api --paginate .*/pulls/7/reviews|0|reviews-old.json' "$TL|0|timeline-working.json"
+check "wait: still reviewing at --max → exit 1" "$(run wait --pr 7 --interval 0 --timeout 0 --max 0)" 1
+check "  status timeout, in_progress true" "$(j '[.status, .in_progress] | map(tostring) | join(",")')" "timeout,true"
+
+stub "$PRA" '^api --paginate .*/pulls/7/reviews|0|reviews-old.json' "$TL|0|timeline-queued.json"
+check "wait: requested but not started at --timeout → exit 1, no extension" "$(run wait --pr 7 --interval 0 --timeout 0 --max 60)" 1
+check "  in_progress false (a start before the request, a human request after it)" "$(j '[.status, .in_progress] | map(tostring) | join(",")')" "timeout,false"
+check "  polled once" "$(calls '/reviews')" 1
+
+stub '^api --paginate .*/pulls/7/reviews|0|reviews-b.json' "$TL|0|timeline-working.json"
+check "wait: Copilot already posted since the request (another head) → not in progress" "$(run wait --pr 7 --head "$A" --after 103 --interval 0 --timeout 0 --max 60)" 1
+check "  in_progress false" "$(j .in_progress)" false
+
+stub "$PRA" '^api --paginate .*/pulls/7/reviews|0|reviews-old.json' "$TL|1|forbidden.stderr"
+check "wait: the timeline can't be read → exit 1, no extension" "$(run wait --pr 7 --interval 0 --timeout 0 --max 60)" 1
+check "  in_progress null" "$(j '[.status, .in_progress] | map(tostring) | join(",")')" "timeout,null"
+
+stub "$PRA" '^api --paginate .*/pulls/7/reviews|0|reviews-old.json'
+check "wait --max not a number → exit 2" "$(run wait --pr 7 --max soon)" 2
+
 stub "$PRA" '^api --paginate .*/pulls/7/reviews|0|reviews-old.json'
 check "wait --after not an id → exit 2" "$(run wait --pr 7 --after 12a --interval 0 --timeout 0)" 2
 check "  no gh call" "$(calls '/reviews')" 0

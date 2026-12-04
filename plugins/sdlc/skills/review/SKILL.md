@@ -1,12 +1,12 @@
 ---
 name: review
-description: Code review run by the built-in /code-review (default engine; the story's acceptance criteria and prior findings ride in its arguments) or by stack-specialized PE dispatch, with a two-gate model (Gate 1 local lock decided by a deterministic findings-ledger controller; Gate 2 independent peer review, deprecated: use sdlc:copilot-review for an outside review). This skill should be used when the engineer says "review my branch", "review PR #N", "code review", "/sdlc:review", or invokes review via the deliver orchestrator. PEs run a five-pass protocol with mandatory Pass 4 (Adversarial Re-read) and Pass 5 (Self-Adversarial). Skill enforces severity-gated verdict (every in-scope MEDIUM+ finding requires remediation; LOW/INFO are advisory and listed, never gating), per-finding legitimacy validation, one-agent-per-matched-PE dispatch (all 5 lens augmentations folded into each prompt; classifier-chosen TRIVIAL/STANDARD/DEEP depth tier), bug-shape grep on PATTERN findings, acceptance-criteria conformance against the linked GitHub issue or local story, and append-only multi-round reviews (Gate 1 committed under ./docs/code-reviews/; Gate 2 posted on the PR).
+description: Code review run by the built-in /code-review (default engine; the story's acceptance criteria and prior findings ride in its arguments) or by stack-specialized PE dispatch, with a two-gate model (Gate 1 local lock decided by a deterministic findings-ledger controller; Gate 2 independent peer review, deprecated: sdlc:pull-request's Gate 2 now checks the PR and sdlc:copilot-review is the outside review). This skill should be used when the engineer says "review my branch", "review PR #N", "code review", "/sdlc:review", or invokes review via the deliver orchestrator. PEs run a five-pass protocol with mandatory Pass 4 (Adversarial Re-read) and Pass 5 (Self-Adversarial). Skill enforces severity-gated verdict (every in-scope MEDIUM+ finding requires remediation; LOW/INFO are advisory and listed, never gating), per-finding legitimacy validation, one-agent-per-matched-PE dispatch (all 5 lens augmentations folded into each prompt; classifier-chosen TRIVIAL/STANDARD/DEEP depth tier), bug-shape grep on PATTERN findings, acceptance-criteria conformance against the linked GitHub issue or local story, and append-only multi-round reviews (a Gate 1 round on a branch with a PR is posted there as review threads plus a round record, its findings ledger committed; without a PR it is committed under ./docs/code-reviews/; the deprecated peer Gate 2 posts on the PR).
 argument-hint: "[cleanup] [--auto] [--branch-diff] [--engine native|pe] [--effort low|medium|high|xhigh|max] [--max-findings <n>|all] [--accept \"<trade-off>\"]... [--fix] [--comment] [--model-by-review-tier | --no-model-by-review-tier] [--builds worktree|checkout|off]"
 ---
 
 # Review (sdlc:review)
 
-PE-dispatch orchestrator with a severity-gated verdict, a two-gate model, and legitimacy enforcement. Stack-specialized PE sub-agents do the reviewing; this skill scopes the change, dispatches them, validates and consolidates their findings, and records append-only reviews: Gate 1 in the repo, Gate 2 on the PR (`references/review-store.md`). Deterministic steps run as scripts in `${CLAUDE_PLUGIN_ROOT}/skills/review/bin/` — run them and act on their JSON; never re-derive their results by hand.
+PE-dispatch orchestrator with a severity-gated verdict, a two-gate model, and legitimacy enforcement. Stack-specialized PE sub-agents do the reviewing; this skill scopes the change, dispatches them, validates and consolidates their findings, and records append-only reviews: Gate 1 on the branch's PR (in the repo without one), Gate 2 on the PR (`references/review-store.md`). Deterministic steps run as scripts in `${CLAUDE_PLUGIN_ROOT}/skills/review/bin/` — run them and act on their JSON; never re-derive their results by hand.
 
 ```text
 phases:
@@ -127,7 +127,7 @@ if wt exited 0 and wt.worktrees is non-empty:
 if review_type == "PR Review":
   read ${CLAUDE_PLUGIN_ROOT}/skills/review/references/checkout.md and run § Fetch + PR metadata   # binds session.pr, session.source_branch, session.remote_ref; stops on an unsafe branch name
   target_branch = session.pr.baseRefName
-  if lower(session.pr.author.login) != lower(session.reviewer_username): ⚠️ Gate 2 is deprecated — for an outside review, run sdlc:copilot-review on the PR
+  if lower(session.pr.author.login) != lower(session.reviewer_username): ⚠️ Gate 2 peer review is deprecated — the author's /sdlc:pull-request runs Gate 2 on the PR itself; for an outside review, run sdlc:copilot-review
   if session.auto: 🤖 Auto-resolved — checkout → worktree path (a PR branch already checked out here is reviewed in place; HEAD never moves); user_response = (b)
   else:
     AskUserQuestion → "Review PR #{session.pr.number} ({session.pr.headRefName}) in which checkout?"; options:
@@ -355,7 +355,7 @@ session.verdict = v.verdict   # 🚫 BLOCKED on in-scope CRITICAL/HIGH · ⚠️
 Computed BEFORE the round is persisted; an engineer override (below) supersedes it.
 
 ```text
-round_input = [{location, severity: f.severity_reported or f.severity, title, category, in_scope} for f in consolidated]
+round_input = {findings: [{location, severity: f.severity_reported or f.severity, title, category, in_scope} for f in consolidated], verified: session.verified or []}
 if session.ledger:
   write round_input as JSON to "{session.ledger_path}.round.json"
   session.convergence = stdout of
@@ -389,9 +389,9 @@ outcome = run its § Persist          # builds the round from this session and r
 if outcome == "stopped": run dispatch-and-collect.md § Round teardown, then restore_stash(); exit
 
 if session.verdict == "✅ APPROVED":
-  render "✅ Round {session.round_n}: clean — 0 gating, {len(v.advisory)} advisory finding(s) · {output_path}"
+  render "✅ Round {session.round_n}: clean — 0 gating, {len(v.advisory)} advisory finding(s) · {output_path or session.round_url}"
 else:
-  render "🟡 Round {session.round_n}: {session.verdict} — {len(v.gating)} gating finding(s) · full detail → {output_path}"
+  render "🟡 Round {session.round_n}: {session.verdict} — {len(v.gating)} gating finding(s) · full detail → {output_path or session.round_url}"
   for f in v.gating, severity desc: render "  • [{f.severity}] {f.location} — {f.title}"
 for f in v.advisory: render "  • [{f.severity}] {f.location} — {f.title} (advisory)"
 ```
@@ -465,7 +465,7 @@ This table is the one gating definition; PE severity definitions supply rating c
 - **One agent per matched PE per round (shardable)** — named `{pe}-r{round}-shard{n}`; lenses, passes and findings are never dispatch units, and the gate never changes the agent count or lens set.
 - **Review depth is tier-governed** — classifier-assigned, security-floored, engineer-overridable at the banner, PE-escalatable via `tier_escalation`.
 - **Gate 1 convergence is code** — `convergence.js` records every branch round and decides LOCKED / HUMAN_GATE / CONTINUE (round cap 8 per cycle, reopen-guard 2, MEDIUM floor for data-integrity/migration/auth/secrets); it never waives a finding, and controller errors fail closed to HUMAN_GATE. Staged Diff / Specific Files / Folder / Ad-hoc rounds never write the branch ledger.
-- **Gate 1 reviews live in the repo** — `docs/code-reviews/{key_slug}-code-review.md` and `-findings-ledger.json`, committed (those paths only) on the author's branch with an ordinary commit that CI runs on; never on the default branch, a detached HEAD, or for pasted code. **A Gate 2 round never commits or pushes**: it is the PR comment plus `gh pr review`, with the reviewer's own continuity in a local doc (review-store.md).
+- **Gate 1 reviews live on the PR, the ledger in the repo** — with a PR for the branch each round is a COMMENT review (threads + round record) and only `-findings-ledger.json` is committed; a thread resolves only on a fix the ledger verified (review-store.md). Without a PR, `docs/code-reviews/{key_slug}-code-review.md` and the ledger are committed (those paths only) on the author's branch with an ordinary commit that CI runs on; never on the default branch, a detached HEAD, or for pasted code. **A Gate 2 round never commits or pushes**: it is the PR comment plus `gh pr review`, with the reviewer's own continuity in a local doc (review-store.md).
 - **A SHA gates by code** — two SHAs are one review target when `same_code` holds, so a review-doc commit never invalidates a lock, an approval, or a once-per-SHA comment.
 - **Gate 1 locks at 1 clean round on the native engine, 2 consecutive with `--engine pe`**; **Gate 2 is MERGEABLE when every Gate 2 reviewer's latest GitHub review is APPROVED on code identical to the PR head and HEAD's checks passed or none reported**; an override needs mandatory pushback and is recorded by `review-file.js override`.
 - **Verdicts on GitHub** — every PR Review posts a summary comment; `gh pr review --approve | --request-changes` runs only when the reviewer is not the PR author.

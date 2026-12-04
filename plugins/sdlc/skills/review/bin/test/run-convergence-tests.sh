@@ -328,6 +328,7 @@ L="$WORK/target-lock.json"
 rec "$L" 1 "[]"; rec "$L" 2 "[]"
 S="$(node "$CTL" status --ledger "$L" --target other-branch 2>/dev/null)"
 check "status on a foreign target → not locked"  "$(jget "$S" 'j.locked+":"+j.last_clean')" "false:null"
+check "status last_round counts every target's rounds (record replaces by number)" "$(jget "$S" 'j.last_round')" "2"
 S="$(node "$CTL" status --ledger "$L" --target feat/42-t 2>/dev/null)"
 check "status on the same target → locked"      "$(jget "$S" 'j.locked')" "true"
 L="$WORK/target-cap.json"
@@ -501,6 +502,7 @@ S="$(node "$CTL" status --ledger "$L" 2>/dev/null)"
 check "status consecutive_clean_rounds" "$(jget "$S" 'j.consecutive_clean_rounds')" "1"
 check "status last_clean round+sha"     "$(jget "$S" 'j.last_clean.round+":"+j.last_clean.sha')" "2:sha2"
 check "status 1-clean streak is not locked" "$(jget "$S" 'j.locked')" "false"
+check "status last_round is the ledger's newest round" "$(jget "$S" 'j.last_round')" "2"
 rec "$L" 3 "[]"
 check "status after lock → locked"      "$(jget "$(node "$CTL" status --ledger "$L" 2>/dev/null)" 'j.locked')" "true"
 S="$(node "$CTL" status --ledger "$WORK/missing.json" 2>/dev/null)"
@@ -547,6 +549,31 @@ done
 printf '[]' | node "$CTL" record --ledger "$WORK/lockbad.json" --target t --round 1 --sha s --lock-at 1 >/dev/null 2>&1
 check "the old --lock-at flag is refused (exit 2)" "$?" "2"
 check "a bad engine writes no ledger" "$([ -e "$WORK/lockbad.json" ] && echo yes || echo no)" "no"
+
+# --- verified fixes: a finding resolves on absence, but only a verification marks it fixed -----
+L="$WORK/verify.json"
+rec "$L" 1 "[$(f a.js:1 MEDIUM 'Leaks a handle'),$(f b.js:2 LOW 'Typo in name')]"
+rec "$L" 2 "[]"
+check "an absent finding with no verification resolves unverified" \
+  "$(jget "$(cat "$L")" 'j.rounds[1].findings.map((x) => x.status + ":" + x.verified).sort().join()')" "RESOLVED:false,RESOLVED:false"
+rec "$L" 3 "[]"
+check "an unverified fix is carried into the next round, still unverified" \
+  "$(jget "$(cat "$L")" 'j.rounds[2].findings.filter((x) => x.status === "RESOLVED" && x.verified === false).length')" "2"
+rec "$L" 4 "{\"findings\": [], \"verified\": [{\"location\": \"a.js:9\", \"title\": \"Leaks a handle\"}]}"
+check "an object input's verified entry marks that fingerprint verified" \
+  "$(jget "$(cat "$L")" 'j.rounds[3].findings.map((x) => x.file + ":" + x.verified).sort().join()')" "a.js:true,b.js:false"
+check "the round lists its verified fingerprints" \
+  "$(jget "$(cat "$L")" 'j.rounds[3].verified.length === 1 && j.rounds[3].verified[0] === j.rounds[3].findings.find((x) => x.file === "a.js").fingerprint')" "true"
+rec "$L" 5 "[]"
+check "a verified fix is not carried again" \
+  "$(jget "$(cat "$L")" 'j.rounds[4].findings.map((x) => x.file).join()')" "b.js"
+rec "$L" 6 "{\"findings\": [$(f b.js:2 LOW 'Typo in name')], \"verified\": [{\"location\": \"b.js\", \"title\": \"Typo in name\"}]}"
+check "a finding re-reported in the same round stays OPEN however it is verified" \
+  "$(jget "$(cat "$L")" 'j.rounds[5].findings.map((x) => x.status).join() + "|" + j.rounds[5].verified.length')" "OPEN|0"
+rec "$WORK/verify-bad.json" 1 '{"findings": [], "verified": [{"title": "no location"}]}'
+check "a verified entry without a location fails closed (exit 2)" "$CODE" "2"
+rec "$WORK/verify-bad2.json" 1 '{"findings": "nope"}'
+check "an object input without a findings array fails closed (exit 2)" "$CODE" "2"
 
 echo "=================================="
 echo "$total checks, $fails failed"

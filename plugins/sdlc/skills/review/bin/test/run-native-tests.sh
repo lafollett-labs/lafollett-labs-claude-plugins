@@ -128,10 +128,11 @@ printf '%s' '[{"location":"discount.js:3","severity":"HIGH","title":"Unmet AC-2:
 printf '%s' '[{"location":"discount.js:2","severity":"HIGH","title":"Unmet AC-3: no RangeError","category":"correctness"}]' \
   | node "$CONVERGENCE" record --ledger "$LEDGER" --target feat/x --round 2 --sha bbbbbbb >/dev/null
 out="$(node "$CLI" prior --ledger "$LEDGER")"
-check "prior lists the latest round's OPEN findings only, numbered P1.." "$out" \
-  'o.prior.length === 1 && o.prior[0].id === "P1" && o.prior[0].file === "discount.js" && o.prior[0].title === "Unmet AC-3: no RangeError" && o.prior[0].category === "correctness"'
+check "prior lists the latest round's OPEN findings, then its unverified fixes, numbered P1.." "$out" \
+  'o.prior.length === 2 && o.prior[0].id === "P1" && o.prior[0].file === "discount.js" && o.prior[0].title === "Unmet AC-3: no RangeError" && o.prior[0].category === "correctness"
+   && o.prior[1].id === "P2" && o.prior[1].title === "Unmet AC-2: no cap" && o.prior[1].unverified === true'
 printf '%s' "$out" > "$TMP/prior.json"
-check "--target keeps prior to that branch's rounds" "$(node "$CLI" prior --ledger "$LEDGER" --target feat/x)" 'o.prior.length === 1 && o.prior[0].title === "Unmet AC-3: no RangeError"'
+check "--target keeps prior to that branch's rounds" "$(node "$CLI" prior --ledger "$LEDGER" --target feat/x)" 'o.prior.length === 2 && o.prior[0].title === "Unmet AC-3: no RangeError"'
 printf '%s' '{"target":"feat/old","rounds":[{"round":1,"findings":[{"file":"a.js","title":"Old bug","category":"correctness","severity":"HIGH","status":"OPEN"}]}]}' > "$TMP/legacy.json"
 check "a round with no target of its own counts under the ledger's target" "$(node "$CLI" prior --ledger "$TMP/legacy.json" --target feat/old)" 'o.prior.length === 1 && o.prior[0].title === "Old bug"'
 check "a round with no target of its own never counts under another branch" "$(node "$CLI" prior --ledger "$TMP/legacy.json" --target feat/new)" 'o.prior.length === 0'
@@ -248,6 +249,24 @@ check "prior skips acceptance-criteria findings (their identity is fixed)" "$(
   node "$CLI" prior --ledger "$TMP/ac-ledger.json")" 'o.prior.length === 0'
 out="$(node "$CLI" bogus 2>/dev/null)"; code=$?
 exits "an unknown command exits 2" 2 "$code"
+
+# --- verified fixes: the reply's prior verdicts ------------------------------------------
+check "a fix round asks for a verdict on every prior finding" \
+  "$(A '"tier":"STANDARD","prior":[{"id":"P1","file":"a.js","title":"Leak"}]')" \
+  'o.args.includes("\"prior\": [{\"id\": \"<id>\", \"status\": \"fixed\" | \"present\", \"evidence\": \"<path:line>\"}]") && o.args.includes("{\"findings\": [")'
+verdicts="$(parse '```json
+{"findings": [{"file":"discount.js","line":7,"summary":"still no RangeError","failure_scenario":"","severity":"important","prior_id":"P1"}],
+ "prior": [{"id":"P1","status":"fixed","evidence":"discount.js:7"},
+           {"id":"P2","status":"fixed","evidence":"discount.js:12 caps it"},
+           {"id":"P9","status":"fixed","evidence":"x.js:1"}]}
+```' --prior "$TMP/prior.json")"
+check "a prior verdict of fixed with a citation verifies that finding by its ledger identity" "$verdicts" \
+  'o.verified.length === 1 && o.verified[0].title === "Unmet AC-2: no cap" && o.verified[0].location === "discount.js" && o.verified[0].category === "correctness" && o.verified[0].evidence === "discount.js:12 caps it"'
+check "a prior re-reported in the same reply is never verified, whatever its verdict" "$verdicts" \
+  '!o.verified.some((v) => v.title === "Unmet AC-3: no RangeError") && o.findings.length === 1'
+check "a fixed verdict without a citation verifies nothing" \
+  "$(parse '{"findings": [], "prior": [{"id":"P2","status":"fixed","evidence":"looks fixed"}]}' --prior "$TMP/prior.json")" 'o.verified.length === 0'
+check "a reply with no prior verdicts verifies nothing" "$(parse '[]' --prior "$TMP/prior.json")" 'o.verified.length === 0'
 
 # --- end to end: a native round 2 keeps the ledger identity -----------------------
 round2="$(parse '```json

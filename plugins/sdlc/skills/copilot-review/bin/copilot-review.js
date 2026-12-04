@@ -7,7 +7,7 @@
  *
  * Usage:
  *   node copilot-review.js request --pr <N> [--effort <level>] [--force]
- *   node copilot-review.js wait    --pr <N> [--head <sha>] [--after <review id>] [--timeout <s>] [--interval <s>]
+ *   node copilot-review.js wait    --pr <N> [--head <sha>] [--after <review id>] [--timeout <s>] [--max <s>] [--interval <s>]
  *   node copilot-review.js threads --pr <N>
  *   node copilot-review.js reply   --thread <id> --body-file <path>
  *   node copilot-review.js resolve --thread <id>
@@ -22,7 +22,10 @@
  *          quota_exhausted: the request was refused for quota (HTTP 422, NO_QUOTA_REMAINING or a quota message)
  *          HTTP 429 (rate limited) and 503 (unavailable) are errors that say to retry later
  * wait     { status: complete | quota_exhausted | refused | timeout, pr, head_sha, review | null, latest_reviewed_sha,
- *            waited_s, message? }
+ *            waited_s, message?, in_progress? }
+ *          timeout (--timeout, default 600) extends to --max (default 3600) while Copilot is reviewing: its work started
+ *          after its newest review request on the issue timeline, and no Copilot review was submitted since that
+ *          request. A timeout carries in_progress: true | false | null (the timeline could not be read).
  *          complete when a Copilot review newer than --after (id > --after, default 0) has commit_id at the head
  *          (--head, default the PR head at start); an older review at the head never completes a re-requested wait
  *          quota_exhausted | refused: Copilot posted "unable to review" at the head (id > --after, default 0)
@@ -77,7 +80,7 @@ class CopilotError extends Error {}
 
 const COMMAND_OPTS = {
   request: { values: ['pr', 'effort'], flags: ['force'], pr: true },
-  wait: { values: ['pr', 'head', 'after', 'timeout', 'interval'], flags: [], pr: true },
+  wait: { values: ['pr', 'head', 'after', 'timeout', 'max', 'interval'], flags: [], pr: true },
   threads: { values: ['pr'], flags: [], pr: true },
   reply: { values: ['thread', 'body-file'], flags: [], pr: false },
   resolve: { values: ['thread'], flags: [], pr: false },
@@ -278,8 +281,29 @@ function sleep(s) {
   if (s > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, s * 1000);
 }
 
+// true when Copilot's work started after its newest review request and it has submitted no review since;
+// null when the timeline cannot be read.
+function inProgress(pr, mine) {
+  const label = 'api issues timeline';
+  let events;
+  try {
+    events = jsonValues(ghOk(['api', '--paginate', `repos/{owner}/{repo}/issues/${pr}/timeline?per_page=100`], label), label).flat();
+  } catch (e) {
+    if (e instanceof CopilotError) return null;
+    throw e;
+  }
+  const at = (t) => Date.parse(t || '') || 0;
+  const asked = events.filter((e) => e && e.event === 'review_requested' && isCopilot(e.requested_reviewer))
+    .reduce((m, e) => Math.max(m, at(e.created_at)), 0);
+  if (!asked) return false;
+  const started = events.some((e) => e && e.event === 'copilot_work_started' && at(e.created_at) >= asked);
+  return started && !mine.some((r) => at(r.submitted_at) >= asked);
+}
+
 function waitCmd(pr, opts) {
   const timeout = seconds(opts, 'timeout', 600);
+  const max = Math.max(seconds(opts, 'max', 3600), timeout);
+  let deadline = timeout;
   const interval = seconds(opts, 'interval', 30);
   if (opts.after !== undefined && !/^(0|[1-9][0-9]*)$/.test(opts.after)) throw new CopilotError('--after must be a review id (a non-negative integer)');
   const after = Number(opts.after || 0);
@@ -298,7 +322,11 @@ function waitCmd(pr, opts) {
       const message = no.body.match(REFUSED)[0].trim();
       return { code: 1, body: { status: QUOTA.test(message) ? 'quota_exhausted' : 'refused', ...base, review: null, message } };
     }
-    if ((Date.now() - start) / 1000 >= timeout) return { code: 1, body: { status: 'timeout', ...base, review: null } };
+    if ((Date.now() - start) / 1000 >= deadline) {
+      const working = inProgress(pr, mine);
+      if (working && deadline < max) deadline = max;
+      else return { code: 1, body: { status: 'timeout', ...base, review: null, in_progress: working } };
+    }
     process.stderr.write(`copilot-review: waiting for Copilot on #${pr} at ${head.slice(0, 7)} (${waited}s)\n`);
     sleep(interval);
   }
