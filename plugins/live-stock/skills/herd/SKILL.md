@@ -45,7 +45,7 @@ Run a work plan's stories as lanes until the run file's Done-when holds. herd de
 
 | Script | Use |
 | - | - |
-| `node <skill-dir>/bin/herd-env.js check --plan <work-plan>` | Preflight: sdlc root and scripts, tools (`gh`, `git`, `node`, `herdr`), `HERDR_ENV`, GitHub login, `run_dir`, config errors |
+| `node <skill-dir>/bin/herd-env.js check --plan <work-plan>` | Preflight: sdlc root and scripts (and that `pr-checks.js` has `merge-ready`), tools (`gh`, `git`, `node`, `herdr`), `HERDR_ENV`, GitHub login, `run_dir`, config errors |
 | `node <skill-dir>/bin/herd-watch.js snapshot --lanes <a,b>` | Live lane, agent, PR and review-request state |
 | `node <skill-dir>/bin/herd-watch.js wait --lanes <a,b> --run-dir <run_dir> --max <s> [--ci <project>:<ref>[@<sha>],...]` | Block until events; returns `{events[], waited_s, degraded[]}` |
 | `node <skill-dir>/bin/herd-pr.js ready --pr <project>#<n> [--approver <login>] [--after <project>#<n>]...` | Merge verdict from herd's checks plus sdlc's `pr-checks.js merge-ready`: `ready`, `wait`, `hold` or `blocked`, with `head` and `reasons[]` |
@@ -298,7 +298,7 @@ match v.verdict:
                  "branch is not mergeable: <anything else>"        -> escalate
                  "PR is …" (not open, or a draft)                  -> reconcile the row
                  "sdlc: …" (Gate 2 missing, failed or stale; a merge-phase check) -> lane-prompts "pass gate 2" unless the lane is working
-                 "sdlc required checks: …"                        -> escalate to the stand-in once (a required check skipped or neutral)
+                 "sdlc required checks: …"                        -> escalate to the stand-in once (a required check failed, pending or not reported)
                  "merge state is …"                                -> escalate to the stand-in once (a ruleset or setting herd cannot meet)
                  "approver … authored the PR …"                    -> escalate to the stand-in once: drop the run file's Approver
                # send each lane prompt at most once per pass
