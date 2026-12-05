@@ -335,7 +335,7 @@ function requiredCheck(ctx) {
   const findings = [
     ...want.filter((n) => !reported.has(n)).map((n) => ({ key: `script:required:${n}`, title: `Required check ${n} has not reported`, detail: `${n}: not reported` })),
     ...list.filter((c) => !PASSING.has(state(c)))
-      .map((c) => ({ key: `script:required:${c.name}`, title: `Required check ${c.name} is ${c.state}`, detail: `${c.name}: ${c.state}` })),
+      .map((c) => ({ key: `script:required:${c.name}`, title: `Required check ${c.name} is ${state(c)}`, detail: `${c.name}: ${state(c)}` })),
   ];
   if (!findings.length) {
     const soft = list.filter((c) => state(c) !== 'SUCCESS').map((c) => `${c.name}: ${state(c)}`);
