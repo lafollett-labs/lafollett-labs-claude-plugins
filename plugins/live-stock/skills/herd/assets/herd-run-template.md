@@ -4,7 +4,7 @@
 
 <one sentence: what this run delivers>
 
-Done-when: <condition herd can check, such as: every story in Scope is finished (its issue closed as completed), or its PR is Gate 1 locked, its checks passed and it waits only on <reviewer>, or its row is parked with only <stand-in> items open>
+Done-when: <condition herd can check, such as: every story in Scope is finished (its issue closed as completed), or its PR is Gate 1 locked, its checks passed and it waits only on the stand-in, or its row is parked with only <stand-in> items open>
 
 ## Work plan
 
@@ -18,7 +18,8 @@ Done-when: <condition herd can check, such as: every story in Scope is finished 
 | Role | Name | GitHub login | Slack user id | Channel |
 | - | - | - | - | - |
 | Stand-in | <name> | <login> | - | this herd session |
-| Reviewer | <name> | <login> | <U..., or none> | <PR's Slack announcement thread, the reviewer's DM, or a PR comment> |
+| Reviewer | <optional: name, or delete the row> | <login> | <U..., or none> | <PR's Slack announcement thread, the reviewer's DM, or a PR comment> |
+| Approver | <optional, opt-in: delete the row unless merges must also wait for this login's GitHub approval; never the stand-in, who authors every lane PR> | <login> | - | - |
 
 ## Progress
 
@@ -98,10 +99,10 @@ Write it here when Done-when holds, and give the same text as the conductor's fi
 ```text
 🌅 **<run name>: what landed, what's waiting, what's yours**
 
-**Done** (<reviewer> approved each, base CI green, issue closed as completed)
+**Done** (sdlc merge-ready, spec-checked by the conductor, base CI green, issue closed as completed)
 - <KEY> <title> → [<project> #<n>](<url>), <release if any>
 
-**Waiting on <reviewer>**
+**Waiting on someone**
 - [<project> #<n>](<url>): <KEY>, <state in one clause>
 
 **Needs you**
