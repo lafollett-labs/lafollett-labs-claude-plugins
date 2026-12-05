@@ -1,19 +1,21 @@
 #!/usr/bin/env node
 /**
  * herd's merge gate: is a lane's PR ready to merge, merge it at a known head, and re-request a reviewer.
+ * The gate is sdlc's merge readiness (pr-checks.js merge-ready); no human approval is needed unless --approver opts in.
  *
  * Usage (projects are the short names in the herd config):
- *   node herd-pr.js ready     --pr <project>#<n> --reviewer <login> [--after <project>#<n>]...
- *   node herd-pr.js merge     --pr <project>#<n> --reviewer <login> --sha <40-hex head> [--after <project>#<n>]...
+ *   node herd-pr.js ready     --pr <project>#<n> [--approver <login>] [--after <project>#<n>]...
+ *   node herd-pr.js merge     --pr <project>#<n> [--approver <login>] --sha <40-hex head> [--after <project>#<n>]...
  *   node herd-pr.js rerequest --pr <project>#<n> --user <login>
  *
- * ready prints { verdict, pr, base, head, target, checks: { state, approval, ci, mergeable, threads, changes_requested, after[] },
- *                reasons[] }
+ * ready prints { verdict, pr, base, head, target, checks: { state, approval?, ci, mergeable, threads, changes_requested,
+ *                after[], sdlc? }, reasons[] }
  *   target   = the newest PR commit that touches a path outside docs/code-reviews/ (a rename counts both names);
  *              with none, the oldest commit
  *   decisive = a reviewer's latest APPROVED, CHANGES_REQUESTED or DISMISSED review (COMMENTED never decides)
- *   approval = --reviewer's (case-insensitive) decisive review is APPROVED on the target or a later PR commit (by position in the PR's
- *              commit list, not by time); review-record commits after the approval do not reset it
+ *   approval = only with --approver: that login's (case-insensitive) decisive review is APPROVED on the target or a later
+ *              PR commit (by position in the PR's commit list, not by time); review-record commits after the approval do
+ *              not reset it. An --approver who authored the PR is blocked: GitHub refuses self-approval
  *   ci       = sdlc's bin/pr-checks.js check at the head with --settle 20, run from the project's checkout
  *              (a fresh push whose checks have not registered yet does not read as none), with GH_REPO = the project's repo
  *   mergeable = CONFLICTING or DIRTY → conflicts; BEHIND → need_rebase; UNKNOWN → GitHub is still computing
@@ -22,13 +24,22 @@
  *   changes_requested = { ok, by: [{ login, review_id, commit_id }] }, one entry per reviewer whose decisive review is
  *              CHANGES_REQUESTED, with that review's id and commit (a re-request does not clear it on GitHub, so
  *              review_id tells fix rounds apart)
+ *   sdlc     = sdlc's bin/pr-checks.js merge-ready, run like ci and only when every check above passed:
+ *              { ok, head, reasons[], gate2, merge_command } | null (the head moved while it judged: wait). Its reasons:
+ *              mergeStateStatus UNKNOWN → wait; BEHIND → need_rebase; DIRTY → conflicts; any other status →
+ *              "merge state is <status>" (a base with a merge queue reports BLOCKED: herd escalates, it does not enqueue);
+ *              "required: …" → "sdlc required checks: …"; any other → "sdlc: <reason>" (Gate 2 missing, failed or stale,
+ *              or a merge-phase script check failed). A head other than the PR's is wait
  *   verdict  = blocked — not open, draft, needs a rebase or has conflicts, unresolved threads, changes requested,
- *                        or checks at the head failed, canceled or missing (someone must act)
+ *                        checks at the head failed, canceled or missing, a self-approving --approver, or sdlc's
+ *                        merge readiness said no (someone must act)
  *              hold    — an --after PR is not merged yet
- *              wait    — approval missing, dismissed or older than the target, checks pending, mergeability unknown
+ *              wait    — an --approver's approval missing, dismissed or older than the target, checks pending,
+ *                        mergeability unknown
  *              ready   — none of the above
  *              (blocked outranks hold, hold outranks wait)
- * merge re-runs ready, then PUTs …/pulls/<n>/merge with sha=<--sha> and the project's merge_method.
+ * merge re-runs ready, then PUTs …/pulls/<n>/merge with sha=<--sha> (the head merge-ready judged, as its merge_command
+ *   pins it) and the project's merge_method.
  *   prints { result: merged | queued | refused, pr, base, sha, merge_commit_sha?, reason?, verdict? }
  *   409 → refused (head moved). 405 → GraphQL repository.mergeQueue(branch: <base>): non-null → gh pr merge --auto
  *   --match-head-commit → queued; null → refused with GitHub's message; an unreadable check → exit 2.
@@ -52,7 +63,7 @@ const REVIEW_DOC = /^docs\/code-reviews\//;
 const CI = { passed: 'ok', pending: 'wait', failed: 'blocked', incomplete: 'blocked', none: 'blocked' };
 const RANK = { ready: 0, wait: 1, hold: 2, blocked: 3 };
 const DECISIVE = new Set(['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED']);
-const PR_FIELDS = 'number,state,isDraft,headRefOid,headRefName,baseRefName,mergeable,mergeStateStatus,mergeCommit,url';
+const PR_FIELDS = 'number,state,isDraft,author,headRefOid,headRefName,baseRefName,mergeable,mergeStateStatus,mergeCommit,url';
 const MERGE_QUEUE_QUERY = 'query($owner: String!, $repo: String!, $branch: String!) '
   + '{ repository(owner: $owner, name: $repo) { mergeQueue(branch: $branch) { id } } }';
 const SETTLE_S = 20;
@@ -109,25 +120,54 @@ function unresolvedThreads(repo, n) {
   throw new HerdError(`more than ${THREAD_PAGES * 100} review threads on ${repo}#${n}`);
 }
 
-function ciState(proj, n, head) {
+// sdlc's pr-checks.js <args> in the project's checkout; exit codes in okCodes return its JSON.
+function prChecks(proj, args, what, okCodes, budgetMs) {
   const root = sdlcRoot();
-  if (!root.root) throw new HerdError(`checks: ${root.error}`);
+  if (!root.root) throw new HerdError(`${what}: ${root.error}`);
   const timeout = Number(process.env.HERD_GH_TIMEOUT_MS) || 60000;
   // GH_REPO pins gh to the configured repo, whatever the checkout's remotes (a fork's origin) say.
   const env = { ...process.env, GH_REPO: proj.repo, SDLC_GH_TIMEOUT_MS: String(timeout) };
   if (process.env.HERD_GH) env.SDLC_GH = process.env.HERD_GH;
-  const r = spawnSync(process.execPath, [path.join(root.root, 'bin', 'pr-checks.js'), 'check', '--pr', String(n), '--head', head, '--settle', String(SETTLE_S)], {
-    cwd: proj.checkout, encoding: 'utf8', timeout: SETTLE_S * 1000 + 4 * timeout, killSignal: 'SIGKILL', env,
+  const r = spawnSync(process.execPath, [path.join(root.root, 'bin', 'pr-checks.js'), ...args], {
+    cwd: proj.checkout, encoding: 'utf8', timeout: budgetMs + 4 * timeout, killSignal: 'SIGKILL', env,
   });
   let out;
   try {
     out = JSON.parse(r.stdout);
   } catch {
-    throw new HerdError(`checks failed: ${(r.stderr || r.stdout || (r.signal ? 'timed out' : 'no output')).trim().split('\n')[0]}`);
+    throw new HerdError(`${what} failed: ${(r.stderr || r.stdout || (r.signal ? 'timed out' : 'no output')).trim().split('\n')[0]}`);
   }
-  if (r.status !== 0 || out.error) throw new HerdError(`checks failed: ${out.error || `exit ${r.status}`}`);
+  if (!okCodes.includes(r.status) || !out || out.error) throw new HerdError(`${what} failed: ${(out && out.error) || `exit ${r.status}`}`);
+  return out;
+}
+
+function ciState(proj, n, head) {
+  const out = prChecks(proj, ['check', '--pr', String(n), '--head', head, '--settle', String(SETTLE_S)], 'checks', [0], SETTLE_S * 1000);
   if (!(out.state in CI)) throw new HerdError(`checks returned unknown state ${out.state}`);
   return out;
+}
+
+// sdlc's merge readiness: exit 0 ready, 1 not ready (both JSON), 2 an error. A push while it judged is null (wait).
+function mergeReady(proj, n) {
+  let out;
+  try {
+    out = prChecks(proj, ['merge-ready', '--pr', String(n)], 'merge-ready', [0, 1], (Number(process.env.SDLC_MERGE_STATE_WAIT_S) || 10) * 1000 + 300000);
+  } catch (e) {
+    if (e instanceof HerdError && /head moved/.test(e.message)) return null;
+    throw e;
+  }
+  if (typeof out.ready !== 'boolean' || !Array.isArray(out.reasons)) throw new HerdError('merge-ready returned no ready or reasons');
+  return out;
+}
+
+// Each merge-ready reason as herd routes it: [verdict, reason]. BEHIND and DIRTY read like herd's own mergeability.
+function sdlcReason(reason) {
+  const m = /^mergeStateStatus is (\S+?),? not CLEAN/.exec(reason);
+  if (!m) return /^required: /.test(reason) ? ['blocked', `sdlc required checks: ${reason.slice(10)}`] : ['blocked', `sdlc: ${reason}`];
+  if (m[1] === 'UNKNOWN') return ['wait', 'GitHub is still computing mergeability'];
+  if (m[1] === 'BEHIND') return ['blocked', 'branch is not mergeable: need_rebase'];
+  if (m[1] === 'DIRTY') return ['blocked', 'branch is not mergeable: conflicts'];
+  return ['blocked', `merge state is ${m[1]}`];
 }
 
 function mergeability(pr) {
@@ -138,7 +178,6 @@ function mergeability(pr) {
 }
 
 function ready(cfg, opts) {
-  if (!opts.reviewer) throw new HerdError('--reviewer is required');
   const ref = parseRef(opts.pr);
   const proj = project(cfg, ref.short);
   const reasons = [];
@@ -173,19 +212,7 @@ function ready(cfg, opts) {
   const pos = new Map(commits.map((c, i) => [c.sha, i]));
   const decisive = decisiveReviews(ghPages(`repos/${proj.repo}/pulls/${ref.n}/reviews`));
 
-  const mine = decisive.get(opts.reviewer.toLowerCase()) || null;
-  const approved = Boolean(mine && mine.state === 'APPROVED');
-  const approvalOk = approved && pos.has(mine.commit_id) && pos.get(mine.commit_id) >= pos.get(target);
-  checks.approval = {
-    ok: approvalOk, reviewer: opts.reviewer, review_state: mine ? mine.state : null,
-    commit: mine ? mine.commit_id || null : null, submitted_at: mine ? mine.submitted_at || null : null,
-  };
-  if (!approvalOk) {
-    if (mine && mine.state === 'DISMISSED') flag('wait', `${opts.reviewer}'s approval was dismissed`);
-    else if (!approved) flag('wait', `${opts.reviewer} has not approved`);
-    else if (!pos.has(mine.commit_id)) flag('wait', `${opts.reviewer}'s approval is on a commit no longer in the PR (${String(mine.commit_id).slice(0, 8)})`);
-    else flag('wait', `${opts.reviewer}'s approval predates the target ${target.slice(0, 8)}`);
-  }
+  if (opts.approver) approval(opts.approver, pr, decisive, pos, target, checks, flag);
 
   const ci = ciState(proj, ref.n, pr.headRefOid);
   checks.ci = { ok: ci.state === 'passed', state: ci.state, failed_checks: ci.failed_checks || [] };
@@ -204,7 +231,34 @@ function ready(cfg, opts) {
   checks.changes_requested = { ok: by.length === 0, by };
   if (by.length) flag('blocked', `changes requested by ${by.map((b) => b.login).join(', ')}`);
 
+  if (verdict === 'ready') {
+    const s = mergeReady(proj, ref.n);
+    checks.sdlc = s && { ok: s.ready, head: s.head || null, reasons: s.reasons, gate2: s.gate2 || null, merge_command: s.merge_command || null };
+    if (!s || s.head !== pr.headRefOid) flag('wait', 'the head moved while sdlc judged it');
+    else for (const r of s.reasons) flag(...sdlcReason(r));
+    if (s && !s.ready && !s.reasons.length) flag('blocked', 'sdlc: merge-ready said not ready and gave no reason');
+  }
+
   return { verdict, pr: ref.label, base: pr.baseRefName, head: pr.headRefOid, target, checks, reasons };
+}
+
+// The opt-in approval: --approver's decisive review approves the target or later. A PR author cannot approve it.
+function approval(approver, pr, decisive, pos, target, checks, flag) {
+  const author = pr.author && pr.author.login;
+  const mine = decisive.get(approver.toLowerCase()) || null;
+  const approved = Boolean(mine && mine.state === 'APPROVED');
+  const ok = approved && pos.has(mine.commit_id) && pos.get(mine.commit_id) >= pos.get(target);
+  checks.approval = {
+    ok, approver, review_state: mine ? mine.state : null,
+    commit: mine ? mine.commit_id || null : null, submitted_at: mine ? mine.submitted_at || null : null,
+  };
+  if (ok) return;
+  if (typeof author === 'string' && author.toLowerCase() === approver.toLowerCase()) {
+    flag('blocked', `approver ${approver} authored the PR and GitHub refuses self-approval; drop the run file's Approver`);
+  } else if (mine && mine.state === 'DISMISSED') flag('wait', `${approver}'s approval was dismissed`);
+  else if (!approved) flag('wait', `${approver} has not approved`);
+  else if (!pos.has(mine.commit_id)) flag('wait', `${approver}'s approval is on a commit no longer in the PR (${String(mine.commit_id).slice(0, 8)})`);
+  else flag('wait', `${approver}'s approval predates the target ${target.slice(0, 8)}`);
 }
 
 const message = (e) => (e.body && typeof e.body.message === 'string' ? e.body.message : e.message);
@@ -229,8 +283,10 @@ function merge(cfg, opts) {
   if (!/^[0-9a-f]{40}$/.test(opts.sha || '')) throw new HerdError('--sha must be the full 40-character head SHA');
   const r = ready(cfg, opts);
   const out = { pr: r.pr, base: r.base, sha: opts.sha };
+  if (!r.checks.state.ok) return { result: 'refused', ...out, verdict: r.verdict, reason: r.reasons.join('; ') };
+  const moved = r.head !== opts.sha || (r.checks.state.ok && r.checks.sdlc !== undefined && (!r.checks.sdlc || r.checks.sdlc.head !== opts.sha));
+  if (moved) return { result: 'refused', ...out, verdict: r.verdict, reason: `head moved from --sha while it was judged (now ${r.head})` };
   if (r.verdict !== 'ready') return { result: 'refused', ...out, verdict: r.verdict, reason: r.reasons.join('; ') };
-  if (r.head !== opts.sha) return { result: 'refused', ...out, reason: `head is ${r.head}, not --sha` };
   const ref = parseRef(opts.pr);
   const proj = project(cfg, ref.short);
   let res;
@@ -266,8 +322,8 @@ function rerequest(cfg, opts) {
 cli(() => {
   const [command, ...rest] = process.argv.slice(2);
   const usage = 'usage: herd-pr.js ready|merge|rerequest --pr <project>#<n> …';
-  if (command === 'ready') emit(ready(config(), parseArgs(rest, ['pr', 'reviewer', 'after'], { lists: ['after'] })));
-  else if (command === 'merge') emit(merge(config(), parseArgs(rest, ['pr', 'reviewer', 'sha', 'after'], { lists: ['after'] })));
+  if (command === 'ready') emit(ready(config(), parseArgs(rest, ['pr', 'approver', 'after'], { lists: ['after'] })));
+  else if (command === 'merge') emit(merge(config(), parseArgs(rest, ['pr', 'approver', 'sha', 'after'], { lists: ['after'] })));
   else if (command === 'rerequest') emit(rerequest(config(), parseArgs(rest, ['pr', 'user'])));
   else throw new HerdError(usage);
 });

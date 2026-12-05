@@ -1,6 +1,6 @@
 ---
 name: herd
-description: Goal-driven conductor that runs a project's living work plan of GitHub issues (#42) or local story codes (LT-02) as parallel lanes (one Claude Code session per story in its own herdr pane and git worktree), stands in for the engineer at lane gates within replanning guardrails, reacts to lane, pull request, checks and review events, merges approved PRs behind a head-SHA guard, finishes each story (issue closed as completed, optional Slack, work plan) and stops when the run file's Done-when holds. This skill should be used when the engineer says "herd this work plan", "run the lanes", "conduct the plan", "/live-stock:herd <run-file>", "/live-stock:herd new <work-plan>", "refresh plugins in every session" or "/live-stock:herd refresh".
+description: Goal-driven conductor that runs a project's living work plan of GitHub issues (#42) or local story codes (LT-02) as parallel lanes (one Claude Code session per story in its own herdr pane and git worktree), stands in for the engineer at lane gates within replanning guardrails, reacts to lane, pull request, checks and review events, merges PRs on sdlc's merge readiness after its own spec check, behind a head-SHA guard, finishes each story (issue closed as completed, optional Slack, work plan) and stops when the run file's Done-when holds. This skill should be used when the engineer says "herd this work plan", "run the lanes", "conduct the plan", "/live-stock:herd <run-file>", "/live-stock:herd new <work-plan>", "refresh plugins in every session" or "/live-stock:herd refresh".
 license: MIT
 ---
 
@@ -19,7 +19,8 @@ Run a work plan's stories as lanes until the run file's Done-when holds. herd de
 | lane | One story in flight: a Claude Code session in a herdr pane, in a worktree at `{dirname(checkout)}/.sdlc-worktrees/{basename(checkout)}/<key slug>` (`42`, `LT-02`, never `#42`), named like `lane-42` or `lane-lt02` |
 | conductor | This session. The only writer of the run file; the only one that merges |
 | stand-in | The human herd answers for (run file). Lane gates are answered as they would |
-| reviewer | The GitHub login whose approval gates every merge (run file) |
+| reviewer | Optional (run file): a human who reads the code; escalations meant for them go to the stand-in when the run file names none. Never a merge gate |
+| approver | Optional, opt-in (run file People row Approver): a login whose GitHub approval herd also waits for. Never the PR author (lanes author as the stand-in) |
 | gate | A lane stopped for a decision: blocked UI, a plan approval, a question, a report at a step |
 | hold | A reason the conductor keeps a lane or merge waiting (an `After` PR, a parked blocker); listed in the run file |
 | carry | A file one lane's PR must bring along for another story (ticked story files); listed in the run file |
@@ -47,7 +48,7 @@ Run a work plan's stories as lanes until the run file's Done-when holds. herd de
 | `node <skill-dir>/bin/herd-env.js check --plan <work-plan>` | Preflight: sdlc root and scripts, tools (`gh`, `git`, `node`, `herdr`), `HERDR_ENV`, GitHub login, `run_dir`, config errors |
 | `node <skill-dir>/bin/herd-watch.js snapshot --lanes <a,b>` | Live lane, agent, PR and review-request state |
 | `node <skill-dir>/bin/herd-watch.js wait --lanes <a,b> --run-dir <run_dir> --max <s> [--ci <project>:<ref>[@<sha>],...]` | Block until events; returns `{events[], waited_s, degraded[]}` |
-| `node <skill-dir>/bin/herd-pr.js ready --pr <project>#<n> --reviewer <login> [--after <project>#<n>]...` | Merge verdict: `ready`, `wait`, `hold` or `blocked`, with `head` and `reasons[]` |
+| `node <skill-dir>/bin/herd-pr.js ready --pr <project>#<n> [--approver <login>] [--after <project>#<n>]...` | Merge verdict from herd's checks plus sdlc's `pr-checks.js merge-ready`: `ready`, `wait`, `hold` or `blocked`, with `head` and `reasons[]` |
 | `node <skill-dir>/bin/herd-pr.js merge … --sha <head>` | Merge pinned to the checked head with the project's `merge_method`: `merged`, `queued` (merge queue or auto-merge) or `refused` |
 | `node <skill-dir>/bin/herd-pr.js rerequest --pr <project>#<n> --user <login>` | Re-request a reviewer, keeping every current one |
 | `node <skill-dir>/bin/herd-lane.js start --lane <n> --project <p> --key <KEY> --branch <b> [--base <ref>] [--model m] [--effort e] < prompt` | Worktree (new, or the story's existing branch or worktree adopted), session, first prompt. Without `--base` it cuts a new branch from origin/HEAD's branch and records `branch.<b>.sdlc-base`; `base` is the ref it cut from, or null when it adopted the branch |
@@ -93,13 +94,14 @@ if snap.error: Watch error (Loop) with snap.error; run Reconcile again after it
 run the plan's `on every session`
 for row in run.lanes where row.State not in (queued, closed):
   if row.PR is set:
-    pr = gh pr view <row.PR's n> -R <repo> --json state,baseRefName,mergeCommit,mergedAt
+    pr = gh pr view <row.PR's n> -R <repo> --json state,isDraft,baseRefName,mergeCommit,mergedAt
     if the call fails: log "reconcile-skip | <KEY> | <gh's first stderr line>"; continue   # next row; nothing changed or pinned
   state = match:
     row.State in (finishing, parked)                     -> row.State   # finishing resumes per finish.md; parked waits on its Hold
     row.State == finished                                -> finished    # close it if its lane is still open
     pr.state == MERGED                                   -> merged
     pr.state == CLOSED                                   -> parked; Hold "PR closed unmerged"; escalate (Escalate table)
+    pr.state == OPEN and pr.isDraft                      -> row.State if row.State in (implementing, reviewing) else reviewing
     pr.state == OPEN                                     -> pr-open
     else                                                 -> row.State
   if state != row.State: set it and log the correction in Decisions
@@ -219,18 +221,22 @@ The first matching row wins. For `lane_settled`, match on what the lane's last r
 | `lane_blocked` | any | Answer per [references/gate-answers.md](references/gate-answers.md), or escalate |
 | `review_round` | any | Judge convergence from `ledger` (Model routing: Not converging) |
 | `lane_settled` | lane reports Gate 1 review started | State reviewing; answer any gate per gate-answers |
-| `lane_settled` | lane reports a gate, question or step | Answer per gate-answers; send the next prompt from lane-prompts |
-| `lane_settled` | lane opened its PR | Set PR and `pr-open`; run the plan's `on opening a pull request`; Announcement = `off` when the project is not Slack on, else the report's Slack link; when Announcement is set, Merge (below), else send lane-prompts "post announcement" |
+| `lane_settled` | lane opened a draft PR | Set PR; State unchanged; no announcement and no Merge while it is a draft |
+| `lane_settled` | lane marked its PR ready, or opened it ready | Set PR and `pr-open`; run the plan's `on opening a pull request`; Announcement = `off` when the project is not Slack on, else the report's Slack link; when Announcement is set, Merge (below), else send lane-prompts "post announcement" |
 | `lane_settled` | lane reports an announcement link | Set Announcement; Merge (below) |
 | `lane_settled` | lane reports its announcement could not be posted | Hold "<KEY> announcement not posted" (unparks when the stand-in fills the row's Announcement or clears the Hold; Reconcile then runs Merge); escalate (Escalation message) |
-| `lane_settled` | lane finished a fix | For each entry `c` of `herd-pr.js ready`'s `checks.changes_requested.by` whose findings the fix answers: `herd-pr.js rerequest --pr <row.PR> --user <c.login>`; log `rerequest \| <KEY> \| <c.login> \| after review <c.review_id>` |
+| `lane_settled` | lane finished a fix | For each entry `c` of `herd-pr.js ready`'s `checks.changes_requested.by` whose findings the fix answers: `herd-pr.js rerequest --pr <row.PR> --user <c.login>`; log `rerequest \| <KEY> \| <c.login> \| after review <c.review_id>`; then Merge (below) unless the report holds an open question or gate |
+| `lane_settled` | lane reports Gate 2 passed, a merge or a spec gap done, with no open question or gate | Merge (below) |
+| `lane_settled` | lane reports a gate, question or step | Answer per gate-answers; send the next prompt from lane-prompts |
 | `lane_gone` | row State queued or parked | Ignore |
 | `lane_gone` | otherwise | Adopt (Lane restart) |
 | `agent_new` | not a lane in the run file, and a lane is gone | Reconcile |
 | `agent_new` | not a lane in the run file | Ignore |
-| `pr_opened` | branch belongs to a lane | Set PR, `pr-open`; Announcement = `off` when the project is not Slack on |
+| `pr_opened` | branch belongs to a lane, `draft` true | Set PR; State unchanged |
+| `pr_opened` | branch belongs to a lane, `draft` false | Set PR, `pr-open`; Announcement = `off` when the project is not Slack on |
+| `pr_change` | a `changes[]` entry with field `draft`, to `false` | State `pr-open`; Announcement = `off` when the project is not Slack on; Merge (below) |
 | `pr_change` | a `changes[]` entry with field `approved_by`, `sha`, `status` or `resolved` | Merge (below) |
-| `pr_change` | a `changes[]` entry with field `comments` | Read the new comments and reviews; when `herd-pr.js ready` lists changes requested by the reviewer, Merge (below), which counts the round; else a reviewer or Copilot finding goes to the owning lane as lane-prompts "fix findings" |
+| `pr_change` | a `changes[]` entry with field `comments` | Read the new comments and reviews; when `herd-pr.js ready` lists changes requested, Merge (below), which counts the round; else a reviewer or Copilot finding goes to the owning lane as lane-prompts "fix findings" |
 | `pr_change` | a `changes[]` entry with field `state`, to `MERGED` or `CLOSED` | Reconcile that row |
 | `pr_checks` | PR of a lane row | Merge (below); `failed` or `incomplete` reaches the lane through the verdict's reasons |
 | `review_request` | allowlisted author | Add to the run file's "For <stand-in>" list; never approve |
@@ -246,12 +252,18 @@ The first matching row wins. For `lane_settled`, match on what the lane's last r
 ## Merge
 
 ```text
-v = herd-pr.js ready --pr <row.PR> --reviewer <run.reviewer> [--after each PR in row.After]
+approver = ["--approver", run.approver] if the run file names an Approver else []
+v = herd-pr.js ready --pr <row.PR> <approver> [--after each PR in row.After]
 match v.verdict:
   ready if the project is Slack on and row.Announcement is empty or off ->
              if the lane is working or the row has a "<KEY> announcement not posted" Hold: nothing
              else: lane-prompts "post announcement"      # never merge a Slack-on PR without its announcement
-  ready   -> r = herd-pr.js merge --pr <row.PR> --reviewer <run.reviewer> --sha v.head [--after …]
+  ready if a "spec-gap" line names <KEY>, <v.head> and gate2 run <v.checks.sdlc.gate2.run>, and the lane has not reported on it since -> nothing
+  ready if no "spec-check" line names <KEY>, <v.head> and gate2 run <v.checks.sdlc.gate2.run> ->       # a body change re-runs Gate 2
+             Spec check (below) at v.head
+             if it found a gap: lane-prompts "fix findings" with the gaps as <note>; log "spec-gap | <KEY> | <v.head> | gate2 run <run> | <gaps in one line>"
+             else: gh pr comment <n> -R <repo> naming what was checked at <v.head[:8]>; log "spec-check | <KEY> | <v.head> | gate2 run <run>"; Merge again
+  ready   -> r = herd-pr.js merge --pr <row.PR> <approver> --sha v.head [--after …]
              match r.result:
                merged  -> State merged
                           if main_ci is false: Main green (Reconcile)
@@ -275,7 +287,7 @@ match v.verdict:
                  "changes requested by …":
                    for c in v.checks.changes_requested.by:          # {login, review_id, commit_id}
                      if a "rerequest | <KEY> | <c.login> | after review <c.review_id>" line exists: continue   # fixed; their next review settles it
-                     if c.login != run.reviewer: lane-prompts "fix findings"; continue
+                     if c.login is Copilot's: lane-prompts "fix findings"; continue
                      if no "reviewer-changes | <KEY> | round" line names review <c.review_id>:
                        log "reviewer-changes | <KEY> | round <1 + the row's earlier round lines> | review <c.review_id>"
                      n = the round in the row's newest "reviewer-changes | <KEY> | round" line, else 0
@@ -285,8 +297,16 @@ match v.verdict:
                  "branch is not mergeable: need_rebase|conflicts"  -> lane-prompts "merge main"
                  "branch is not mergeable: <anything else>"        -> escalate
                  "PR is …" (not open, or a draft)                  -> reconcile the row
+                 "sdlc: …" (Gate 2 missing, failed or stale; a merge-phase check) -> lane-prompts "pass gate 2" unless the lane is working
+                 "sdlc required checks: …"                        -> escalate to the stand-in once (a required check skipped or neutral)
+                 "merge state is …"                                -> escalate to the stand-in once (a ruleset or setting herd cannot meet)
+                 "approver … authored the PR …"                    -> escalate to the stand-in once: drop the run file's Approver
                # send each lane prompt at most once per pass
 on ci_done success for that <project>:<base>@<sha>: Main green (Reconcile)
+Spec check:                                     # the conductor's own, never delegated
+  read the full story (criteria, scope, out of scope, key rules, scenarios) and the ADRs it names
+  compare gh pr diff <n> and the PR body at <head> with them
+  gap = a criterion unmet or unevidenced, work outside scope, a key rule or scenario broken, an ADR contradicted
 Reviewer changes twice:                         # no further fix round without the stand-in
   if the row already has the Hold below: nothing
   State parked; Hold "<KEY> reviewer requested changes twice" (unparks when the stand-in answers)
@@ -451,7 +471,7 @@ Move a conductor task to a smaller model only when it is fully specified, a scri
 
 | Area | Rule |
 | - | - |
-| SDLC | Every code change goes `sdlc:implement` → `sdlc:review --auto` to a Gate 1 lock → `sdlc:pull-request` → the reviewer's approval → herd's merge |
+| SDLC | Every code change goes `sdlc:implement` (a draft PR) → `sdlc:review --auto` to a Gate 1 lock → `sdlc:pull-request` (Gate 2, ready) → the conductor's spec check → herd's merge on sdlc's merge readiness. A human's review comments feed the lane through "fix findings"; no human approval gates a merge unless the run file names an Approver |
 | Review | Never approve, self-approve, bypass approvals, merge with `--admin`, or change branch protection, rulesets, code owners or registry settings |
 | Reviewer | Ask the reviewer only what blocks and only they can settle: one question, options, a recommendation, where gate-answers' Escalation message routes it. At most one nudge per PR per working day |
 | Repos | Code repos: PRs only unless the config's `main_push` is `direct`. Never force-push except `--force-with-lease` to the lane's own branch after a rebase. Sibling repos: worktrees only; never switch branches in a shared checkout. Never put a CI skip token in a commit |

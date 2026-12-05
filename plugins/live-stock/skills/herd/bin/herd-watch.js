@@ -8,12 +8,13 @@
  *   node herd-watch.js wait --lanes <a,b,...> --run-dir <dir> --max <seconds> [--ci <project>:<ref>[@<sha>],...]
  *
  * snapshot prints { lanes: {<name>: {status, pane_id, completion_seq, parked}}, agents: [{pane_id, name, cwd}],
- *                   prs: [{lane, project, number, branch, url, sha, state, status, comments, resolved, approved_by[],
+ *                   prs: [{lane, project, number, branch, url, sha, state, draft, status, comments, resolved, approved_by[],
  *                          checks: {state} | null}],
  *                   review_requests: [{ref, url, state, author}], degraded[] }
  *   A lane's PRs are those of its branch: the lane's pane cwd is a worktree at
  *   {dirname(checkout)}/.sdlc-worktrees/{basename(checkout)}/<slug> of a configured project, its branch is that
  *   worktree's HEAD, and gh pr list --head <branch> --state all lists them. state is gh's OPEN | MERGED | CLOSED;
+ *   draft is the open PR's isDraft;
  *   for an open PR, status is its mergeStateStatus ("pending" while GitHub computes mergeability, UNKNOWN),
  *   comments counts issue comments, review-thread comments and reviews with a body, resolved is every review thread
  *   resolved, approved_by the users whose latest decisive review (APPROVED, CHANGES_REQUESTED, DISMISSED) approves,
@@ -25,9 +26,9 @@
  *   lane_settled, lane_blocked, lane_gone, agent_new, heartbeat as before.
  *   review_round { lane, round, ledger } when a lane's own docs/code-reviews/<slug>-findings-ledger.json (under its
  *   pane's cwd, the worktree herd-lane.js names <slug>: 42 or LT-02) gains a round past the baseline.
- *   pr_opened { lane, project, number, branch } for an open PR not in the baseline (a closed one is recorded quietly).
+ *   pr_opened { lane, project, number, branch, draft } for an open PR not in the baseline (a closed one is recorded quietly).
  *   pr_change { lane, project, number, changes: [{field, from, to}] }, one entry per field whose value changed:
- *   field sha | state | status | comments | resolved | approved_by, from/to its baseline and current prs[] values
+ *   field sha | state | draft | status | comments | resolved | approved_by, from/to its baseline and current prs[] values
  *   (a merge is {field: "state", from: "OPEN", to: "MERGED"}, a close to "CLOSED"; comments grow as numbers).
  *   pr_checks { lane, project, number, sha, state } when an open PR's head checks reach passed, failed or
  *   incomplete; once per head and state.
@@ -267,13 +268,14 @@ function reviewThreads(ctx, repoFull, number) {
 
 // One open PR's review, thread and checks state.
 function openPr(ctx, p, number) {
-  const v = ctx.json(['pr', 'view', String(number), '-R', p.repo, '--json', 'number,state,headRefOid,mergeable,mergeStateStatus']);
+  const v = ctx.json(['pr', 'view', String(number), '-R', p.repo, '--json', 'number,state,isDraft,headRefOid,mergeable,mergeStateStatus']);
   if (!v || typeof v.headRefOid !== 'string' || typeof v.state !== 'string') throw new HerdError(`gh pr view ${number} returned no head`);
   const reviews = ctx.pages(`repos/${p.repo}/pulls/${number}/reviews`);
   const { issueComments, threads } = reviewThreads(ctx, p.repo, number);
   return {
     sha: v.headRefOid,
     state: v.state,
+    draft: v.isDraft === true,
     status: v.mergeable === 'UNKNOWN' || v.mergeStateStatus === 'UNKNOWN' ? 'pending' : v.mergeStateStatus,
     comments: issueComments + threads.reduce((n, t) => n + t.comments.totalCount, 0)
       + reviews.filter((r) => r && typeof r.body === 'string' && r.body.trim()).length,
@@ -292,7 +294,7 @@ function lanePrs(ctx, lane, cwd, prev) {
   return list.map((pr) => {
     const before = prev.find((m) => m.project === p.short && m.number === pr.number) || {};
     const kept = {
-      status: before.status ?? null, comments: before.comments ?? null, resolved: before.resolved ?? null,
+      draft: before.draft ?? null, status: before.status ?? null, comments: before.comments ?? null, resolved: before.resolved ?? null,
       approved_by: before.approved_by || [], checks: before.checks ?? null,
     };
     const row = { lane, project: p.short, number: pr.number, branch, url: pr.url, sha: pr.headRefOid, state: pr.state };
@@ -490,7 +492,7 @@ function laneEvents(w) {
 }
 
 const prKey = (m) => `${m.project}#${m.number}`;
-const PR_FIELDS = ['sha', 'state', 'status', 'comments', 'resolved', 'approved_by'];
+const PR_FIELDS = ['sha', 'state', 'draft', 'status', 'comments', 'resolved', 'approved_by'];
 const same = (a, b) => JSON.stringify(Array.isArray(a) ? [...a].sort() : a) === JSON.stringify(Array.isArray(b) ? [...b].sort() : b);
 
 // PRs first seen open, and field changes of PRs in the baseline. A PR missing from `cur` (its lane left --lanes)
@@ -502,10 +504,11 @@ function prEvents(prev, cur) {
     const before = old.get(prKey(m));
     const id = { lane: m.lane, project: m.project, number: m.number };
     if (!before) {
-      if (m.state === 'OPEN') events.push({ type: 'pr_opened', ...id, branch: m.branch });
+      if (m.state === 'OPEN') events.push({ type: 'pr_opened', ...id, branch: m.branch, draft: m.draft === true });
       continue;
     }
-    const changes = PR_FIELDS.filter((f) => !same(before[f], m[f])).map((field) => ({ field, from: before[field], to: m[field] }));
+    // A baseline written before draft was tracked has none: that is no change.
+    const changes = PR_FIELDS.filter((f) => !(f === 'draft' && typeof before.draft !== 'boolean') && !same(before[f], m[f])).map((field) => ({ field, from: before[field], to: m[field] }));
     if (changes.length) events.push({ type: 'pr_change', ...id, changes });
   }
   return events;

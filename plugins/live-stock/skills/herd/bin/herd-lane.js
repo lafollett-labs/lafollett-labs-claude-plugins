@@ -57,7 +57,10 @@
  *
  * Environment: HERD_CONFIG, HERD_SDLC_ROOT, HERD_PROMPT_TIMEOUT_MS (60000), HERD_POLL_MS (1000),
  *              HERD_EXIT_TIMEOUT_MS (30000), HERD_GH (gh), HERD_GH_TIMEOUT_MS (60000),
- *              HERD_HERDR_TIMEOUT_MS (120000), HERD_FETCH_TIMEOUT_MS (120000).
+ *              HERD_HERDR_TIMEOUT_MS (120000), HERD_FETCH_TIMEOUT_MS (120000), HERD_SHELL_TIMEOUT_MS (20000).
+ * Launch: --settings is a file, ~/.claude/herd/lane-settings/<lane>.json, rewritten each launch (a canonical-mode terminal
+ *         takes 1024 bytes per line). herdr agent start is retried while the pane's shell is not ready (herdr queues
+ *         nothing then), until HERD_SHELL_TIMEOUT_MS; then the error names the pane.
  *
  * Exit codes: 0 — result printed; 2 — any error, with { "error": "<reason>" } on stdout.
  * herdr is never passed --force.
@@ -67,6 +70,7 @@
 const { spawnSync } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { sdlcRoot } = require('./lib/sdlc-root');
 const { HerdError, parseArgs, loadConfig, project, ghJson, ghPages, emit, cli } = require('./lib/common');
@@ -251,11 +255,39 @@ function laneModel(opts, defaults) {
   return { model: opts.model || defaults.lane_model || null, effort: opts.effort || defaults.lane_effort || null };
 }
 
+// herdr refuses a launch line while a new pane's shell is not at its prompt yet; it queues nothing then.
+const SHELL_NOT_READY = /not an available shell|canonical mode|wait for the shell prompt/i;
+
+// The lane's --settings file, rewritten on every launch so the launch line stays short (a terminal in canonical mode
+// takes at most 1024 bytes per line).
+function settingsFile(lane, settings) {
+  const dir = path.join(os.homedir(), '.claude', 'herd', 'lane-settings');
+  const file = path.join(dir, `${lane}.json`);
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`);
+  } catch (e) {
+    throw new HerdError(`cannot write lane settings ${file}: ${e.message}`);
+  }
+  return file;
+}
+
+// Launches claude in the pane, retrying while its shell is not ready, up to HERD_SHELL_TIMEOUT_MS.
 function startClaude(lane, pane, { settings, model, effort, resume, session = resume || crypto.randomUUID() }) {
-  herdr(['agent', 'start', lane, '--kind', 'claude', '--pane', pane, '--', '--permission-mode', 'auto', '--settings', JSON.stringify(settings),
+  const args = ['agent', 'start', lane, '--kind', 'claude', '--pane', pane, '--', '--permission-mode', 'auto', '--settings', settingsFile(lane, settings),
     ...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : []),
-    ...(resume ? ['--resume', resume] : ['--session-id', session])]);
-  return session;
+    ...(resume ? ['--resume', resume] : ['--session-id', session])];
+  const deadline = Date.now() + num('HERD_SHELL_TIMEOUT_MS', 20000);
+  for (;;) {
+    try {
+      herdr(args);
+      return session;
+    } catch (e) {
+      if (!(e instanceof HerdError) || !SHELL_NOT_READY.test(e.message)) throw e;
+      if (Date.now() > deadline) throw new HerdError(`pane ${pane}'s shell was not ready within HERD_SHELL_TIMEOUT_MS: ${e.message}`);
+      sleep(num('HERD_POLL_MS', 1000));
+    }
+  }
 }
 
 // The agent record, or null when herdr reports the lane gone.

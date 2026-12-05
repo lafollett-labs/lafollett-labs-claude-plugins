@@ -20,7 +20,7 @@ The conductor answers a lane's gate as the stand-in would, from the story, its A
 | Review rounds not converging | SKILL.md Model routing: Not converging |
 | Review gate or round cap | Escalate with the finding ledger summary |
 | Pull-request intent gate | Choose Auto (push, create the PR, run Copilot, label the issue and announce on one confirm) |
-| Pull-request reviewer confirmation | Proceed when the list holds the run file's reviewer; else answer with the list plus the reviewer's login. An empty list: answer with the reviewer's login |
+| Pull-request reviewer confirmation | Proceed. When the run file names a Reviewer missing from the list, answer with the list plus that login; an empty list is fine |
 | Pull-request confirmations (push, create, Copilot request, issue label, Slack post) | Proceed; post the announcement when Slack is on, never skip it |
 | Pull-request checks not passed at create | Continue; the caveat rides the announcement and herd's merge verdict gates the checks |
 | Any other pull-request value (base branch, title, a dirty tree, a version collision) | Answer from the story and plan when they settle it; else escalate |

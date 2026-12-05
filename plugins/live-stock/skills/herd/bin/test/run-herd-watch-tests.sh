@@ -638,6 +638,25 @@ check "an open PR not in the baseline is a pr_opened event" 0 \
 wait_run
 check "pr_opened is raised once" 0 "$HB"
 
+setdraft() { "$NODE" -e 'const f = process.argv[1]; const o = require(f); o.isDraft = process.argv[2] === "true"; require("fs").writeFileSync(f, JSON.stringify(o))' "$CASE/fx/view-$1.json" "$2"; }
+newcase
+lane lane-a working:null; lane_wt; base
+prs "5|OPEN|aaaa0005|BLOCKED|0||"; setdraft 5 true
+wait_run
+check "a draft PR not in the baseline is pr_opened with draft true" 0 \
+  "o.events.length === 1 && o.events[0].type === 'pr_opened' && o.events[0].draft === true"
+setdraft 5 false
+wait_run
+check "a draft marked ready is a pr_change draft true → false" 0 \
+  "o.events.length === 1 && o.events[0].type === 'pr_change' && o.events[0].changes.some((c) => c.field === 'draft' && c.from === true && c.to === false)"
+
+newcase
+lane lane-a working:null; lane_wt
+prs "5|OPEN|aaaa0005|BLOCKED|0||"; base
+"$NODE" -e 'const f = process.argv[1]; const o = JSON.parse(require("fs").readFileSync(f, "utf8")); for (const m of o.prs || []) delete m.draft; require("fs").writeFileSync(f, JSON.stringify(o))' "$CASE/run/watch-baseline.json"
+wait_run
+check "a baseline written before draft was tracked raises no draft change" 0 "$HB"
+
 newcase
 lane lane-a working:null; lane_wt; base
 prs "4|CLOSED|aaaa0004|BLOCKED|0||"

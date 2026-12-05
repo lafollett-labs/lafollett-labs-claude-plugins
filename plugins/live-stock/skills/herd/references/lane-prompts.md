@@ -6,7 +6,7 @@ Send each prompt to a lane verbatim after substituting the placeholders. Pass it
 | - | - |
 | `<lane>` | Lane name, such as `lane-42` |
 | `<KEY>` | The row's key, such as `#42` or `LT-02` |
-| `<reviewer>` | The run file's reviewer GitHub login |
+| `<reviewers>` | ` with <login> among its reviewers` when the run file names a Reviewer, else empty |
 | `<PR>` | `<project>#<n>` and its URL |
 | `<n>` | The PR's number |
 | `<branch>` | The lane's branch |
@@ -18,7 +18,7 @@ Send each prompt to a lane verbatim after substituting the placeholders. Pass it
 ## start
 
 ```text
-You are <lane>. You are already on branch <branch> in a dedicated worktree. Implement <KEY> here: /sdlc:implement <KEY>; at its branch step keep <branch> (do not check out the base branch or cut another branch), then /sdlc:review --auto <reviewers-flag> to a Gate 1 lock (remediate every in-scope MEDIUM+), then /sdlc:pull-request with <reviewer> among its reviewers, through its Copilot review and, when Slack is enabled, its Slack PR announcement, and report the PR and the announcement's Slack link. Read the story in full first; stay inside its scope. Stop and report at each gate. Keep drafts and notes you must not lose (a PR body, a plan) under .claude/scratch/ in this worktree, never in /tmp. If auto mode blocks an action, do not work around it or skip the step; stop and report the action and the block reason.
+You are <lane>. You are already on branch <branch> in a dedicated worktree. Implement <KEY> here: /sdlc:implement <KEY>; at its branch step keep <branch> (do not check out the base branch or cut another branch), then /sdlc:review --auto <reviewers-flag> to a Gate 1 lock (remediate every in-scope MEDIUM+), then /sdlc:pull-request<reviewers> (no reviewer is fine), which runs Gate 2 and marks the PR ready, through its Copilot review and, when Slack is enabled, its Slack PR announcement, and report the PR and the announcement's Slack link. Read the story in full first; stay inside its scope. Stop and report at each gate. Keep drafts and notes you must not lose (a PR body, a plan) under .claude/scratch/ in this worktree, never in /tmp. If auto mode blocks an action, do not work around it or skip the step; stop and report the action and the block reason.
 ```
 
 ## fresh restart
@@ -26,7 +26,7 @@ You are <lane>. You are already on branch <branch> in a dedicated worktree. Impl
 Sent to a new session in the lane's pane. The session has no memory; it rebuilds from git state, the story and the PR.
 
 ```text
-You are <lane>, restarted in a fresh session. Work on <KEY> in this worktree, on branch <branch>; never check out the base branch or cut another branch. Rebuild your position before acting: read the story in full, run git status and git log origin/<base>..HEAD, and read the PR if one exists (<PR>). Continue from the first step of /sdlc:implement, /sdlc:review --auto <reviewers-flag> (to a Gate 1 lock, remediating every in-scope MEDIUM+; once the PR is open, re-lock with /sdlc:review --auto --branch-diff <reviewers-flag>, remediating and re-running until Gate 1 locks; on HUMAN_GATE, stop and report its gate status) and /sdlc:pull-request (reviewer <reviewer>, through its Copilot review and, when Slack is enabled, its Slack PR announcement) that is not yet done; report the PR and the announcement's Slack link. Stay inside the story's scope. Stop and report at each gate, starting with a one-paragraph statement of where you found the work. Keep drafts and notes you must not lose (a PR body, a plan) under .claude/scratch/ in this worktree, never in /tmp. If auto mode blocks an action, do not work around it or skip the step; stop and report the action and the block reason.
+You are <lane>, restarted in a fresh session. Work on <KEY> in this worktree, on branch <branch>; never check out the base branch or cut another branch. Rebuild your position before acting: read the story in full, run git status and git log origin/<base>..HEAD, and read the PR if one exists (<PR>). Continue from the first step of /sdlc:implement, /sdlc:review --auto <reviewers-flag> (to a Gate 1 lock, remediating every in-scope MEDIUM+; once the PR is open, re-lock with /sdlc:review --auto --branch-diff <reviewers-flag>, remediating and re-running until Gate 1 locks; on HUMAN_GATE, stop and report its gate status) and /sdlc:pull-request<reviewers> (no reviewer is fine; it runs Gate 2 and marks the PR ready, through its Copilot review and, when Slack is enabled, its Slack PR announcement) that is not yet done; report the PR and the announcement's Slack link. Stay inside the story's scope. Stop and report at each gate, starting with a one-paragraph statement of where you found the work. Keep drafts and notes you must not lose (a PR body, a plan) under .claude/scratch/ in this worktree, never in /tmp. If auto mode blocks an action, do not work around it or skip the step; stop and report the action and the block reason.
 ```
 
 ## resume
@@ -60,19 +60,25 @@ Sent when the lane's project is Slack on and its PR has no announcement link in 
 
 <note>
 
-Fix each finding that is in scope for <KEY>, test first, and push. For Copilot threads, run /sdlc:copilot-review #<n> and follow its dispositions (it replies in the thread and resolves only what it may). For a human reviewer's comment, answer with a new top-level PR comment that names the thread's file:line and states what changed (commit) or why not; do not reply inside the thread and do not resolve it. If the code changed, re-lock Gate 1 before reporting: run /sdlc:review --auto --branch-diff <reviewers-flag>, remediating every in-scope MEDIUM+ and re-running until Gate 1 locks; on HUMAN_GATE, stop and report its gate status. A finding that needs a change to the story's scope, a design, an interface or an ADR: do not act on it; report it with one question, options and your recommendation. Stop and report when done.
+Fix each finding that is in scope for <KEY>, test first, and push. For Copilot threads, run /sdlc:copilot-review #<n> and follow its dispositions (it replies in the thread and resolves only what it may). For a human reviewer's comment, answer with a new top-level PR comment that names the thread's file:line and states what changed (commit) or why not; do not reply inside the thread and do not resolve it. If the code changed, re-lock Gate 1 before reporting: run /sdlc:review --auto --branch-diff <reviewers-flag>, remediating every in-scope MEDIUM+ and re-running until Gate 1 locks; on HUMAN_GATE, stop and report its gate status. Then run /sdlc:pull-request gate2 #<n> until it passes. A finding that needs a change to the story's scope, a design, an interface or an ADR: do not act on it; report it with one question, options and your recommendation. Stop and report when done.
 ```
 
 ## fix checks
 
 ```text
-<lane>: the checks at the head of <PR> are <failed|incomplete|none>. List them with gh pr checks <n>, read each failed run's log with gh run view <run id> --log-failed, find the root cause, fix it test first, and push. A failure that comes from the base branch or another repo, or checks that are incomplete or none with no failure to fix: report it with the check name and log excerpt instead of working around it. Never add a CI skip token. Stop and report when the checks pass.
+<lane>: the checks at the head of <PR> are <failed|incomplete|none>. List them with gh pr checks <n>, read each failed run's log with gh run view <run id> --log-failed, find the root cause, fix it test first, and push. A failure that comes from the base branch or another repo, or checks that are incomplete or none with no failure to fix: report it with the check name and log excerpt instead of working around it. Never add a CI skip token. Once the checks pass, run /sdlc:pull-request gate2 #<n> until it passes. Stop and report when both pass.
+```
+
+## pass gate 2
+
+```text
+<lane>: sdlc's merge readiness for <PR> says: <reason>. Run /sdlc:pull-request gate2 #<n>. Fix what it lists: the PR body by re-running /sdlc:pull-request, code by fixing it test first, pushing and re-locking Gate 1 with /sdlc:review --auto --branch-diff <reviewers-flag> (on HUMAN_GATE, stop and report its gate status). Re-run /sdlc:pull-request gate2 #<n> until it passes. A finding that needs a change to the story's scope, a design, an interface or an ADR: do not act on it; report it with one question, options and your recommendation. Stop and report when Gate 2 passes.
 ```
 
 ## merge main
 
 ```text
-<lane>: <branch> needs <base>'s changes (<reason>). Run git fetch, then git merge origin/<base> into the branch; do not rebase or force-push unless the project's instructions require a rebase, then push with `--force-with-lease` to this branch only. Resolve a conflict only inside your own change; a conflict in someone else's work: stop and report the files. Re-run the story's tests and the build, then push. Stop and report when the merge is pushed and the tests pass.
+<lane>: <branch> needs <base>'s changes (<reason>). Run git fetch, then git merge origin/<base> into the branch; do not rebase or force-push unless the project's instructions require a rebase, then push with `--force-with-lease` to this branch only. Resolve a conflict only inside your own change; a conflict in someone else's work: stop and report the files. Re-run the story's tests and the build, then push, then run /sdlc:pull-request gate2 #<n> until it passes. Stop and report when the merge is pushed, the tests pass and Gate 2 passes.
 ```
 
 ## carry files
@@ -82,5 +88,5 @@ Fix each finding that is in scope for <KEY>, test first, and push. For Copilot t
 
 <files>
 
-Copy each from the path or branch the conductor names; change nothing in them. If the PR's Gate 1 lock covers the head, commit them as a docs-only change, run /sdlc:review <reviewers-flag> once as Branch Diff, without --auto, to re-lock, and report. Stop and report when pushed.
+Copy each from the path or branch the conductor names; change nothing in them. If the PR's Gate 1 lock covers the head, commit them as a docs-only change, run /sdlc:review <reviewers-flag> once as Branch Diff, without --auto, to re-lock, then run /sdlc:pull-request gate2 #<n> until it passes, and report. Stop and report when pushed.
 ```

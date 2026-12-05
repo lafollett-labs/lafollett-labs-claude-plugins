@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Fixture tests for herd-pr.js — the ready verdict (approval on or after the last code commit, checks, mergeability,
-# threads, changes requested, --after holds), the head-SHA-guarded merge and the reviewer re-request.
+# Fixture tests for herd-pr.js — the ready verdict (sdlc's merge-ready, the opt-in approval on or after the last code
+# commit, checks, mergeability, threads, changes requested, --after holds), the head-SHA-guarded merge and the re-request.
 # gh is stub-gh.js; sdlc's bin/pr-checks.js is a stub in a fake sdlc root. No network.
 # No npm packages — bash + node only. Exit 0 = all cases pass, 1 = any fail.
 # shellcheck disable=SC2015 # pass and fail always return 0, so A && pass || fail is an if/else
@@ -42,6 +42,15 @@ fs.appendFileSync(`${d}/checks-calls.log`, `${JSON.stringify({ cwd: process.cwd(
   gh: process.env.SDLC_GH || null, timeout: process.env.SDLC_GH_TIMEOUT_MS || null, repo: process.env.GH_REPO || null })}\n`);
 const f = `${d}/checks.json`;
 if (!fs.existsSync(f)) { process.stdout.write('{"error":"stub: no checks fixture"}'); process.exit(2); }
+if (process.argv[2] === 'merge-ready') {
+  // mr.json when a case sets one (exit 1 unless ready, 2 for {error}); else ready at the checks fixture's head.
+  const m = `${d}/mr.json`;
+  const out = fs.existsSync(m) ? JSON.parse(fs.readFileSync(m, 'utf8'))
+    : { ready: true, head: JSON.parse(fs.readFileSync(f, 'utf8')).head, reasons: [], gate2: null };
+  if (out.head && !out.merge_command) out.merge_command = `gh pr merge 42 --squash --match-head-commit ${out.head}`;
+  process.stdout.write(JSON.stringify(out));
+  process.exit(out.error ? 2 : out.ready ? 0 : 1);
+}
 process.stdout.write(fs.readFileSync(f, 'utf8'));
 JS
   cat > "$CASE/config.json" <<JSON
@@ -69,7 +78,7 @@ route() {
 # pr <state> <head> [isDraft] [mergeable] [mergeStateStatus] [baseRefName]
 pr() {
   route "^pr view 42 -R $REPO --json number," \
-    "{\"number\":42,\"state\":\"$1\",\"isDraft\":${3:-false},\"headRefOid\":\"$2\",\"headRefName\":\"feat/42-x\",\"baseRefName\":\"${6-main}\",\"mergeable\":\"${4:-MERGEABLE}\",\"mergeStateStatus\":\"${5:-CLEAN}\",\"mergeCommit\":null,\"url\":\"https://github.com/$REPO/pull/42\"}"
+    "{\"number\":42,\"state\":\"$1\",\"isDraft\":${3:-false},\"author\":{\"login\":\"${AUTHOR:-monalisa}\"},\"headRefOid\":\"$2\",\"headRefName\":\"feat/42-x\",\"baseRefName\":\"${6-main}\",\"mergeable\":\"${4:-MERGEABLE}\",\"mergeStateStatus\":\"${5:-CLEAN}\",\"mergeCommit\":null,\"url\":\"https://github.com/$REPO/pull/42\"}"
 }
 other()     { route "^pr view $1 -R $REPO --json state\$" "{\"state\":\"$2\"}"; }
 commits()   { route "^api $P/commits --paginate --slurp\$" "[[$1]]"; }
@@ -124,224 +133,281 @@ writes()  { grep -cE '"(PUT|POST|PATCH|DELETE)"|"merge"' "$CASE/fx/gh-calls.log"
 unrouted() { [ ! -s "$CASE/fx/gh-unrouted.log" ]; }
 
 # --- ready ------------------------------------------------------------------
-ok_head; run ready --pr 'octo#42' --reviewer octocat
+ok_head; run ready --pr 'octo#42' --approver octocat
 check "approved at the head → ready" 0 "o.verdict === 'ready' && o.target === '$A' && o.head === '$A' && o.pr === 'octo#42' && o.base === 'main' && o.reasons.length === 0"
 grep -q "\"cwd\":\"$CASE/checkout\"" "$CASE/fx/checks-calls.log" && grep -q "\"argv\":\[\"check\",\"--pr\",\"42\",\"--head\",\"$A\",\"--settle\",\"20\"\]" "$CASE/fx/checks-calls.log" \
   && pass "pr-checks runs from the project checkout with check --pr N --head SHA --settle 20" || fail "pr-checks runs from the project checkout — $(cat "$CASE/fx/checks-calls.log")"
 grep -q '"timeout":"2000"' "$CASE/fx/checks-calls.log" && pass "pr-checks gets herd's gh timeout" || fail "pr-checks gets herd's gh timeout"
 grep -q "\"repo\":\"$REPO\"" "$CASE/fx/checks-calls.log" && pass "pr-checks gets GH_REPO = the configured repo" || fail "pr-checks gets GH_REPO — $(cat "$CASE/fx/checks-calls.log")"
 
-ok_head; run ready --pr 'octo#42' --reviewer OctoCat
-check "--reviewer matches review logins case-insensitively" 0 "o.verdict === 'ready' && o.checks.approval.ok === true && o.checks.approval.reviewer === 'OctoCat'"
+ok_head; run ready --pr 'octo#42' --approver OctoCat
+check "--approver matches review logins case-insensitively" 0 "o.verdict === 'ready' && o.checks.approval.ok === true && o.checks.approval.approver === 'OctoCat'"
 
-ok_head; reviews "$(rv OctoCat APPROVED $A 31),$(rv octocat CHANGES_REQUESTED $A 32)"; run ready --pr 'octo#42' --reviewer octocat
+ok_head; reviews "$(rv OctoCat APPROVED $A 31),$(rv octocat CHANGES_REQUESTED $A 32)"; run ready --pr 'octo#42' --approver octocat
 check "reviews by one login in different cases share one decisive review" 0 \
   "o.verdict === 'blocked' && o.checks.approval.ok === false && o.checks.changes_requested.by.length === 1 && o.checks.changes_requested.by[0].review_id === 32"
 unrouted && pass "ready makes only the contract's gh calls" || fail "ready makes only the contract's gh calls — $(cat "$CASE/fx/gh-unrouted.log")"
 calls | grep -q '"-F","number=42"' && calls | grep -q '"-f","owner=octo-org"' && calls | grep -q '"-f","repo=octo-repo"' \
   && pass "the threads query names owner, repo and number" || fail "the threads query names owner, repo and number — $(calls)"
 
-ok_head; run ready --pr 'octo#42' --reviewer octocat
+ok_head; run ready --pr 'octo#42' --approver octocat
 (cd "$CASE" && env -i HOME="$CASE/home" PATH="$CASE/bin" HERD_FIXTURES="$CASE/fx" HERD_CONFIG="$CASE/config.json" \
-  HERD_SDLC_ROOT="$CASE/sdlc" HERD_GH="$CASE/bin/gh" "$NODE" "$CLI" ready --pr 'octo#42' --reviewer octocat >/dev/null 2>&1)
+  HERD_SDLC_ROOT="$CASE/sdlc" HERD_GH="$CASE/bin/gh" "$NODE" "$CLI" ready --pr 'octo#42' --approver octocat >/dev/null 2>&1)
 tail -1 "$CASE/fx/checks-calls.log" | grep -q "\"gh\":\"$CASE/bin/gh\"" && pass "pr-checks uses HERD_GH as SDLC_GH" || fail "pr-checks uses HERD_GH as SDLC_GH"
 
-ok_tail; run ready --pr 'octo#42' --reviewer octocat
+ok_tail; run ready --pr 'octo#42' --approver octocat
 check "only review-record commits after the approval → ready" 0 "o.verdict === 'ready' && o.target === '$A' && o.head === '$B'"
 
 newcase; pr OPEN "$C"; commits "$(c $A),$(c $C)"; files_of "$C" "$CODE"; files_of "$A" "$CODE"
 reviews "$(rv octocat APPROVED $A)"; checks passed "$C"
-run ready --pr 'octo#42' --reviewer octocat
+run ready --pr 'octo#42' --approver octocat
 check "a code commit after the approval → wait" 0 \
   "o.verdict === 'wait' && o.target === '$C' && o.checks.approval.ok === false && /predates the target cccccccc/.test(o.reasons[0])"
 
-ok_tail; reviews "$(rv octocat APPROVED $B)"; run ready --pr 'octo#42' --reviewer octocat
+ok_tail; reviews "$(rv octocat APPROVED $B)"; run ready --pr 'octo#42' --approver octocat
 check "an approval on a review-record commit after the target → ready" 0 "o.verdict === 'ready' && o.checks.approval.commit === '$B'"
 
 newcase; pr OPEN "$B"; commits "$(c $A),$(c $B)"; files_of "$B" "$DOCS"; files_of "$A" "$DOCS"
 reviews "$(rv octocat APPROVED $A)"; checks passed "$B"
-run ready --pr 'octo#42' --reviewer octocat
+run ready --pr 'octo#42' --approver octocat
 check "no commit touches code → the oldest commit is the target" 0 "o.verdict === 'ready' && o.target === '$A'"
 
 ok_tail; files_of "$B" '[{"filename":"docs/code-reviews/app.js","previous_filename":"src/app.js","status":"renamed"}]'
-run ready --pr 'octo#42' --reviewer octocat
+run ready --pr 'octo#42' --approver octocat
 check "a rename out of a code path counts as code" 0 "o.verdict === 'wait' && o.target === '$B'"
 
-ok_tail; files_of "$B" '[]'; run ready --pr 'octo#42' --reviewer octocat
+ok_tail; files_of "$B" '[]'; run ready --pr 'octo#42' --approver octocat
 check "a commit with no files is not a code commit" 0 "o.verdict === 'ready' && o.target === '$A'"
 
-ok_head; reviews ""; run ready --pr 'octo#42' --reviewer octocat
+ok_head; reviews ""; run ready --pr 'octo#42' --approver octocat
 check "no approval → wait" 0 "o.verdict === 'wait' && o.checks.approval.ok === false && o.reasons[0] === 'octocat has not approved'"
 
-ok_head; reviews "$(rv hubot APPROVED $A)"; run ready --pr 'octo#42' --reviewer octocat
+ok_head; reviews "$(rv hubot APPROVED $A)"; run ready --pr 'octo#42' --approver octocat
 check "an approval by someone else does not count" 0 "o.verdict === 'wait'"
 
-ok_head; reviews "$(rv octocat DISMISSED $A)"; run ready --pr 'octo#42' --reviewer octocat
+ok_head; reviews "$(rv octocat DISMISSED $A)"; run ready --pr 'octo#42' --approver octocat
 check "a dismissed approval → wait" 0 "o.verdict === 'wait' && o.checks.approval.review_state === 'DISMISSED' && /dismissed/.test(o.reasons[0])"
 
-ok_head; reviews "$(rv octocat APPROVED $A),$(rv octocat DISMISSED $A)"; run ready --pr 'octo#42' --reviewer octocat
+ok_head; reviews "$(rv octocat APPROVED $A),$(rv octocat DISMISSED $A)"; run ready --pr 'octo#42' --approver octocat
 check "a later DISMISSED review cancels the approval" 0 "o.verdict === 'wait' && o.checks.approval.ok === false"
 
-ok_head; reviews "$(rv octocat APPROVED $A 11),$(rv octocat CHANGES_REQUESTED $A 12)"; run ready --pr 'octo#42' --reviewer octocat
+ok_head; reviews "$(rv octocat APPROVED $A 11),$(rv octocat CHANGES_REQUESTED $A 12)"; run ready --pr 'octo#42' --approver octocat
 check "a later CHANGES_REQUESTED from the reviewer cancels the approval → blocked" 0 \
   "o.verdict === 'blocked' && o.checks.approval.ok === false && o.checks.changes_requested.by.map((b) => b.login).join() === 'octocat'"
 
-ok_head; reviews "$(rv octocat CHANGES_REQUESTED $A),$(rv octocat APPROVED $A)"; run ready --pr 'octo#42' --reviewer octocat
+ok_head; reviews "$(rv octocat CHANGES_REQUESTED $A),$(rv octocat APPROVED $A)"; run ready --pr 'octo#42' --approver octocat
 check "a re-approval after requesting changes → ready" 0 "o.verdict === 'ready' && o.checks.changes_requested.ok === true"
 
-ok_head; reviews "$(rv octocat APPROVED $A),$(rv octocat COMMENTED $A)"; run ready --pr 'octo#42' --reviewer octocat
+ok_head; reviews "$(rv octocat APPROVED $A),$(rv octocat COMMENTED $A)"; run ready --pr 'octo#42' --approver octocat
 check "a later COMMENTED review keeps the approval" 0 "o.verdict === 'ready'"
 
-ok_head; reviews "$(rv octocat APPROVED $D)"; run ready --pr 'octo#42' --reviewer octocat
+ok_head; reviews "$(rv octocat APPROVED $D)"; run ready --pr 'octo#42' --approver octocat
 check "an approval on a commit no longer in the PR (force-push) → wait, saying so" 0 \
   "o.verdict === 'wait' && o.checks.approval.ok === false && o.reasons[0] === 'octocat\'s approval is on a commit no longer in the PR (dddddddd)'"
 
-ok_head; checks failed; run ready --pr 'octo#42' --reviewer octocat
+ok_head; checks failed; run ready --pr 'octo#42' --approver octocat
 check "failed checks → blocked" 0 "o.verdict === 'blocked' && o.checks.ci.ok === false && o.reasons.includes('checks at the head are failed')"
 
-ok_head; checks pending; run ready --pr 'octo#42' --reviewer octocat
+ok_head; checks pending; run ready --pr 'octo#42' --approver octocat
 check "pending checks → wait" 0 "o.verdict === 'wait' && o.checks.ci.state === 'pending'"
 
-ok_head; checks none; run ready --pr 'octo#42' --reviewer octocat
+ok_head; checks none; run ready --pr 'octo#42' --approver octocat
 check "no checks at the head → blocked" 0 "o.verdict === 'blocked'"
 
-ok_head; checks incomplete; run ready --pr 'octo#42' --reviewer octocat
+ok_head; checks incomplete; run ready --pr 'octo#42' --approver octocat
 check "canceled checks → blocked" 0 "o.verdict === 'blocked'"
 
-ok_head; checks bogus; run ready --pr 'octo#42' --reviewer octocat
+ok_head; checks bogus; run ready --pr 'octo#42' --approver octocat
 check "an unknown checks state → exit 2" 2 "/unknown state/.test(o.error) && o.verdict === undefined"
 
-ok_head; threads "$(thr true false true)"; run ready --pr 'octo#42' --reviewer octocat
+ok_head; threads "$(thr true false true)"; run ready --pr 'octo#42' --approver octocat
 check "an unresolved thread → blocked" 0 \
   "o.verdict === 'blocked' && o.checks.threads.ok === false && o.checks.threads.unresolved === 1 && o.reasons.includes('unresolved threads')"
 
-ok_head; threads "$(thr true true)"; run ready --pr 'octo#42' --reviewer octocat
+ok_head; threads "$(thr true true)"; run ready --pr 'octo#42' --approver octocat
 check "resolved threads → ready" 0 "o.verdict === 'ready' && o.checks.threads.ok === true && o.checks.threads.unresolved === 0"
 
-ok_head; threads "$(MORE=true thr true)" "$(thr false)"; run ready --pr 'octo#42' --reviewer octocat
+ok_head; threads "$(MORE=true thr true)" "$(thr false)"; run ready --pr 'octo#42' --approver octocat
 check "an unresolved thread on the second page → blocked" 0 "o.verdict === 'blocked' && o.checks.threads.unresolved === 1"
 calls | grep -q '"-f","after=cur1"' && pass "the second threads page passes the cursor" || fail "the second threads page passes the cursor — $(calls)"
 
-ok_head; threads '{"errors":[{"message":"bad field"}]}'; run ready --pr 'octo#42' --reviewer octocat
+ok_head; threads '{"errors":[{"message":"bad field"}]}'; run ready --pr 'octo#42' --approver octocat
 check "a GraphQL error → exit 2 naming it" 2 "/bad field/.test(o.error) && o.verdict === undefined"
 
-ok_head; threads '{"data":{"repository":{"pullRequest":null}}}'; run ready --pr 'octo#42' --reviewer octocat
+ok_head; threads '{"data":{"repository":{"pullRequest":null}}}'; run ready --pr 'octo#42' --approver octocat
 check "a missing pullRequest in GraphQL → exit 2" 2 "/review threads/.test(o.error)"
 
-ok_head; reviews "$(rv octocat APPROVED $A),$(rv hubot CHANGES_REQUESTED $A 21)"; run ready --pr 'octo#42' --reviewer octocat
+ok_head; reviews "$(rv octocat APPROVED $A),$(rv hubot CHANGES_REQUESTED $A 21)"; run ready --pr 'octo#42' --approver octocat
 check "changes requested by any reviewer → blocked" 0 "o.verdict === 'blocked' && o.checks.changes_requested.by.map((b) => b.login).join() === 'hubot'"
 
 ok_tail; reviews "$(rv octocat APPROVED $B),$(rv hubot CHANGES_REQUESTED $A 21),$(rv Copilot COMMENTED $B 22),$(rv hubot CHANGES_REQUESTED $B 23),$(rv mona CHANGES_REQUESTED $A 24)"
-run ready --pr 'octo#42' --reviewer octocat
+run ready --pr 'octo#42' --approver octocat
 check "changes_requested names each reviewer's decisive review id and commit" 0 \
   "JSON.stringify(o.checks.changes_requested) === JSON.stringify({ ok: false, by: [{ login: 'hubot', review_id: 23, commit_id: '$B' }, { login: 'mona', review_id: 24, commit_id: '$A' }] }) && o.reasons.includes('changes requested by hubot, mona')"
 
-ok_head; reviews "$(rv octocat APPROVED $A),$(rv hubot CHANGES_REQUESTED $A),$(rv hubot APPROVED $A)"; run ready --pr 'octo#42' --reviewer octocat
+ok_head; reviews "$(rv octocat APPROVED $A),$(rv hubot CHANGES_REQUESTED $A),$(rv hubot APPROVED $A)"; run ready --pr 'octo#42' --approver octocat
 check "a reviewer who approved after requesting changes no longer blocks" 0 "o.verdict === 'ready'"
 
-ok_head; pr OPEN "$A" true; run ready --pr 'octo#42' --reviewer octocat
+ok_head; pr OPEN "$A" true; run ready --pr 'octo#42' --approver octocat
 check "a draft → blocked" 0 "o.verdict === 'blocked' && o.reasons.includes('PR is a draft') && o.checks.state.draft === true"
 
-ok_head; pr MERGED "$A"; run ready --pr 'octo#42' --reviewer octocat
+ok_head; pr MERGED "$A"; run ready --pr 'octo#42' --approver octocat
 check "a merged PR → blocked" 0 "o.verdict === 'blocked' && o.checks.state.state === 'MERGED' && o.reasons.includes('PR is merged') && o.target === null"
 
-ok_head; pr CLOSED "$A"; run ready --pr 'octo#42' --reviewer octocat
+ok_head; pr CLOSED "$A"; run ready --pr 'octo#42' --approver octocat
 check "a closed PR → blocked" 0 "o.verdict === 'blocked' && o.reasons.includes('PR is closed')"
 
-ok_head; pr OPEN "$A" false MERGEABLE BEHIND; run ready --pr 'octo#42' --reviewer octocat
+ok_head; pr OPEN "$A" false MERGEABLE BEHIND; run ready --pr 'octo#42' --approver octocat
 check "a branch behind its base (BEHIND) → blocked need_rebase" 0 \
   "o.verdict === 'blocked' && o.checks.mergeable.ok === false && o.reasons.includes('branch is not mergeable: need_rebase')"
 
-ok_head; pr OPEN "$A" false CONFLICTING DIRTY; run ready --pr 'octo#42' --reviewer octocat
+ok_head; pr OPEN "$A" false CONFLICTING DIRTY; run ready --pr 'octo#42' --approver octocat
 check "conflicts (CONFLICTING) → blocked" 0 "o.verdict === 'blocked' && o.reasons.includes('branch is not mergeable: conflicts')"
 
-ok_head; pr OPEN "$A" false MERGEABLE DIRTY; run ready --pr 'octo#42' --reviewer octocat
+ok_head; pr OPEN "$A" false MERGEABLE DIRTY; run ready --pr 'octo#42' --approver octocat
 check "a DIRTY merge state → blocked conflicts" 0 "o.verdict === 'blocked' && o.reasons.includes('branch is not mergeable: conflicts')"
 
-ok_head; pr OPEN "$A" false UNKNOWN UNKNOWN; run ready --pr 'octo#42' --reviewer octocat
+ok_head; pr OPEN "$A" false UNKNOWN UNKNOWN; run ready --pr 'octo#42' --approver octocat
 check "mergeability still computing (UNKNOWN) → wait" 0 "o.verdict === 'wait' && o.checks.mergeable.ok === false && o.checks.mergeable.mergeable === 'UNKNOWN'"
 
-ok_head; pr OPEN "$A" false MERGEABLE BLOCKED; run ready --pr 'octo#42' --reviewer octocat
+ok_head; pr OPEN "$A" false MERGEABLE BLOCKED; run ready --pr 'octo#42' --approver octocat
 check "a BLOCKED merge state alone (branch protection) does not block the gate" 0 "o.verdict === 'ready' && o.checks.mergeable.merge_state === 'BLOCKED'"
 
-ok_head; other 43 OPEN; run ready --pr 'octo#42' --reviewer octocat --after 'octo#43'
+ok_head; other 43 OPEN; run ready --pr 'octo#42' --approver octocat --after 'octo#43'
 check "an unmerged --after → hold" 0 \
   "o.verdict === 'hold' && o.checks.after[0].pr === 'octo#43' && o.checks.after[0].ok === false && o.reasons[0] === 'octo#43 is open, not merged'"
 
-ok_head; other 43 MERGED; other 44 MERGED; run ready --pr 'octo#42' --reviewer octocat --after 'octo#43' --after 'octo#44'
+ok_head; other 43 MERGED; other 44 MERGED; run ready --pr 'octo#42' --approver octocat --after 'octo#43' --after 'octo#44'
 check "every --after merged → ready" 0 "o.verdict === 'ready' && o.checks.after.length === 2"
 
-ok_head; checks failed; other 43 OPEN; run ready --pr 'octo#42' --reviewer octocat --after 'octo#43'
+ok_head; checks failed; other 43 OPEN; run ready --pr 'octo#42' --approver octocat --after 'octo#43'
 check "blocked outranks hold" 0 "o.verdict === 'blocked'"
 
-ok_head; reviews ""; other 43 CLOSED; run ready --pr 'octo#42' --reviewer octocat --after 'octo#43'
+ok_head; reviews ""; other 43 CLOSED; run ready --pr 'octo#42' --approver octocat --after 'octo#43'
 check "hold outranks wait" 0 "o.verdict === 'hold'"
 
-ok_head; run ready --pr 'octo#42' --reviewer octocat --after 'octo!43'
+ok_head; run ready --pr 'octo#42' --approver octocat --after 'octo!43'
 check "a malformed --after → exit 2" 2 "/--after/.test(o.error)"
 
 ok_head; : > "$CASE/fx/routes"; route '^pr view 42 ' SLEEP:10
-start=$SECONDS; run ready --pr 'octo#42' --reviewer octocat
+start=$SECONDS; run ready --pr 'octo#42' --approver octocat
 [ $((SECONDS - start)) -lt 8 ] || fail "gh timeout is bounded"
 check "a gh timeout → exit 2, never ready" 2 "/timed out/.test(o.error) && o.verdict === undefined"
 
 ok_head; : > "$CASE/fx/routes"; route '^pr view 42 ' EXIT:1
-run ready --pr 'octo#42' --reviewer octocat
+run ready --pr 'octo#42' --approver octocat
 check "a gh failure → exit 2" 2 "/failed/.test(o.error)"
 
 ok_head; : > "$CASE/fx/routes"; route '^pr view 42 ' RATE
-run ready --pr 'octo#42' --reviewer octocat
+run ready --pr 'octo#42' --approver octocat
 check "a rate limit → exit 2 naming it" 2 "/rate limit/.test(o.error) && o.verdict === undefined"
 
-ok_head; route "^pr view 42 -R $REPO --json number," '{"number":42}'; run ready --pr 'octo#42' --reviewer octocat
+ok_head; route "^pr view 42 -R $REPO --json number," '{"number":42}'; run ready --pr 'octo#42' --approver octocat
 check "a PR view without state or head → exit 2" 2 "/no state, head or base/.test(o.error)"
 
-ok_head; pr OPEN "$A" false MERGEABLE CLEAN ""; run ready --pr 'octo#42' --reviewer octocat
+ok_head; pr OPEN "$A" false MERGEABLE CLEAN ""; run ready --pr 'octo#42' --approver octocat
 check "a PR view without a base → exit 2" 2 "/no state, head or base/.test(o.error) && o.verdict === undefined"
 
-ok_head; pr OPEN "$A" false MERGEABLE CLEAN release/2.x; run ready --pr 'octo#42' --reviewer octocat
+ok_head; pr OPEN "$A" false MERGEABLE CLEAN release/2.x; run ready --pr 'octo#42' --approver octocat
 check "ready reports the PR's base branch" 0 "o.verdict === 'ready' && o.base === 'release/2.x'"
 
-ok_head; pr MERGED "$A" false MERGEABLE CLEAN release/2.x; run ready --pr 'octo#42' --reviewer octocat
+ok_head; pr MERGED "$A" false MERGEABLE CLEAN release/2.x; run ready --pr 'octo#42' --approver octocat
 check "a closed or merged PR still reports its base" 0 "o.verdict === 'blocked' && o.base === 'release/2.x'"
 
-ok_head; route "^api $P/commits --paginate --slurp\$" HTTP:404; run ready --pr 'octo#42' --reviewer octocat
+ok_head; route "^api $P/commits --paginate --slurp\$" HTTP:404; run ready --pr 'octo#42' --approver octocat
 check "an unreadable commit list → exit 2" 2 "/failed/.test(o.error) && o.verdict === undefined"
 
-ok_head; commits "$(c $B)"; run ready --pr 'octo#42' --reviewer octocat
+ok_head; commits "$(c $B)"; run ready --pr 'octo#42' --approver octocat
 check "a commit list that does not end at the head (250 cap) → exit 2" 2 "/does not end at its head/.test(o.error)"
 
-ok_head; route "^api repos/$REPO/commits/$A\$" HTTP:500; run ready --pr 'octo#42' --reviewer octocat
+ok_head; route "^api repos/$REPO/commits/$A\$" HTTP:500; run ready --pr 'octo#42' --approver octocat
 check "an unreadable commit → exit 2, never ready" 2 "/failed/.test(o.error) && o.verdict === undefined"
 
-ok_head; route "^api repos/$REPO/commits/$A\$" "{\"sha\":\"$A\"}"; run ready --pr 'octo#42' --reviewer octocat
+ok_head; route "^api repos/$REPO/commits/$A\$" "{\"sha\":\"$A\"}"; run ready --pr 'octo#42' --approver octocat
 check "a commit without a file list → exit 2" 2 "/no file list/.test(o.error)"
 
-ok_head; route "^api $P/reviews --paginate --slurp\$" RATE; run ready --pr 'octo#42' --reviewer octocat
+ok_head; route "^api $P/reviews --paginate --slurp\$" RATE; run ready --pr 'octo#42' --approver octocat
 check "an unreadable review list → exit 2" 2 "/rate limit/.test(o.error) && o.verdict === undefined"
 
-ok_head; route '^api graphql .*reviewThreads' EXIT:1; run ready --pr 'octo#42' --reviewer octocat
+ok_head; route '^api graphql .*reviewThreads' EXIT:1; run ready --pr 'octo#42' --approver octocat
 check "an unreadable thread list → exit 2" 2 "/failed/.test(o.error) && o.verdict === undefined"
 
-ok_head; rm "$CASE/fx/checks.json"; run ready --pr 'octo#42' --reviewer octocat
+ok_head; rm "$CASE/fx/checks.json"; run ready --pr 'octo#42' --approver octocat
 check "a pr-checks error → exit 2" 2 "/checks/.test(o.error) && o.verdict === undefined"
 
-ok_head; rm "$CASE/sdlc/.claude-plugin/plugin.json"; run ready --pr 'octo#42' --reviewer octocat
+ok_head; rm "$CASE/sdlc/.claude-plugin/plugin.json"; run ready --pr 'octo#42' --approver octocat
 check "no sdlc plugin → exit 2" 2 "/sdlc plugin not found/.test(o.error)"
 
-ok_head; run ready --pr 'zz#42' --reviewer octocat
+ok_head; run ready --pr 'zz#42' --approver octocat
 check "an unknown project → exit 2" 2 "/zz/.test(o.error)"
 
-ok_head; run ready --pr 'octo!42' --reviewer octocat
+ok_head; run ready --pr 'octo!42' --approver octocat
 check "a project!n --pr → exit 2" 2 "/--pr must look like <project>#<n>/.test(o.error)"
 
-ok_head; run ready --pr '42' --reviewer octocat
+ok_head; run ready --pr '42' --approver octocat
 check "a malformed --pr → exit 2" 2 "/--pr/.test(o.error)"
 
-ok_head; run ready --pr 'octo#42'
-check "a missing --reviewer → exit 2" 2 "/reviewer/.test(o.error)"
+# sdlc's merge readiness is the gate; no approval unless --approver opts in
+mr() { printf '%s' "$1" > "$CASE/fx/mr.json"; }
+ok_head; reviews ""; run ready --pr 'octo#42'
+check "a self-authored PR with no approval is ready when merge-ready passes" 0 \
+  "o.verdict === 'ready' && !('approval' in o.checks) && o.checks.sdlc.ok === true && /--match-head-commit $A/.test(o.checks.sdlc.merge_command)"
+grep -q '"argv":\["merge-ready","--pr","42"\]' "$CASE/fx/checks-calls.log" && grep -q "\"repo\":\"$REPO\"" "$CASE/fx/checks-calls.log" \
+  && pass "merge-ready runs from the project checkout with GH_REPO" || fail "merge-ready call — $(cat "$CASE/fx/checks-calls.log")"
 
-ok_head; run ready --mr 'octo#42' --reviewer octocat
+ok_head; reviews ""; run ready --pr 'octo#42' --approver monalisa
+check "an --approver who authored the PR → blocked, saying GitHub refuses self-approval" 0 \
+  "o.verdict === 'blocked' && o.checks.approval.ok === false && /authored the PR.*self-approval/.test(o.reasons[0])"
+
+ok_head; reviews "$(rv Copilot CHANGES_REQUESTED $A 41)"; run ready --pr 'octo#42'
+check "CHANGES_REQUESTED blocks without an approver" 0 "o.verdict === 'blocked' && o.checks.changes_requested.by[0].login === 'Copilot'"
+grep -q merge-ready "$CASE/fx/checks-calls.log" && fail "merge-ready runs only when herd's own checks pass" || pass "merge-ready runs only when herd's own checks pass"
+
+ok_head; mr "{\"ready\":false,\"head\":\"$A\",\"reasons\":[\"Gate 2 has not run on this PR\",\"gate1: Gate 1 round 3 is open, not locked or overridden\"]}"; run ready --pr 'octo#42'
+check "merge-ready's Gate 2 and script reasons → blocked as sdlc: <reason>" 0 \
+  "o.verdict === 'blocked' && o.reasons.join('|') === 'sdlc: Gate 2 has not run on this PR|sdlc: gate1: Gate 1 round 3 is open, not locked or overridden'"
+
+ok_head; mr "{\"ready\":false,\"head\":\"$A\",\"reasons\":[\"mergeStateStatus is BLOCKED, not CLEAN\"]}"; mq no; run ready --pr 'octo#42'
+check "merge-ready's BLOCKED merge state → blocked as merge state is BLOCKED" 0 "o.verdict === 'blocked' && o.reasons[0] === 'merge state is BLOCKED'"
+
+ok_head; mr "{\"ready\":false,\"head\":\"$A\",\"reasons\":[\"mergeStateStatus is UNKNOWN, not CLEAN\"]}"; run ready --pr 'octo#42'
+check "merge-ready's UNKNOWN merge state → wait" 0 "o.verdict === 'wait' && /still computing/.test(o.reasons[0])"
+
+ok_head; mr "{\"ready\":true,\"head\":\"$B\",\"reasons\":[]}"; run ready --pr 'octo#42'
+check "a head that moved while merge-ready judged it → wait" 0 "o.verdict === 'wait' && /head moved/.test(o.reasons[0])"
+
+ok_head; mr "{\"ready\":false,\"head\":\"$A\",\"reasons\":[\"mergeStateStatus is BLOCKED, not CLEAN\"]}"; mq yes; run ready --pr 'octo#42'
+check "merge-ready's BLOCKED on a merge-queue base still escalates (herd does not enqueue past it)" 0 "o.verdict === 'blocked' && o.reasons[0] === 'merge state is BLOCKED'"
+
+ok_head; mr "{\"ready\":false,\"head\":\"$A\",\"reasons\":[\"mergeStateStatus is DIRTY, not CLEAN\"]}"; run ready --pr 'octo#42'
+check "merge-ready's DIRTY routes like herd's conflicts" 0 "o.verdict === 'blocked' && o.reasons[0] === 'branch is not mergeable: conflicts'"
+
+ok_head; merge_put '{"merged":true,"sha":"'"$C"'"}'; mr '{"error":"PR #42 head moved to bbbbbbbb while it was judged; run again"}'; run merge --pr 'octo#42' --sha "$A"
+check "a push while merge's merge-ready judges → refused with a head reason herd retries" 0 "o.result === 'refused' && /^head moved/.test(o.reason)"
+
+ok_head; mr "{\"ready\":false,\"head\":\"$A\",\"reasons\":[\"mergeStateStatus is BEHIND, not CLEAN\"]}"; run ready --pr 'octo#42'
+check "merge-ready's BEHIND routes like herd's need_rebase" 0 "o.verdict === 'blocked' && o.reasons[0] === 'branch is not mergeable: need_rebase'"
+
+ok_head; mr "{\"ready\":false,\"head\":\"$A\",\"reasons\":[\"required: not SUCCESS: build: SKIPPED\"]}"; run ready --pr 'octo#42'
+check "merge-ready's required-check reason is its own reason, not a Gate 2 one" 0 "o.verdict === 'blocked' && o.reasons[0] === 'sdlc required checks: not SUCCESS: build: SKIPPED'"
+
+ok_head; mr '{"error":"PR #42 head moved to bbbbbbbb while it was judged; run again"}'; run ready --pr 'octo#42'
+check "a push while merge-ready judges → wait, not an error" 0 "o.verdict === 'wait' && /head moved/.test(o.reasons[0])"
+
+ok_head; mr '{"error":"stub: gh failed"}'; run ready --pr 'octo#42'
+check "a merge-ready error → exit 2, never a verdict" 2 "/merge-ready failed: stub: gh failed/.test(o.error)"
+
+ok_head; pr OPEN "$A" true; merge_put '{"merged":true,"sha":"'"$C"'"}'; run merge --pr 'octo#42' --sha "$A"
+check "a draft is never merged" 0 "o.result === 'refused' && o.verdict === 'blocked' && /draft/.test(o.reason)"
+
+ok_head; merge_put '{"merged":true,"sha":"'"$C"'"}'; mr "{\"ready\":true,\"head\":\"$B\",\"reasons\":[]}"; run merge --pr 'octo#42' --sha "$A"
+check "merge refuses when merge-ready judged another head" 0 "o.result === 'refused' && /^head moved/.test(o.reason)"
+
+ok_head; merge_put '{"merged":true,"sha":"'"$C"'"}'; mr "{\"ready\":false,\"head\":\"$A\",\"reasons\":[\"the code changed since Gate 2 run 2 passed at bbbbbbbb; run it again\"]}"
+run merge --pr 'octo#42' --sha "$A"
+check "merge refuses when merge-ready says no" 0 "o.result === 'refused' && o.verdict === 'blocked' && /sdlc: the code changed since Gate 2/.test(o.reason)"
+
+ok_head; run ready --mr 'octo#42' --approver octocat
 check "the old --mr flag → exit 2" 2 "/unknown option --mr/.test(o.error)"
 
 # replay: a synthetic octo#42 — code C3 after a changes-requested round, octocat re-approved review record C4,
@@ -358,7 +424,7 @@ cat > "$CASE/fx/routes" <<ROUTES
 ^api repos/$REPO/commits/$C4\$	commit-$C4.json
 ^api repos/$REPO/commits/$C3\$	commit-$C3.json
 ROUTES
-run ready --pr 'octo#42' --reviewer octocat
+run ready --pr 'octo#42' --approver octocat
 check "replay of a synthetic octo#42 → ready on C3, approved at C4" 0 \
   "o.verdict === 'ready' && o.base === 'main' && o.target === '$C3' && o.head === '$C5' && o.checks.approval.commit === '$C4' && o.checks.changes_requested.by.length === 0"
 unrouted && pass "the replay reads no commit older than the target" || fail "the replay reads no commit older than the target — $(cat "$CASE/fx/gh-unrouted.log")"
@@ -367,12 +433,12 @@ unrouted && pass "the replay reads no commit older than the target" || fail "the
 MERGED_SHA=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
 ok_head; merge_put "{\"merged\":true,\"sha\":\"$MERGED_SHA\",\"message\":\"Pull Request successfully merged\"}"
 merged_view "{\"mergeCommit\":{\"oid\":\"$D\"}}"
-run merge --pr 'octo#42' --reviewer octocat --sha "$A"
+run merge --pr 'octo#42' --approver octocat --sha "$A"
 check "merge at the ready head → merged, merge commit from gh pr view" 0 "o.result === 'merged' && o.merge_commit_sha === '$D' && o.sha === '$A' && o.base === 'main'"
 
 ok_head; pr OPEN "$A" false MERGEABLE CLEAN release/2.x
 merge_put "{\"merged\":true,\"sha\":\"$MERGED_SHA\"}"; merged_view "{\"mergeCommit\":{\"oid\":\"$D\"}}"
-run merge --pr 'octo#42' --reviewer octocat --sha "$A"
+run merge --pr 'octo#42' --approver octocat --sha "$A"
 check "merge reports the PR's base branch" 0 "o.result === 'merged' && o.base === 'release/2.x'"
 put="$(calls | grep '"PUT"')"
 grep -q "\"sha=$A\"" <<<"$put" && grep -q '"merge_method=squash"' <<<"$put" \
@@ -380,34 +446,34 @@ grep -q "\"sha=$A\"" <<<"$put" && grep -q '"merge_method=squash"' <<<"$put" \
 
 ok_head; sed -i.bak 's/"merge_method":"squash"/"merge_method":"rebase"/' "$CASE/config.json"
 merge_put "{\"merged\":true,\"sha\":\"$MERGED_SHA\"}"; merged_view "{\"mergeCommit\":{\"oid\":\"$D\"}}"
-run merge --pr 'octo#42' --reviewer octocat --sha "$A"
+run merge --pr 'octo#42' --approver octocat --sha "$A"
 calls | grep '"PUT"' | grep -q '"merge_method=rebase"' && pass "merge_method follows the config" || fail "merge_method follows the config — $(calls)"
 
 ok_head; merge_put "{\"merged\":true,\"sha\":\"$MERGED_SHA\"}"; merged_view EXIT:1
-run merge --pr 'octo#42' --reviewer octocat --sha "$A"
+run merge --pr 'octo#42' --approver octocat --sha "$A"
 check "an unreadable follow-up view falls back to the PUT's merge sha" 0 "o.result === 'merged' && o.merge_commit_sha === '$MERGED_SHA'"
 
 ok_head; merge_put '{"merged":true}'; merged_view EXIT:1
-run merge --pr 'octo#42' --reviewer octocat --sha "$A"
+run merge --pr 'octo#42' --approver octocat --sha "$A"
 check "merged with no readable merge commit → exit 2" 2 "/merged, but/.test(o.error)"
 
 ok_head; merge_put HTTP:409
-run merge --pr 'octo#42' --reviewer octocat --sha "$A"
+run merge --pr 'octo#42' --approver octocat --sha "$A"
 check "a 409 from the merge → refused, head moved" 0 "o.result === 'refused' && /head moved/.test(o.reason)"
 
 ok_head; merge_put '{"merged":true}'
-run merge --pr 'octo#42' --reviewer octocat --sha "$C"
-check "a --sha that is not the head → refused" 0 "o.result === 'refused' && /head is $A/.test(o.reason)"
+run merge --pr 'octo#42' --approver octocat --sha "$C"
+check "a --sha that is not the head → refused" 0 "o.result === 'refused' && /^head moved .*now $A/.test(o.reason)"
 [ "$(writes)" = 0 ] && pass "no merge call when the SHA differs" || fail "no merge call when the SHA differs — $(calls)"
 
 ok_head; reviews ""; merge_put '{"merged":true}'
-run merge --pr 'octo#42' --reviewer octocat --sha "$A"
+run merge --pr 'octo#42' --approver octocat --sha "$A"
 check "merge when not ready → refused with the verdict" 0 "o.result === 'refused' && o.verdict === 'wait' && /has not approved/.test(o.reason) && o.base === 'main'"
 [ "$(writes)" = 0 ] && pass "no merge call when not ready" || fail "no merge call when not ready — $(calls)"
 
 ok_head; merge_put 'HTTPF:405:{"message":"Repository rule violations found"}'; mq yes
 route "^pr merge 42 " '{}'
-run merge --pr 'octo#42' --reviewer octocat --sha "$A"
+run merge --pr 'octo#42' --approver octocat --sha "$A"
 check "a 405 on a base with a merge queue → queued, whatever the message says" 0 "o.result === 'queued' && o.merge_commit_sha === undefined"
 calls | grep 'mergeQueue' | grep -q '"-f","branch=main"' && calls | grep 'mergeQueue' | grep -q '"-f","owner=octo-org"' \
   && pass "the merge-queue check asks about the PR's base branch" || fail "the merge-queue check asks about the PR's base branch — $(calls)"
@@ -416,52 +482,52 @@ calls | grep '"merge","42"' | grep -q "\"--auto\",\"--match-head-commit\",\"$A\"
 
 ok_head; merge_put 'HTTPF:405:{"message":"Changes must be made through the merge queue"}'; mq yes
 route "^pr merge 42 " 'ERRF:1:GraphQL: Auto merge is not allowed for this repository (enablePullRequestAutoMerge)'
-run merge --pr 'octo#42' --reviewer octocat --sha "$A"
+run merge --pr 'octo#42' --approver octocat --sha "$A"
 check "a failed merge-queue enqueue → refused with gh's message" 0 "o.result === 'refused' && /merge queue/.test(o.reason) && /Auto merge is not allowed/.test(o.reason)"
 
 ok_head; merge_put 'HTTPF:405:{"message":"Changes must be made through the merge queue"}'; mq yes
 route "^pr merge 42 " RATE
-run merge --pr 'octo#42' --reviewer octocat --sha "$A"
+run merge --pr 'octo#42' --approver octocat --sha "$A"
 check "a rate-limited merge-queue enqueue → exit 2" 2 "/rate limit/.test(o.error)"
 
 ok_head; merge_put 'HTTPF:405:{"message":"Required status check \"test\" is expected."}'; mq no
-run merge --pr 'octo#42' --reviewer octocat --sha "$A"
+run merge --pr 'octo#42' --approver octocat --sha "$A"
 check "another 405 → refused with GitHub's message" 0 "o.result === 'refused' && /405/.test(o.reason) && /Required status check/.test(o.reason)"
 calls | grep -q '"merge","42"' && fail "no enqueue for a 405 on a base without a merge queue" || pass "no enqueue for a 405 on a base without a merge queue"
 
 ok_head; merge_put 'HTTPF:405:{"message":"Changes must be made through the merge queue"}'; mq no
-run merge --pr 'octo#42' --reviewer octocat --sha "$A"
+run merge --pr 'octo#42' --approver octocat --sha "$A"
 check "a 405 that names a merge queue on a base without one → refused, not guessed" 0 "o.result === 'refused' && /HTTP 405/.test(o.reason)"
 
 ok_head; pr OPEN "$A" false MERGEABLE CLEAN release/2.x; merge_put 'HTTPF:405:{"message":"x"}'; mq yes; route "^pr merge 42 " '{}'
-run merge --pr 'octo#42' --reviewer octocat --sha "$A"
+run merge --pr 'octo#42' --approver octocat --sha "$A"
 check "the merge-queue check follows a non-main base" 0 "o.result === 'queued' && o.base === 'release/2.x'"
 calls | grep 'mergeQueue' | grep -q '"-f","branch=release/2.x"' && pass "the merge-queue check names release/2.x" || fail "the merge-queue check names release/2.x — $(calls)"
 
 for bad in EXIT:1 RATE '{"errors":[{"message":"Field mergeQueue does not exist"}]}' '{"data":{"repository":null}}'; do
   ok_head; merge_put 'HTTPF:405:{"message":"Changes must be made through the merge queue"}'; mq "$bad"; route "^pr merge 42 " '{}'
-  run merge --pr 'octo#42' --reviewer octocat --sha "$A"
+  run merge --pr 'octo#42' --approver octocat --sha "$A"
   check "an unreadable merge-queue check ($bad) → exit 2, never queued or refused" 2 "typeof o.error === 'string' && !/non-JSON/.test(o.error) && o.result === undefined"
   calls | grep -q '"merge","42"' && fail "no enqueue when the merge-queue check fails ($bad)" || pass "no enqueue when the merge-queue check fails ($bad)"
 done
 
 ok_head; merge_put 'HTTPF:422:{"message":"Merge method squash is not allowed on this repository"}'
-run merge --pr 'octo#42' --reviewer octocat --sha "$A"
+run merge --pr 'octo#42' --approver octocat --sha "$A"
 check "a 422 → refused with GitHub's message" 0 "o.result === 'refused' && /not allowed/.test(o.reason)"
 
 ok_head; merge_put HTTP:502
-run merge --pr 'octo#42' --reviewer octocat --sha "$A"
+run merge --pr 'octo#42' --approver octocat --sha "$A"
 check "a 5xx from the merge (outcome unknown) → exit 2" 2 "/failed/.test(o.error) && o.result === undefined"
 
 ok_head; merge_put RATE
-run merge --pr 'octo#42' --reviewer octocat --sha "$A"
+run merge --pr 'octo#42' --approver octocat --sha "$A"
 check "a rate-limited merge → exit 2" 2 "/rate limit/.test(o.error) && o.result === undefined"
 
 ok_head; merge_put '{"merged":false,"message":"Pull Request is not mergeable"}'
-run merge --pr 'octo#42' --reviewer octocat --sha "$A"
+run merge --pr 'octo#42' --approver octocat --sha "$A"
 check "a merge reply with merged false → refused" 0 "o.result === 'refused' && /not mergeable/.test(o.reason)"
 
-ok_head; run merge --pr 'octo#42' --reviewer octocat --sha 'not-a-sha'
+ok_head; run merge --pr 'octo#42' --approver octocat --sha 'not-a-sha'
 check "a malformed --sha → exit 2" 2 "/sha/.test(o.error)"
 
 # --- rerequest --------------------------------------------------------------
