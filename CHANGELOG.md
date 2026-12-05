@@ -9,6 +9,13 @@ from the `changelog.d/` fragments: the heading is the marketplace version, and
 **Plugins** lists the plugin versions it bumped. Unreleased work lives in
 `changelog.d/`; never edit this file by hand.
 
+## [1.35.19] — 2026-12-05
+
+**Plugins:** sdlc 1.5.1
+
+### Fixed
+- **sdlc** `pull-request` (and `implement`'s draft PR through it) runs `git push` and each `pr-body.js` command in its own Bash call. Auto mode denied the chained push-and-create with no reason. A skill-structure lint keeps `git push` from being chained with another command.
+
 ## [1.35.18] — 2026-12-05
 
 **Plugins:** live-stock 0.3.2
