@@ -367,7 +367,7 @@ ok_head; mr "{\"ready\":false,\"head\":\"$A\",\"reasons\":[\"Gate 2 has not run 
 check "merge-ready's Gate 2 and script reasons → blocked as sdlc: <reason>" 0 \
   "o.verdict === 'blocked' && o.reasons.join('|') === 'sdlc: Gate 2 has not run on this PR|sdlc: gate1: Gate 1 round 3 is open, not locked or overridden'"
 
-ok_head; mr "{\"ready\":false,\"head\":\"$A\",\"reasons\":[\"mergeStateStatus is BLOCKED, not CLEAN\"]}"; run ready --pr 'octo#42'
+ok_head; mr "{\"ready\":false,\"head\":\"$A\",\"reasons\":[\"mergeStateStatus is BLOCKED, not CLEAN\"]}"; mq no; run ready --pr 'octo#42'
 check "merge-ready's BLOCKED merge state → blocked as merge state is BLOCKED" 0 "o.verdict === 'blocked' && o.reasons[0] === 'merge state is BLOCKED'"
 
 ok_head; mr "{\"ready\":false,\"head\":\"$A\",\"reasons\":[\"mergeStateStatus is UNKNOWN, not CLEAN\"]}"; run ready --pr 'octo#42'
@@ -375,6 +375,18 @@ check "merge-ready's UNKNOWN merge state → wait" 0 "o.verdict === 'wait' && /s
 
 ok_head; mr "{\"ready\":true,\"head\":\"$B\",\"reasons\":[]}"; run ready --pr 'octo#42'
 check "a head that moved while merge-ready judged it → wait" 0 "o.verdict === 'wait' && /head moved/.test(o.reasons[0])"
+
+ok_head; mr "{\"ready\":false,\"head\":\"$A\",\"reasons\":[\"mergeStateStatus is BLOCKED, not CLEAN\"]}"; mq yes; run ready --pr 'octo#42'
+check "merge-ready's BLOCKED on a merge-queue base is dropped, so merge can enqueue" 0 "o.verdict === 'ready'"
+
+ok_head; mr "{\"ready\":false,\"head\":\"$A\",\"reasons\":[\"mergeStateStatus is BEHIND, not CLEAN\"]}"; run ready --pr 'octo#42'
+check "merge-ready's BEHIND routes like herd's need_rebase" 0 "o.verdict === 'blocked' && o.reasons[0] === 'branch is not mergeable: need_rebase'"
+
+ok_head; mr "{\"ready\":false,\"head\":\"$A\",\"reasons\":[\"required: not SUCCESS: build: SKIPPED\"]}"; run ready --pr 'octo#42'
+check "merge-ready's required-check reason is its own reason, not a Gate 2 one" 0 "o.verdict === 'blocked' && o.reasons[0] === 'sdlc required checks: not SUCCESS: build: SKIPPED'"
+
+ok_head; mr '{"error":"PR #42 head moved to bbbbbbbb while it was judged; run again"}'; run ready --pr 'octo#42'
+check "a push while merge-ready judges → wait, not an error" 0 "o.verdict === 'wait' && /head moved/.test(o.reasons[0])"
 
 ok_head; mr '{"error":"stub: gh failed"}'; run ready --pr 'octo#42'
 check "a merge-ready error → exit 2, never a verdict" 2 "/merge-ready failed: stub: gh failed/.test(o.error)"

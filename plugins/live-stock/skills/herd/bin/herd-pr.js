@@ -145,19 +145,29 @@ function ciState(proj, n, head) {
   return out;
 }
 
-// sdlc's merge readiness: exit 0 ready, 1 not ready (both JSON), 2 an error.
+// sdlc's merge readiness: exit 0 ready, 1 not ready (both JSON), 2 an error. A push while it judged is null (wait).
 function mergeReady(proj, n) {
-  const out = prChecks(proj, ['merge-ready', '--pr', String(n)], 'merge-ready', [0, 1], (Number(process.env.SDLC_MERGE_STATE_WAIT_S) || 10) * 1000 + 300000);
+  let out;
+  try {
+    out = prChecks(proj, ['merge-ready', '--pr', String(n)], 'merge-ready', [0, 1], (Number(process.env.SDLC_MERGE_STATE_WAIT_S) || 10) * 1000 + 300000);
+  } catch (e) {
+    if (e instanceof HerdError && /head moved/.test(e.message)) return null;
+    throw e;
+  }
   if (typeof out.ready !== 'boolean' || !Array.isArray(out.reasons)) throw new HerdError('merge-ready returned no ready or reasons');
   return out;
 }
 
-// Each merge-ready reason as herd routes it: [verdict, reason].
-function sdlcReason(reason) {
-  const m = /^mergeStateStatus is ([A-Z_]+)/.exec(reason);
-  if (m && m[1] === 'UNKNOWN') return ['wait', 'GitHub is still computing mergeability'];
-  if (m) return ['blocked', `merge state is ${m[1]}`];
-  return ['blocked', `sdlc: ${reason}`];
+// Each merge-ready reason as herd routes it: [verdict, reason] | null (dropped). BEHIND and DIRTY read like herd's own
+// mergeability; BLOCKED on a base with a merge queue is dropped, so merge can enqueue.
+function sdlcReason(reason, queued) {
+  const m = /^mergeStateStatus is (\S+?),? not CLEAN/.exec(reason);
+  if (!m) return /^required: /.test(reason) ? ['blocked', `sdlc required checks: ${reason.slice(10)}`] : ['blocked', `sdlc: ${reason}`];
+  if (m[1] === 'UNKNOWN') return ['wait', 'GitHub is still computing mergeability'];
+  if (m[1] === 'BEHIND') return ['blocked', 'branch is not mergeable: need_rebase'];
+  if (m[1] === 'DIRTY') return ['blocked', 'branch is not mergeable: conflicts'];
+  if (m[1] === 'BLOCKED' && queued()) return null;
+  return ['blocked', `merge state is ${m[1]}`];
 }
 
 function mergeability(pr) {
@@ -223,10 +233,12 @@ function ready(cfg, opts) {
 
   if (verdict === 'ready') {
     const s = mergeReady(proj, ref.n);
-    checks.sdlc = { ok: s.ready, head: s.head || null, reasons: s.reasons, gate2: s.gate2 || null, merge_command: s.merge_command || null };
-    if (s.head !== pr.headRefOid) flag('wait', `the head moved while sdlc judged it (${String(s.head).slice(0, 8)})`);
-    else for (const r of s.reasons) flag(...sdlcReason(r));
-    if (!s.ready && !s.reasons.length) flag('blocked', 'sdlc: merge-ready said not ready and gave no reason');
+    let queue;
+    const queued = () => (queue ??= hasMergeQueue(proj.repo, pr.baseRefName));
+    checks.sdlc = s && { ok: s.ready, head: s.head || null, reasons: s.reasons, gate2: s.gate2 || null, merge_command: s.merge_command || null };
+    if (!s || s.head !== pr.headRefOid) flag('wait', 'the head moved while sdlc judged it');
+    else for (const r of s.reasons) { const v = sdlcReason(r, queued); if (v) flag(...v); }
+    if (s && !s.ready && !s.reasons.length) flag('blocked', 'sdlc: merge-ready said not ready and gave no reason');
   }
 
   return { verdict, pr: ref.label, base: pr.baseRefName, head: pr.headRefOid, target, checks, reasons };
@@ -274,7 +286,7 @@ function merge(cfg, opts) {
   const r = ready(cfg, opts);
   const out = { pr: r.pr, base: r.base, sha: opts.sha };
   if (r.verdict !== 'ready') return { result: 'refused', ...out, verdict: r.verdict, reason: r.reasons.join('; ') };
-  if (r.head !== opts.sha || r.checks.sdlc.head !== opts.sha) return { result: 'refused', ...out, reason: `head is ${r.head}, not --sha` };
+  if (r.head !== opts.sha || !r.checks.sdlc || r.checks.sdlc.head !== opts.sha) return { result: 'refused', ...out, reason: `head is ${r.head}, not --sha` };
   const ref = parseRef(opts.pr);
   const proj = project(cfg, ref.short);
   let res;

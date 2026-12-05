@@ -8,7 +8,7 @@ Run a work plan's stories as parallel Claude Code lanes on GitHub.
 
 | Skill | Invoke | What it does |
 | - | - | - |
-| [`herd`](skills/herd/README.md) | `/live-stock:herd <run-file>` | Goal-driven conductor: runs GitHub issues or local story codes from a work plan as parallel lanes (one Claude Code session per story in its own herdr pane and git worktree), answers lane gates as you would, merges approved PRs and finishes each story |
+| [`herd`](skills/herd/README.md) | `/live-stock:herd <run-file>` | Goal-driven conductor: runs GitHub issues or local story codes from a work plan as parallel lanes (one Claude Code session per story in its own herdr pane and git worktree), answers lane gates as you would, merges PRs on sdlc's merge readiness and finishes each story |
 
 ## Dependency
 
