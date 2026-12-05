@@ -283,6 +283,7 @@ function merge(cfg, opts) {
   if (!/^[0-9a-f]{40}$/.test(opts.sha || '')) throw new HerdError('--sha must be the full 40-character head SHA');
   const r = ready(cfg, opts);
   const out = { pr: r.pr, base: r.base, sha: opts.sha };
+  if (!r.checks.state.ok) return { result: 'refused', ...out, verdict: r.verdict, reason: r.reasons.join('; ') };
   const moved = r.head !== opts.sha || (r.checks.state.ok && r.checks.sdlc !== undefined && (!r.checks.sdlc || r.checks.sdlc.head !== opts.sha));
   if (moved) return { result: 'refused', ...out, verdict: r.verdict, reason: `head moved from --sha while it was judged (now ${r.head})` };
   if (r.verdict !== 'ready') return { result: 'refused', ...out, verdict: r.verdict, reason: r.reasons.join('; ') };

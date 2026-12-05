@@ -262,9 +262,13 @@ const SHELL_NOT_READY = /not an available shell|canonical mode|wait for the shel
 // takes at most 1024 bytes per line).
 function settingsFile(lane, settings) {
   const dir = path.join(os.homedir(), '.claude', 'herd', 'lane-settings');
-  fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `${lane}.json`);
-  fs.writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`);
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`);
+  } catch (e) {
+    throw new HerdError(`cannot write lane settings ${file}: ${e.message}`);
+  }
   return file;
 }
 

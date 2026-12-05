@@ -221,13 +221,13 @@ The first matching row wins. For `lane_settled`, match on what the lane's last r
 | `lane_blocked` | any | Answer per [references/gate-answers.md](references/gate-answers.md), or escalate |
 | `review_round` | any | Judge convergence from `ledger` (Model routing: Not converging) |
 | `lane_settled` | lane reports Gate 1 review started | State reviewing; answer any gate per gate-answers |
-| `lane_settled` | lane reports Gate 2 passed, or a fix, a merge or a spec gap done | Merge (below), after the "lane finished a fix" row when it also applies |
-| `lane_settled` | lane reports a gate, question or step | Answer per gate-answers; send the next prompt from lane-prompts |
 | `lane_settled` | lane opened a draft PR | Set PR; State unchanged; no announcement and no Merge while it is a draft |
 | `lane_settled` | lane marked its PR ready, or opened it ready | Set PR and `pr-open`; run the plan's `on opening a pull request`; Announcement = `off` when the project is not Slack on, else the report's Slack link; when Announcement is set, Merge (below), else send lane-prompts "post announcement" |
 | `lane_settled` | lane reports an announcement link | Set Announcement; Merge (below) |
 | `lane_settled` | lane reports its announcement could not be posted | Hold "<KEY> announcement not posted" (unparks when the stand-in fills the row's Announcement or clears the Hold; Reconcile then runs Merge); escalate (Escalation message) |
-| `lane_settled` | lane finished a fix | For each entry `c` of `herd-pr.js ready`'s `checks.changes_requested.by` whose findings the fix answers: `herd-pr.js rerequest --pr <row.PR> --user <c.login>`; log `rerequest \| <KEY> \| <c.login> \| after review <c.review_id>` |
+| `lane_settled` | lane finished a fix | For each entry `c` of `herd-pr.js ready`'s `checks.changes_requested.by` whose findings the fix answers: `herd-pr.js rerequest --pr <row.PR> --user <c.login>`; log `rerequest \| <KEY> \| <c.login> \| after review <c.review_id>`; then Merge (below) unless the report holds an open question or gate |
+| `lane_settled` | lane reports Gate 2 passed, a merge or a spec gap done, with no open question or gate | Merge (below) |
+| `lane_settled` | lane reports a gate, question or step | Answer per gate-answers; send the next prompt from lane-prompts |
 | `lane_gone` | row State queued or parked | Ignore |
 | `lane_gone` | otherwise | Adopt (Lane restart) |
 | `agent_new` | not a lane in the run file, and a lane is gone | Reconcile |
@@ -258,7 +258,8 @@ match v.verdict:
   ready if the project is Slack on and row.Announcement is empty or off ->
              if the lane is working or the row has a "<KEY> announcement not posted" Hold: nothing
              else: lane-prompts "post announcement"      # never merge a Slack-on PR without its announcement
-  ready if no "spec-check" or "spec-gap" line names <KEY>, <v.head> and gate2 run <v.checks.sdlc.gate2.run> ->       # a body change re-runs Gate 2
+  ready if a "spec-gap" line names <KEY>, <v.head> and gate2 run <v.checks.sdlc.gate2.run>, and the lane has not reported on it since -> nothing
+  ready if no "spec-check" line names <KEY>, <v.head> and gate2 run <v.checks.sdlc.gate2.run> ->       # a body change re-runs Gate 2
              Spec check (below) at v.head
              if it found a gap: lane-prompts "fix findings" with the gaps as <note>; log "spec-gap | <KEY> | <v.head> | gate2 run <run> | <gaps in one line>"
              else: gh pr comment <n> -R <repo> naming what was checked at <v.head[:8]>; log "spec-check | <KEY> | <v.head> | gate2 run <run>"; Merge again
