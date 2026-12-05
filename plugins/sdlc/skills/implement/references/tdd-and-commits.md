@@ -103,7 +103,7 @@ after each commit:
       invoke skill sdlc:pull-request with $ARGUMENTS = join_nonempty(["--draft", ("--auto" if session.auto else "")], " ")
       session.draft_pr = the draft PR number it reports, else "declined"   # a declined push is never re-asked this run
       continue
-  if session.draft_pr != "declined" and `git push` exits non-zero:
+  if session.draft_pr != "declined" and `git push` exits non-zero:   # its own Bash call, never chained
     ⚠️ Warning — could not push {session.branch}: {first stderr line}; the commit is local only
 ```
 

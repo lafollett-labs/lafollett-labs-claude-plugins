@@ -54,7 +54,7 @@ if session.intent_gate == "(b) manual":
     (no) "Skip the push"
   if no: exit
 
-git push -u origin '{session.branch}'
+git push -u origin '{session.branch}'             # its own Bash call: never chained with &&, ;, || or | to pr-body.js or anything else
 if push fails:
   ❌ Error — git push -u origin {session.branch} rejected
   STOP — print stderr; ask the user to resolve (likely an upstream rewrite or permissions)
@@ -84,7 +84,7 @@ if session.intent_gate == "(b) manual":
   if no: exit
 ```
 
-The vars reach the script through a quoted heredoc; it runs `gh pr create … --body-file -` with the body on stdin, `--assignee @me`, and on a refused reviewer re-creates without `--reviewer`, then adds each reviewer alone:
+Run the push and each `pr-body.js` command in its own Bash call: auto mode denies a compound command such as push && create, with no reason given. The vars reach the script through a quoted heredoc; it runs `gh pr create … --body-file -` with the body on stdin, `--assignee @me`, and on a refused reviewer re-creates without `--reviewer`, then adds each reviewer alone:
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/bin/pr-body.js" create --base '{session.base_branch}' --head '{session.branch}' \
