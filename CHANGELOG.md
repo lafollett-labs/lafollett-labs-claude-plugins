@@ -9,6 +9,14 @@ from the `changelog.d/` fragments: the heading is the marketplace version, and
 **Plugins** lists the plugin versions it bumped. Unreleased work lives in
 `changelog.d/`; never edit this file by hand.
 
+## [1.35.20] — 2026-12-05
+
+**Plugins:** live-stock 0.3.3, sdlc 1.5.2
+
+### Fixed
+- herd's preflight (`herd-env.js check`) now fails when the installed sdlc is older than 1.5.0 and has no `pr-checks.js merge-ready`, which herd's merge gate runs. Before, the run started and every merge was blocked.
+- `pr-checks.js merge-ready` and Gate 2's merge phase count a required check that is SKIPPED or NEUTRAL as passing, as GitHub's branch protection does, and name it in the check's detail. A check that failed, is pending or never reported still blocks.
+
 ## [1.35.19] — 2026-12-05
 
 **Plugins:** sdlc 1.5.1
