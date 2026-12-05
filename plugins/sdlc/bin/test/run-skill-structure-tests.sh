@@ -125,9 +125,14 @@ check_split_push() {  # git push runs alone: auto mode denies a push chained wit
   local f
   while IFS= read -r f; do
     strip_frontmatter "$f" | grep -nE 'git push[^`#]*(&&|\|\||\|[[:space:]]*[[:alnum:]_.$"]|;[[:space:]]*(node|gh|git|npm|bash|sh|cd)[[:space:]])|(&&|\|\||\||;)[[:space:]]*git push' \
-      | sed "s|^|${f#"$1"/}:|"
+      | grep -vE '^[0-9]+:[[:space:]]*\|' | sed "s|^|${f#"$1"/}:|"
+    # a fence holding a git push line and another command line runs as one Bash call
+    strip_frontmatter "$f" | awk -v f="${f#"$1"/}" '
+      /^[[:space:]]*```/ { if (in_f && push && other) print f ":" start ": a fence runs git push with another command"; in_f = !in_f; push = other = 0; start = NR; next }
+      in_f && /^[[:space:]]*git push/ { push = 1; next }
+      in_f && /^[[:space:]]*(node|gh|git|npm|bash|sh|cd)[[:space:]]/ { other = 1 }'
   done < <(instruction_docs "$1")
-  grep -qF 'own Bash call' "$1/skills/pull-request/references/push-and-create.md" || echo "push-and-create.md lost its own-Bash-call rule"
+  grep -qE "^git push -u origin .*own Bash call" "$1/skills/pull-request/references/push-and-create.md" || echo "push-and-create.md's push line lost its own-Bash-call rule"
 }
 
 run_check() {  # run_check <name> <fn> <root>
@@ -164,7 +169,9 @@ if [ $# -eq 0 ]; then
   seed; yes 'filler' | head -520 >> "$P/skills/deliver/SKILL.md";             fires "oversized body" check_body_size
   seed; echo "git push -u origin 'b' && node pr-body.js create --draft" >> "$P/skills/implement/references/tdd-and-commits.md"; fires "git push chained with &&" check_split_push
   seed; echo 'node pr-body.js create; git push origin b' >> "$P/skills/pull-request/references/push-and-create.md"; fires "git push after ;" check_split_push
-  seed; sed -i.bak 's/own Bash call/same call/' "$P/skills/pull-request/references/push-and-create.md"; fires "own-Bash-call rule removed" check_split_push
+  seed; sed -i.bak 's/# its own Bash call.*$//' "$P/skills/pull-request/references/push-and-create.md"; fires "own-Bash-call rule removed from the push line" check_split_push
+  seed; printf '```bash\ngit push -u origin b\nnode pr-body.js create --draft\n```\n' >> "$P/skills/implement/references/tdd-and-commits.md"; fires "git push and create in one fence" check_split_push
+  seed; echo '| push | git push -u origin x | Phase 6 |' >> "$P/skills/implement/SKILL.md"; silent "a table row naming git push" check_split_push
   seed; echo 'git push -u origin {branch}; on failure warn' >> "$P/skills/implement/SKILL.md"; silent "a prose ; after git push" check_split_push
   seed; yes 'filler' | head -120 > "$P/skills/deliver/references/big.md";      fires "reference without TOC" check_reference_tocs
   seed; echo 'see [x](resume-menus.md)' >> "$P/skills/deliver/references/override.md"; fires "reference links a reference" check_reference_depth
