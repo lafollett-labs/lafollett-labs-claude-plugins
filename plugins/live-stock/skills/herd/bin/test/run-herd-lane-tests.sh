@@ -5,6 +5,7 @@
 # git on PATH is a wrapper that logs each call to git-calls.log. HOME, PATH and the config path point into a temp dir.
 # shellcheck disable=SC2317,SC2329 # the lane_* helpers, not() and the log probes run indirectly through named/assert
 # No network, no live herdr. No npm packages — bash + node only. Exit 0 = all cases pass, 1 = any fail.
+# shellcheck disable=SC2015 # pass and fail always return 0, so A && pass || fail is an if/else
 set -u
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -93,7 +94,7 @@ worktree_list() {
 # run <command> [args...] — prompt on stdin from $STDIN; sets $out and $code
 run() {
   out="$(cd "$CASE" && printf '%s' "$STDIN" | env -i HOME="$CASE/home" PATH="$RUN_PATH" HERD_FIXTURES="$CASE/fx" \
-    HERD_CONFIG="$CASE/home/.claude/herd/config.json" HERD_SDLC_ROOT="$CASE/sdlc" HERD_POLL_MS=10 HERD_EXIT_TIMEOUT_MS=300 \
+    HERD_CONFIG="$CASE/home/.claude/herd/config.json" HERD_SDLC_ROOT="$CASE/sdlc" HERD_POLL_MS=10 HERD_EXIT_TIMEOUT_MS=300 HERD_SHELL_TIMEOUT_MS="${HERD_SHELL_TIMEOUT_MS:-300}" \
     HERD_GH_TIMEOUT_MS=2000 "$NODE" "$CLI" "$@" 2>/dev/null)"
   code=$?
 }
@@ -117,7 +118,7 @@ const lines = require("fs").readFileSync(process.argv[1], "utf8").split("\n").fi
 const start = lines.find((a) => a[0] === "agent" && a[1] === "start");
 const i = start ? start.indexOf("--settings") : -1;
 if (i < 0) process.exit(1);
-const s = JSON.parse(start[i + 1]);
+const v = start[i + 1]; const s = JSON.parse(v.startsWith("{") ? v : require("fs").readFileSync(v, "utf8"));
 const env = s.env === undefined ? {} : s.env;
 process.exit((new Function("env", "s", "return (" + process.argv[2] + ")"))(env, s) ? 0 : 1);
 ' "$CASE/fx/herdr-calls.log" "$1" 2>/dev/null
@@ -128,7 +129,7 @@ lane_denies() {
 const lines = require("fs").readFileSync(process.argv[1], "utf8").split("\n").filter(Boolean).map(JSON.parse);
 const start = lines.find((a) => a[0] === "agent" && a[1] === "start");
 const i = start ? start.indexOf("--settings") : -1;
-const deny = i < 0 ? [] : (JSON.parse(start[i + 1]).permissions || {}).deny || [];
+const v = i < 0 ? "{}" : start[i + 1]; const deny = (JSON.parse(v.startsWith("{") ? v : require("fs").readFileSync(v, "utf8")).permissions || {}).deny || [];
 process.exit(process.argv.slice(2).every((r) => deny.includes(r)) ? 0 : 1);
 ' "$CASE/fx/herdr-calls.log" "$@" 2>/dev/null
 }
@@ -140,7 +141,7 @@ lane_push() {
 const lines = require("fs").readFileSync(process.argv[1], "utf8").split("\n").filter(Boolean).map(JSON.parse);
 const start = lines.find((a) => a[0] === "agent" && a[1] === "start");
 const i = start ? start.indexOf("--settings") : -1;
-const deny = i < 0 ? [] : (JSON.parse(start[i + 1]).permissions || {}).deny || [];
+const v = i < 0 ? "{}" : start[i + 1]; const deny = (JSON.parse(v.startsWith("{") ? v : require("fs").readFileSync(v, "utf8")).permissions || {}).deny || [];
 const re = deny.map((r) => /^Bash\((.*)\)$/.exec(r)).filter(Boolean)
   .map((m) => new RegExp(`^${m[1].split("*").map((p) => p.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`));
 const want = process.argv[2] === "deny";
@@ -388,6 +389,17 @@ newcase; route "worktree list" "worktree-list-none.json"; route "worktree create
 run $START
 check "an agent start failure (e.g. blocked during startup) reports the pane, worktree and the session id claude was given" 2 \
   "o.pane_id === 'w5:p1' && /\/42$/.test(o.worktree) && /^[0-9a-f-]{36}$/.test(o.session_id) && typeof o.error === 'string'"
+
+newcase; route "worktree list" "worktree-list-none.json"; route "worktree create" "worktree-created.json"; route "agent start" "ERR:err-not-shell.json,ERR:err-not-shell.json,ok.json"; route "agent prompt" "ok.json"
+run $START
+check "start retries while the new pane's shell is not ready, then launches" 0 "o.pane_id === 'w5:p1'"
+[ "$(grep -c '"agent","start"' "$CASE/fx/herdr-calls.log")" -eq 3 ] && pass "start called agent start until the shell was ready" || fail "start called agent start until the shell was ready"
+node -e 'const l = require("fs").readFileSync(process.argv[1], "utf8").split("\n").filter(Boolean).map(JSON.parse).find((a) => a[0] === "agent" && a[1] === "start"); const i = l.indexOf("--"); process.exit(l.slice(i + 1).join(" ").length < 1024 && !l[l.indexOf("--settings") + 1].startsWith("{") ? 0 : 1)' "$CASE/fx/herdr-calls.log" \
+  && pass "the claude launch line passes --settings as a file and stays under the 1024-byte canonical limit" || fail "the claude launch line stays under 1024 bytes"
+
+newcase; route "worktree list" "worktree-list-none.json"; route "worktree create" "worktree-created.json"; route "agent start" "ERR:err-not-shell.json"
+HERD_SHELL_TIMEOUT_MS=50 run $START
+check "a shell that never gets ready → a clear error with the lane's ids" 2 "/shell was not ready within HERD_SHELL_TIMEOUT_MS/.test(o.error) && o.pane_id === 'w5:p1'"
 
 # --- restart ------------------------------------------------------------------
 RESTART="restart --lane lane-42"

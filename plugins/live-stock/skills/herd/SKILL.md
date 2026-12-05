@@ -221,12 +221,12 @@ The first matching row wins. For `lane_settled`, match on what the lane's last r
 | `lane_blocked` | any | Answer per [references/gate-answers.md](references/gate-answers.md), or escalate |
 | `review_round` | any | Judge convergence from `ledger` (Model routing: Not converging) |
 | `lane_settled` | lane reports Gate 1 review started | State reviewing; answer any gate per gate-answers |
+| `lane_settled` | lane reports Gate 2 passed, or a fix, a merge or a spec gap done | Merge (below), after the "lane finished a fix" row when it also applies |
 | `lane_settled` | lane reports a gate, question or step | Answer per gate-answers; send the next prompt from lane-prompts |
 | `lane_settled` | lane opened a draft PR | Set PR; State unchanged; no announcement and no Merge while it is a draft |
 | `lane_settled` | lane marked its PR ready, or opened it ready | Set PR and `pr-open`; run the plan's `on opening a pull request`; Announcement = `off` when the project is not Slack on, else the report's Slack link; when Announcement is set, Merge (below), else send lane-prompts "post announcement" |
 | `lane_settled` | lane reports an announcement link | Set Announcement; Merge (below) |
 | `lane_settled` | lane reports its announcement could not be posted | Hold "<KEY> announcement not posted" (unparks when the stand-in fills the row's Announcement or clears the Hold; Reconcile then runs Merge); escalate (Escalation message) |
-| `lane_settled` | lane reports Gate 2 passed, or a fix, a merge or a spec gap done | Merge (below), after the next row when it also applies |
 | `lane_settled` | lane finished a fix | For each entry `c` of `herd-pr.js ready`'s `checks.changes_requested.by` whose findings the fix answers: `herd-pr.js rerequest --pr <row.PR> --user <c.login>`; log `rerequest \| <KEY> \| <c.login> \| after review <c.review_id>` |
 | `lane_gone` | row State queued or parked | Ignore |
 | `lane_gone` | otherwise | Adopt (Lane restart) |
@@ -258,7 +258,7 @@ match v.verdict:
   ready if the project is Slack on and row.Announcement is empty or off ->
              if the lane is working or the row has a "<KEY> announcement not posted" Hold: nothing
              else: lane-prompts "post announcement"      # never merge a Slack-on PR without its announcement
-  ready if no "spec-check | <KEY> | <v.head> | gate2 run <v.checks.sdlc.gate2.run>" line exists ->       # a body change re-runs Gate 2
+  ready if no "spec-check" or "spec-gap" line names <KEY>, <v.head> and gate2 run <v.checks.sdlc.gate2.run> ->       # a body change re-runs Gate 2
              Spec check (below) at v.head
              if it found a gap: lane-prompts "fix findings" with the gaps as <note>; log "spec-gap | <KEY> | <v.head> | gate2 run <run> | <gaps in one line>"
              else: gh pr comment <n> -R <repo> naming what was checked at <v.head[:8]>; log "spec-check | <KEY> | <v.head> | gate2 run <run>"; Merge again
@@ -287,10 +287,10 @@ match v.verdict:
                    for c in v.checks.changes_requested.by:          # {login, review_id, commit_id}
                      if a "rerequest | <KEY> | <c.login> | after review <c.review_id>" line exists: continue   # fixed; their next review settles it
                      if c.login is Copilot's: lane-prompts "fix findings"; continue
-                     if no "reviewer-changes | <KEY> | <c.login> | round" line names review <c.review_id>:
-                       log "reviewer-changes | <KEY> | <c.login> | round <1 + that login's earlier round lines> | review <c.review_id>"
-                     n = the round in the newest "reviewer-changes | <KEY> | <c.login> | round" line, else 0
-                     if n >= 2 and the row has no "reviewer-changes | <KEY> | <c.login> | allow round <n>" line: Reviewer changes twice (below)
+                     if no "reviewer-changes | <KEY> | round" line names review <c.review_id>:
+                       log "reviewer-changes | <KEY> | round <1 + the row's earlier round lines> | review <c.review_id>"
+                     n = the round in the row's newest "reviewer-changes | <KEY> | round" line, else 0
+                     if n >= 2 and the row has no "reviewer-changes | <KEY> | allow round <n>" line: Reviewer changes twice (below)
                      else: lane-prompts "fix findings"
                  "checks at the head are failed|incomplete|none"   -> lane-prompts "fix checks"
                  "branch is not mergeable: need_rebase|conflicts"  -> lane-prompts "merge main"
@@ -311,7 +311,7 @@ Reviewer changes twice:                         # no further fix round without t
   State parked; Hold "<KEY> reviewer requested changes twice" (unparks when the stand-in answers)
   escalate to the stand-in once (Escalation message) with the reviewer's reviews from each round and the findings still open;
     options: one more fix round, the stand-in takes the PR over, or rescope or drop the story
-  on "one more fix round": log "reviewer-changes | <KEY> | <c.login> | allow round <n> | stand-in's call"; drop the Hold; State pr-open; lane-prompts "fix findings"
+  on "one more fix round": log "reviewer-changes | <KEY> | allow round <n> | stand-in's call"; drop the Hold; State pr-open; lane-prompts "fix findings"
 Close the lane:
   r = herd-lane.js close --lane <n> --project <p> --key <KEY> --pr <n>
   if r.closed: State closed

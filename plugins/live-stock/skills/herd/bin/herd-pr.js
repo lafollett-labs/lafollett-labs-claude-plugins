@@ -25,9 +25,11 @@
  *              CHANGES_REQUESTED, with that review's id and commit (a re-request does not clear it on GitHub, so
  *              review_id tells fix rounds apart)
  *   sdlc     = sdlc's bin/pr-checks.js merge-ready, run like ci and only when every check above passed:
- *              { ok, head, reasons[], gate2, merge_command }. Its "mergeStateStatus is UNKNOWN" reason is wait; another
- *              mergeStateStatus reason is "merge state is <status>"; every other reason is "sdlc: <reason>" (Gate 2 is
- *              missing, failed or stale, or a merge-phase script check failed); a head other than the PR's is wait
+ *              { ok, head, reasons[], gate2, merge_command } | null (the head moved while it judged: wait). Its reasons:
+ *              mergeStateStatus UNKNOWN → wait; BEHIND → need_rebase; DIRTY → conflicts; any other status →
+ *              "merge state is <status>" (a base with a merge queue reports BLOCKED: herd escalates, it does not enqueue);
+ *              "required: …" → "sdlc required checks: …"; any other → "sdlc: <reason>" (Gate 2 missing, failed or stale,
+ *              or a merge-phase script check failed). A head other than the PR's is wait
  *   verdict  = blocked — not open, draft, needs a rebase or has conflicts, unresolved threads, changes requested,
  *                        checks at the head failed, canceled or missing, a self-approving --approver, or sdlc's
  *                        merge readiness said no (someone must act)
@@ -158,15 +160,13 @@ function mergeReady(proj, n) {
   return out;
 }
 
-// Each merge-ready reason as herd routes it: [verdict, reason] | null (dropped). BEHIND and DIRTY read like herd's own
-// mergeability; BLOCKED on a base with a merge queue is dropped, so merge can enqueue.
-function sdlcReason(reason, queued) {
+// Each merge-ready reason as herd routes it: [verdict, reason]. BEHIND and DIRTY read like herd's own mergeability.
+function sdlcReason(reason) {
   const m = /^mergeStateStatus is (\S+?),? not CLEAN/.exec(reason);
   if (!m) return /^required: /.test(reason) ? ['blocked', `sdlc required checks: ${reason.slice(10)}`] : ['blocked', `sdlc: ${reason}`];
   if (m[1] === 'UNKNOWN') return ['wait', 'GitHub is still computing mergeability'];
   if (m[1] === 'BEHIND') return ['blocked', 'branch is not mergeable: need_rebase'];
   if (m[1] === 'DIRTY') return ['blocked', 'branch is not mergeable: conflicts'];
-  if (m[1] === 'BLOCKED' && queued()) return null;
   return ['blocked', `merge state is ${m[1]}`];
 }
 
@@ -233,11 +233,9 @@ function ready(cfg, opts) {
 
   if (verdict === 'ready') {
     const s = mergeReady(proj, ref.n);
-    let queue;
-    const queued = () => (queue ??= hasMergeQueue(proj.repo, pr.baseRefName));
     checks.sdlc = s && { ok: s.ready, head: s.head || null, reasons: s.reasons, gate2: s.gate2 || null, merge_command: s.merge_command || null };
     if (!s || s.head !== pr.headRefOid) flag('wait', 'the head moved while sdlc judged it');
-    else for (const r of s.reasons) { const v = sdlcReason(r, queued); if (v) flag(...v); }
+    else for (const r of s.reasons) flag(...sdlcReason(r));
     if (s && !s.ready && !s.reasons.length) flag('blocked', 'sdlc: merge-ready said not ready and gave no reason');
   }
 
@@ -285,8 +283,9 @@ function merge(cfg, opts) {
   if (!/^[0-9a-f]{40}$/.test(opts.sha || '')) throw new HerdError('--sha must be the full 40-character head SHA');
   const r = ready(cfg, opts);
   const out = { pr: r.pr, base: r.base, sha: opts.sha };
+  const moved = r.head !== opts.sha || (r.checks.state.ok && r.checks.sdlc !== undefined && (!r.checks.sdlc || r.checks.sdlc.head !== opts.sha));
+  if (moved) return { result: 'refused', ...out, verdict: r.verdict, reason: `head moved from --sha while it was judged (now ${r.head})` };
   if (r.verdict !== 'ready') return { result: 'refused', ...out, verdict: r.verdict, reason: r.reasons.join('; ') };
-  if (r.head !== opts.sha || !r.checks.sdlc || r.checks.sdlc.head !== opts.sha) return { result: 'refused', ...out, reason: `head is ${r.head}, not --sha` };
   const ref = parseRef(opts.pr);
   const proj = project(cfg, ref.short);
   let res;

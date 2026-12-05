@@ -171,7 +171,7 @@ check_reviewer_twice() {  # a second changes-requested round from the reviewer p
   local f="$1/skills/herd/SKILL.md" want
   [ -f "$f" ] || { echo "skills/herd/SKILL.md is missing"; return; }
   for want in \
-    'if n >= 2 and the row has no "reviewer-changes | <KEY> | <c.login> | allow round <n>" line: Reviewer changes twice (below)' \
+    'if n >= 2 and the row has no "reviewer-changes | <KEY> | allow round <n>" line: Reviewer changes twice (below)' \
     'State parked; Hold "<KEY> reviewer requested changes twice" (unparks when the stand-in answers)' \
     '| The reviewer requests changes a second time on the same PR (Merge: Reviewer changes twice) | stand-in |'; do
     grep -qF -- "$want" "$f" || echo "SKILL.md lost: $want"

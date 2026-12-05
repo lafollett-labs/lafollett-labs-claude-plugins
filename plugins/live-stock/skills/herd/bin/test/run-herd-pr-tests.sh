@@ -377,7 +377,13 @@ ok_head; mr "{\"ready\":true,\"head\":\"$B\",\"reasons\":[]}"; run ready --pr 'o
 check "a head that moved while merge-ready judged it → wait" 0 "o.verdict === 'wait' && /head moved/.test(o.reasons[0])"
 
 ok_head; mr "{\"ready\":false,\"head\":\"$A\",\"reasons\":[\"mergeStateStatus is BLOCKED, not CLEAN\"]}"; mq yes; run ready --pr 'octo#42'
-check "merge-ready's BLOCKED on a merge-queue base is dropped, so merge can enqueue" 0 "o.verdict === 'ready'"
+check "merge-ready's BLOCKED on a merge-queue base still escalates (herd does not enqueue past it)" 0 "o.verdict === 'blocked' && o.reasons[0] === 'merge state is BLOCKED'"
+
+ok_head; mr "{\"ready\":false,\"head\":\"$A\",\"reasons\":[\"mergeStateStatus is DIRTY, not CLEAN\"]}"; run ready --pr 'octo#42'
+check "merge-ready's DIRTY routes like herd's conflicts" 0 "o.verdict === 'blocked' && o.reasons[0] === 'branch is not mergeable: conflicts'"
+
+ok_head; merge_put '{"merged":true,"sha":"'"$C"'"}'; mr '{"error":"PR #42 head moved to bbbbbbbb while it was judged; run again"}'; run merge --pr 'octo#42' --sha "$A"
+check "a push while merge's merge-ready judges → refused with a head reason herd retries" 0 "o.result === 'refused' && /^head moved/.test(o.reason)"
 
 ok_head; mr "{\"ready\":false,\"head\":\"$A\",\"reasons\":[\"mergeStateStatus is BEHIND, not CLEAN\"]}"; run ready --pr 'octo#42'
 check "merge-ready's BEHIND routes like herd's need_rebase" 0 "o.verdict === 'blocked' && o.reasons[0] === 'branch is not mergeable: need_rebase'"
@@ -395,7 +401,7 @@ ok_head; pr OPEN "$A" true; merge_put '{"merged":true,"sha":"'"$C"'"}'; run merg
 check "a draft is never merged" 0 "o.result === 'refused' && o.verdict === 'blocked' && /draft/.test(o.reason)"
 
 ok_head; merge_put '{"merged":true,"sha":"'"$C"'"}'; mr "{\"ready\":true,\"head\":\"$B\",\"reasons\":[]}"; run merge --pr 'octo#42' --sha "$A"
-check "merge refuses when merge-ready judged another head" 0 "o.result === 'refused' && o.verdict === 'wait'"
+check "merge refuses when merge-ready judged another head" 0 "o.result === 'refused' && /^head moved/.test(o.reason)"
 
 ok_head; merge_put '{"merged":true,"sha":"'"$C"'"}'; mr "{\"ready\":false,\"head\":\"$A\",\"reasons\":[\"the code changed since Gate 2 run 2 passed at bbbbbbbb; run it again\"]}"
 run merge --pr 'octo#42' --sha "$A"
@@ -457,7 +463,7 @@ check "a 409 from the merge → refused, head moved" 0 "o.result === 'refused' &
 
 ok_head; merge_put '{"merged":true}'
 run merge --pr 'octo#42' --approver octocat --sha "$C"
-check "a --sha that is not the head → refused" 0 "o.result === 'refused' && /head is $A/.test(o.reason)"
+check "a --sha that is not the head → refused" 0 "o.result === 'refused' && /^head moved .*now $A/.test(o.reason)"
 [ "$(writes)" = 0 ] && pass "no merge call when the SHA differs" || fail "no merge call when the SHA differs — $(calls)"
 
 ok_head; reviews ""; merge_put '{"merged":true}'
