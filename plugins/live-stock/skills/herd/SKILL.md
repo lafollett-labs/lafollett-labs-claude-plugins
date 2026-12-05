@@ -298,7 +298,7 @@ match v.verdict:
                  "branch is not mergeable: <anything else>"        -> escalate
                  "PR is …" (not open, or a draft)                  -> reconcile the row
                  "sdlc: …" (Gate 2 missing, failed or stale; a merge-phase check) -> lane-prompts "pass gate 2" unless the lane is working
-                 "sdlc required checks: …"                        -> escalate to the stand-in once (a required check skipped or neutral)
+                 "sdlc required checks: …"                        -> escalate to the stand-in once (a required check failed, pending or not reported)
                  "merge state is …"                                -> escalate to the stand-in once (a ruleset or setting herd cannot meet)
                  "approver … authored the PR …"                    -> escalate to the stand-in once: drop the run file's Approver
                # send each lane prompt at most once per pass
