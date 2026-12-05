@@ -388,8 +388,8 @@ check "a push while merge's merge-ready judges → refused with a head reason he
 ok_head; mr "{\"ready\":false,\"head\":\"$A\",\"reasons\":[\"mergeStateStatus is BEHIND, not CLEAN\"]}"; run ready --pr 'octo#42'
 check "merge-ready's BEHIND routes like herd's need_rebase" 0 "o.verdict === 'blocked' && o.reasons[0] === 'branch is not mergeable: need_rebase'"
 
-ok_head; mr "{\"ready\":false,\"head\":\"$A\",\"reasons\":[\"required: not SUCCESS: build: SKIPPED\"]}"; run ready --pr 'octo#42'
-check "merge-ready's required-check reason is its own reason, not a Gate 2 one" 0 "o.verdict === 'blocked' && o.reasons[0] === 'sdlc required checks: not SUCCESS: build: SKIPPED'"
+ok_head; mr "{\"ready\":false,\"head\":\"$A\",\"reasons\":[\"required: not passing: build: FAILURE\"]}"; run ready --pr 'octo#42'
+check "merge-ready's required-check reason is its own reason, not a Gate 2 one" 0 "o.verdict === 'blocked' && o.reasons[0] === 'sdlc required checks: not passing: build: FAILURE'"
 
 ok_head; mr '{"error":"PR #42 head moved to bbbbbbbb while it was judged; run again"}'; run ready --pr 'octo#42'
 check "a push while merge-ready judges → wait, not an error" 0 "o.verdict === 'wait' && /head moved/.test(o.reasons[0])"

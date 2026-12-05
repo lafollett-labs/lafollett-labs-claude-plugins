@@ -5,10 +5,12 @@
  * Usage:
  *   node herd-env.js check [--plan <work-plan.md>]
  *
- * Prints { sdlc: {root, source, version}, sdlc_scripts: {<name>: path | null}, tools: {herdr, gh, git, node},
+ * Prints { sdlc: {root, source, version, merge_ready}, sdlc_scripts: {<name>: path | null}, tools: {herdr, gh, git, node},
  *          herdr_env, github_login, run_dir, config: {path, errors[]}, errors[] }
  *   sdlc_scripts = pr-checks.js, git-conventions.js, copilot-review.js, publish-body.js, review-file.js,
  *                  worktree-cleanup.js, at their places in the sdlc plugin
+ *   merge_ready  = pr-checks.js knows the merge-ready command (sdlc 1.5.0+), probed by running it without --pr;
+ *                  null when pr-checks.js was not found
  *   github_login = `gh api user` .login; null when gh is absent or the call fails (an error then names why)
  *   run_dir      = $HERD_STATE_DIR (default ~/.local/state/herd) / <plan file name without .md>; null without --plan
  *   errors       = everything that blocks a run (config errors are listed under config.errors only)
@@ -23,6 +25,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { spawnSync } = require('child_process');
 const { sdlcRoot } = require('./lib/sdlc-root');
 const { HerdError, parseArgs, loadConfig, ghApi, emit, cli } = require('./lib/common');
 
@@ -46,6 +49,16 @@ function onPath(cmd) {
       return false;
     }
   });
+}
+
+// herd's merge gate runs `pr-checks.js merge-ready`; an sdlc older than 1.5.0 answers "unknown command".
+function mergeReady(script, version, errors) {
+  if (!script) return null;
+  const r = spawnSync(process.execPath, [script, 'merge-ready'], { encoding: 'utf8', timeout: 10000 });
+  const out = `${r.stdout || ''}${r.stderr || ''}`;
+  if (r.error || !/unknown command/i.test(out)) return true;
+  errors.push(`sdlc ${version || '(unknown version)'} has no pr-checks.js merge-ready, which herd's merge gate runs: update sdlc to 1.5.0 or later`);
+  return false;
 }
 
 function githubLogin(errors) {
@@ -72,6 +85,8 @@ function check(opts) {
     if (sdlc.root && !sdlcScripts[name]) errors.push(`sdlc script ${name} not found at ${p}`);
   }
 
+  const mr = mergeReady(sdlcScripts['pr-checks.js'], sdlc.version, errors);
+
   // gh may be $HERD_GH rather than a PATH entry.
   const tools = Object.fromEntries(TOOLS.map((t) => [t, t === 'node' || (t === 'gh' && Boolean(process.env.HERD_GH)) || onPath(t)]));
   for (const t of TOOLS) if (!tools[t]) errors.push(`${t} not on PATH`);
@@ -89,7 +104,7 @@ function check(opts) {
   }
 
   return {
-    sdlc: { root: sdlc.root, source: sdlc.source, version: sdlc.version },
+    sdlc: { root: sdlc.root, source: sdlc.source, version: sdlc.version, merge_ready: mr },
     sdlc_scripts: sdlcScripts,
     tools,
     herdr_env: herdrEnv,

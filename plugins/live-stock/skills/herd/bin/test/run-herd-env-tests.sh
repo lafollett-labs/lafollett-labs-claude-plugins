@@ -140,6 +140,22 @@ check "no GitLab or Duo script is asked for" 0 "!('mr-pipeline.js' in o.sdlc_scr
 newcase; rm "$CASE/sdlc/skills/copilot-review/bin/copilot-review.js"
 run
 check "a missing sdlc script is null and an error" 0 "o.sdlc_scripts['copilot-review.js'] === null && o.errors.some((e) => /copilot-review\.js/.test(e))"
+check "a missing script other than pr-checks.js leaves merge_ready probed" 0 "o.sdlc.merge_ready === true"
+
+newcase
+printf '%s\n' "console.log(JSON.stringify({ error: \"unknown command '\" + process.argv[2] + \"'; expected check\" })); process.exit(2);" > "$CASE/sdlc/bin/pr-checks.js"
+run
+check "an sdlc without merge-ready is an error naming the version" 0 \
+  "o.sdlc.merge_ready === false && o.errors.some((e) => /sdlc 9\\.9\\.9 has no pr-checks\\.js merge-ready/.test(e))"
+
+newcase
+printf '%s\n' "console.log(JSON.stringify({ error: '--pr must be a positive integer' })); process.exit(2);" > "$CASE/sdlc/bin/pr-checks.js"
+run
+check "an sdlc with merge-ready passes the probe" 0 "o.sdlc.merge_ready === true && !o.errors.some((e) => /merge-ready/.test(e))"
+
+newcase; rm "$CASE/sdlc/bin/pr-checks.js"
+run
+check "no pr-checks.js leaves merge_ready null" 0 "o.sdlc.merge_ready === null && o.errors.some((e) => /pr-checks\\.js not found/.test(e))"
 
 # --- tools and HERDR_ENV ------------------------------------------------------
 newcase
