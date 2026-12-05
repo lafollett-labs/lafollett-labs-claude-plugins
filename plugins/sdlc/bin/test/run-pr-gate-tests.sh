@@ -296,7 +296,11 @@ check "merge phase: required checks SUCCESS and the receipt prints the head" 0 \
 newcase
 printf '[{"name":"gate","state":"SKIPPED","bucket":"skipping","link":"l"},{"name":"lint","state":"NEUTRAL","bucket":"pass","link":"l"}]' > "$CASE/required.json"
 run gate2 --pr 7 --phase merge
-check "required fails SKIPPED and NEUTRAL" 1 '!c("required").ok && /gate: SKIPPED, lint: NEUTRAL/.test(c("required").detail)'
+check "required passes SKIPPED and NEUTRAL, and names them" 0 'c("required").ok && /2 required check\(s\) passed at \w+ \(gate: SKIPPED, lint: NEUTRAL\)/.test(c("required").detail)'
+newcase
+printf '[{"name":"gate","state":"FAILURE","bucket":"fail","link":"l"},{"name":"lint","state":"PENDING","bucket":"pending","link":"l"},{"name":"e2e","state":"SKIPPED","bucket":"skipping","link":"l"}]' > "$CASE/required.json"
+run gate2 --pr 7 --phase merge
+check "required fails FAILURE and PENDING, not SKIPPED" 1 '!c("required").ok && c("required").detail === "not passing: gate: FAILURE, lint: PENDING"'
 newcase
 printf '%s\n' 'no required checks reported on the '"'"'feat/42-lock'"'"' branch' > "$CASE/none.stderr"
 : > "$CASE/routes.tmp"; grep -v 'pr checks' "$CASE/routes" > "$CASE/routes.tmp"; mv "$CASE/routes.tmp" "$CASE/routes"
@@ -469,10 +473,10 @@ check "merge-ready: ready, with the judged head and the guarded merge command" 0
 newcase
 view '.isDraft = true | .mergeStateStatus = "BLOCKED"'
 printf '[%s,%s]' "$(locked)" "$(pass_rec)" > "$CASE/reviews.json"
-printf '[{"name":"gate","state":"SKIPPED","bucket":"skipping","link":"l"}]' > "$CASE/required.json"
+printf '[{"name":"gate","state":"FAILURE","bucket":"fail","link":"l"}]' > "$CASE/required.json"
 run merge-ready --pr 7
 check "merge-ready lists every reason it is not ready" 1 \
-  'o.ready === false && o.reasons.includes("the PR is a draft") && o.reasons.includes("mergeStateStatus is BLOCKED, not CLEAN") && o.reasons.some((r) => /^required: not SUCCESS: gate: SKIPPED/.test(r))'
+  'o.ready === false && o.reasons.includes("the PR is a draft") && o.reasons.includes("mergeStateStatus is BLOCKED, not CLEAN") && o.reasons.some((r) => /^required: not passing: gate: FAILURE/.test(r))'
 newcase
 run merge-ready --pr 7
 check "merge-ready needs a Gate 2 PASS" 1 'o.reasons.includes("Gate 2 has not run on this PR")'

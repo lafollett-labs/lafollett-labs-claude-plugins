@@ -5,7 +5,7 @@ Loaded by `sdlc:pull-request` for § Finalize a draft and the `gate2 [#N]` mode.
 | Phase | When | Adds |
 | - | - | - |
 | `ready` | before a draft is marked ready (CI does not run on drafts) | — |
-| `merge` | on a ready PR, after any push or rebase; `merge-ready` runs its checks before every merge | required checks SUCCESS, `merge.extraChecks` with `when: merge` |
+| `merge` | on a ready PR, after any push or rebase; `merge-ready` runs its checks before every merge | required checks passing (SUCCESS, SKIPPED or NEUTRAL), `merge.extraChecks` with `when: merge` |
 
 ```text
 GATE = node "${CLAUDE_PLUGIN_ROOT}/bin/pr-checks.js"      # run from the repo root

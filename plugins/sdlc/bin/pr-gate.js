@@ -26,8 +26,9 @@
  *   blob-links  every https://github.com/<repo>/blob/<ref>/… link in the body is pinned to the head
  *   closing     no line outside the closes region, and no commit message, closes an issue (keyword, then the
  *               reference) other than the closes region's own; that region names an issue only when every criterion is settled
- *   required    (merge phase) every check the base branch requires (branch protection and rulesets) reported SUCCESS
- *               on the head, never SKIPPED, NEUTRAL or missing
+ *   required    (merge phase) every check the base branch requires (branch protection and rulesets) reported on the
+ *               head as SUCCESS, SKIPPED or NEUTRAL (GitHub's passing states), never missing; the detail names any
+ *               SKIPPED or NEUTRAL one
  *   extra:NAME  each merge.extraChecks entry whose when is this phase or both (see below)
  *   threads     0 unresolved review threads. gate2 leaves out its own threads it will resolve or still reports
  *
@@ -316,6 +317,10 @@ function requiredContexts(ctx) {
   ].filter((n) => typeof n === 'string' && n))];
 }
 
+// GitHub's branch protection counts these check states as passing.
+const PASSING = new Set(['SUCCESS', 'SKIPPED', 'NEUTRAL']);
+const state = (c) => String(c.state || '').toUpperCase();
+
 function requiredCheck(ctx) {
   const want = requiredContexts(ctx);
   const r = lib.gh(['pr', 'checks', String(ctx.pr), '--required', '--json', 'name,state,bucket,link'], { cwd: ctx.root });
@@ -329,11 +334,15 @@ function requiredCheck(ctx) {
   const reported = new Set(list.map((c) => c.name));
   const findings = [
     ...want.filter((n) => !reported.has(n)).map((n) => ({ key: `script:required:${n}`, title: `Required check ${n} has not reported`, detail: `${n}: not reported` })),
-    ...list.filter((c) => String(c.state || '').toUpperCase() !== 'SUCCESS')
-      .map((c) => ({ key: `script:required:${c.name}`, title: `Required check ${c.name} is ${c.state}`, detail: `${c.name}: ${c.state}` })),
+    ...list.filter((c) => !PASSING.has(state(c)))
+      .map((c) => ({ key: `script:required:${c.name}`, title: `Required check ${c.name} is ${state(c)}`, detail: `${c.name}: ${state(c)}` })),
   ];
-  if (!findings.length) return { name: 'required', ok: true, detail: `${new Set([...want, ...reported]).size} required check(s) SUCCESS at ${short(ctx.head)}` };
-  return { name: 'required', ok: false, detail: `not SUCCESS: ${findings.map((f) => f.detail).join(', ')}`, findings };
+  if (!findings.length) {
+    const soft = list.filter((c) => state(c) !== 'SUCCESS').map((c) => `${c.name}: ${state(c)}`);
+    const n = new Set([...want, ...reported]).size;
+    return { name: 'required', ok: true, detail: `${n} required check(s) passed at ${short(ctx.head)}${soft.length ? ` (${soft.join(', ')})` : ''}` };
+  }
+  return { name: 'required', ok: false, detail: `not passing: ${findings.map((f) => f.detail).join(', ')}`, findings };
 }
 
 // 0 unresolved threads. With `plan` (gate2), its own threads it is about to resolve, or reports again, are left out.
