@@ -7,6 +7,7 @@ Run this on a `review_round` event once Not converging (SKILL.md, Model routing)
 - Terms
 - Patch chains
 - Budgets
+- Over budget
 - One prompt per round
 
 ## Terms

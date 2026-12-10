@@ -51,6 +51,7 @@ if the plan drops an acceptance criterion, or changes a design, interface or ADR
 elif the plan misses a Practices row the run sets (Edge answers, Reuse, PR size, Test sources), or leaves behaviour to be decided during implementation:
   if edge answers are missing:
     add them to the story as defaults through SKILL.md Replanning (Rescope); add "<KEY> edge defaults to confirm: <list>" to the "For <stand-in>" list; log "gate | <KEY> | edge defaults | <list>"
+    if Rescope parked the row: stop here
     reply: name each miss; herd has added the missing edge answers to the story; re-plan once its Rescope prompt arrives
   else: reply: name each miss, and present the plan again once it's met
 elif the plan narrows scope and moves the rest to a follow-up story:

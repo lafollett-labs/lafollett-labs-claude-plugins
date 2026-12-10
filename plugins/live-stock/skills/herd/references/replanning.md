@@ -56,7 +56,7 @@ The story file rides in a PR of its repo (Carries) when that repo is `pr-only`.
 ## Rescope
 
 ```text
-edit the story file: change only the affected criteria and scope lines
+edit the story file: change only the affected criteria, scope and edge-answer lines
 result = sdlc:plan update --file <story file> --yes      # unattended; prepares, publishes, reads the issue back; skip it when the row has no issue
 if not (result ends with its "✅ Done" line and reports no readback findings):
   park the row (Park) with sdlc:plan's last line, or "no result", as the Hold reason; stop here
