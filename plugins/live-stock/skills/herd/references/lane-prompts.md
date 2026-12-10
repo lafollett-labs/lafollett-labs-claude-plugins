@@ -14,7 +14,7 @@ Send each prompt to a lane verbatim after substituting the placeholders. Pass it
 | `<reviewers-flag>` | `--model-by-review-tier` when the row's Model/effort cell ends `reviewers by tier`, else `--no-model-by-review-tier` |
 | `<files>` | Paths to carry, one per line |
 | `<note>` | A pasted review comment or review with its author |
-| `<practices>` | ` Hold to the run's practices: <each set row of the run file's Practices table but the budgets, as "name: value", joined with "; ">.` when any is set, else empty |
+| `<practices>` | ` Hold to the run's practices: <each set row of the run file's Practices table, as "name: value", joined with "; ">.` when any is set, else empty |
 
 ## start
 

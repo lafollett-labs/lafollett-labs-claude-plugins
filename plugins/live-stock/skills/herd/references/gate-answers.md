@@ -50,7 +50,10 @@ plan = the lane's proposed plan
 if the plan drops an acceptance criterion, or changes a design, interface or ADR:
   escalate; approve no part of the plan: tell the lane to hold at its plan gate until the answer
 elif the plan misses a Practices row the run sets (Edge answers, Reuse, PR size, Test sources), or leaves behaviour to be decided during implementation:
-  reply: name each miss, and present the plan again once it's met; give missing edge answers the story or its ADRs settle, and escalate the rest (Question about scope, behavior or an ADR)
+  unsettled = the missing edge answers the story and its ADRs do not settle
+  if unsettled:
+    escalate them (Question about scope, behavior or an ADR); approve no part of the plan: tell the lane to hold at its plan gate until the answer
+  else: reply: name each miss, with the edge answers the story or ADRs give, and present the plan again once it's met
 elif the plan narrows scope and moves the rest to a follow-up story:
   approve; file the follow-up and log the split as replanning (herd decides)
 elif the plan adds work the criteria do not ask for:

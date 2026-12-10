@@ -58,7 +58,7 @@ Used only when the plan has no next_work. Ordered.
 
 ## Practices
 
-The conductor holds every lane to these: the start and fresh restart prompts carry the first five, the plan gate checks four of them (gate-answers.md, Plan approval) and each review round checks the budgets (review-rounds.md). A missing row or empty cell means its default, a leading "default: " is not part of the value, and `none` turns a practice or budget off. A default that defers to the project's instructions resolves against them, and is `none` when they set nothing.
+The conductor holds every lane to these: the start and fresh restart prompts carry all five, and the plan gate checks the first four (gate-answers.md, Plan approval). A missing row or empty cell means its default, a leading "default: " is not part of the value, and `none` turns a practice off. A default that defers to the project's instructions resolves against them, and is `none` when they set nothing.
 
 | Practice | Value |
 | - | - |
@@ -67,8 +67,6 @@ The conductor holds every lane to these: the start and fresh restart prompts car
 | PR size | default: the project's split rule, else one PR per story |
 | Test sources | default: the project's instructions, else none |
 | Iteration checks | default: targeted checks while iterating, the project's full check only before ready and before merge, and nothing left running |
-| Round budget | default: 4 gating rounds per PR |
-| Usage budget | <output tokens per story, or none> |
 
 ## Lanes
 
@@ -126,7 +124,7 @@ Write it here when Done-when holds, and give the same text as the conductor's fi
 - <decision and its reason>
 
 **Efficiency**
-- <KEY>: <gating rounds per PR, from its merged findings ledger>, <output tokens from its Usage row> (budget <n or none>)
+- <KEY>: <Gate 1 rounds that closed with in-scope MEDIUM+ open, per PR, from its findings ledger>, <output tokens from herd-usage.js for its sessions>
 
 **Follow-ups**
 - <story key or one-line item>

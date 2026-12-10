@@ -219,7 +219,7 @@ The first matching row wins. For `lane_settled`, match on what the lane's last r
 | - | - | - |
 | `lane_settled` | row has a Hold "<KEY> adopted (...)" | Adopted Hold (Lane restart) |
 | `lane_blocked` | any | Answer per [references/gate-answers.md](references/gate-answers.md), or escalate |
-| `review_round` | any | Judge convergence from `ledger` (Model routing: Not converging); if no red flag is raised: [references/review-rounds.md](references/review-rounds.md) |
+| `review_round` | any | Judge convergence from `ledger` (Model routing: Not converging) |
 | `lane_settled` | lane reports Gate 1 review started | State reviewing; answer any gate per gate-answers |
 | `lane_settled` | lane opened a draft PR | Set PR; State unchanged; no announcement and no Merge while it is a draft |
 | `lane_settled` | lane marked its PR ready, or opened it ready | Set PR and `pr-open`; run the plan's `on opening a pull request`; Announcement = `off` when the project is not Slack on, else the report's Slack link; when Announcement is set, Merge (below), else send lane-prompts "post announcement" |
@@ -435,7 +435,7 @@ Judge convergence on each `review_round` event, which `herd-watch.js wait` raise
 interrupt the lane if it is working
 State parked; Hold "<KEY> not converging"
 usage = herd-usage.js --session <each session id in the row's Session cell>
-log "red-flag | <KEY> | <Model/effort cell> not converging | rounds <a>-<b>, in-scope MEDIUM+ per round, open findings, usage tokens, any budget line (review-rounds.md)"
+log "red-flag | <KEY> | <Model/effort cell> not converging | rounds <a>-<b>, in-scope MEDIUM+ per round, open findings, usage tokens"
 up = rung+1's model and effort, capped by the Lane ceiling
 options = [restart one rung up at <up> (left out at rung 4, when the lane has no rung, or when <up> raises neither the model nor the effort of the lane's current pair),
            restart at a model and effort the stand-in names,
@@ -492,7 +492,6 @@ Move a conductor task to a smaller model only when it is fully specified, a scri
 | A lane's PR closed without merging | stand-in | One question: reopen, rescope or drop the story; then Close the lane (Merge) |
 | A right-column replanning item | reviewer or stand-in, per the item | As above; the lane waits on that item only |
 | A lane stops converging in review (Model routing: Not converging) | stand-in | The lane is parked; AskUserQuestion with the evidence and the Not converging choices |
-| A lane passes its Round budget | stand-in | The lane is parked; [review-rounds.md](references/review-rounds.md) Over budget |
 | The reviewer requests changes a second time on the same PR (Merge: Reviewer changes twice) | stand-in | The row is parked with a Hold; tell the stand-in once (Escalation message) with the reviewer's rounds and open findings |
 | A lane reports a secret finding, or asks to run a force-push (other than `--force-with-lease` to its own branch), a settings change or production access | stand-in | Stop that item; tell the stand-in now (Escalation message) |
 
