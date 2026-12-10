@@ -8,8 +8,8 @@
  *   node herd-pr.js merge     --pr <project>#<n> [--approver <login>] --sha <40-hex head> [--after <project>#<n>]...
  *   node herd-pr.js rerequest --pr <project>#<n> --user <login>
  *
- * ready prints { verdict, pr, base, head, target, checks: { state, approval?, ci, mergeable, threads, changes_requested,
- *                after[], sdlc? }, reasons[] }
+ * ready prints { verdict, pr, base, head, target, checks: { state, approval?, ci, mergeable, update?, threads,
+ *                changes_requested, after[], sdlc? }, reasons[] }
  *   target   = the newest PR commit that touches a path outside docs/code-reviews/ (a rename counts both names);
  *              with none, the oldest commit
  *   decisive = a reviewer's latest APPROVED, CHANGES_REQUESTED or DISMISSED review (COMMENTED never decides)
@@ -19,6 +19,10 @@
  *   ci       = sdlc's bin/pr-checks.js check at the head with --settle 20, run from the project's checkout
  *              (a fresh push whose checks have not registered yet does not read as none), with GH_REPO = the project's repo
  *   mergeable = CONFLICTING or DIRTY → conflicts; BEHIND → need_rebase; UNKNOWN → GitHub is still computing
+ *   update   = only when the project's update_paths is set and mergeable passed: { ok, paths[], behind_by } — a PR
+ *              changing a path that matches one of its globs (* within a segment, ** across segments, a trailing / a
+ *              folder) is need_rebase while its head is behind the base, even where GitHub does not require up-to-date
+ *              branches (compare <base>...<head> behind_by)
  *   threads  = no review thread is unresolved (GraphQL reviewThreads)
  *   base     = the PR's baseRefName (post-merge CI is pinned on <project>:<base>@<merge_commit_sha>)
  *   changes_requested = { ok, by: [{ login, review_id, commit_id }] }, one entry per reviewer whose decisive review is
@@ -177,6 +181,31 @@ function mergeability(pr) {
   return null;
 }
 
+const FILES_CAP = 3000;   // pulls/<n>/files lists at most this many
+
+// A glob over repo-relative paths: * stays within a segment, ** spans segments, a trailing / matches a folder.
+function globRe(glob) {
+  const g = glob.trim().replace(/^\.?\//, '');
+  const body = (g.endsWith('/') ? `${g}**` : g)
+    .split(/(\*\*\/?|\*)/)
+    .map((t) => (t === '**' ? '.*' : t === '**/' ? '(?:.*/)?' : t === '*' ? '[^/]*' : t.replace(/[.+?^${}()|[\]\\]/g, '\\$&')))
+    .join('');
+  return new RegExp(`^${body}$`);
+}
+
+// update_paths: a PR touching one of these paths merges only on top of the current base.
+function updateCheck(proj, n, pr) {
+  const res = proj.update_paths.map(globRe);
+  const files = ghPages(`repos/${proj.repo}/pulls/${n}/files?per_page=100`);
+  if (files.length >= FILES_CAP) throw new HerdError(`${proj.short}#${n} changes ${files.length}+ files; GitHub lists at most ${FILES_CAP}, so update_paths cannot be checked`);
+  const names = files.flatMap((f) => [f.filename, f.previous_filename]).filter((x) => typeof x === 'string');
+  const paths = [...new Set(names.filter((f) => res.some((re) => re.test(f))))];
+  if (!paths.length) return { ok: true, paths, behind_by: null };
+  const cmp = ghApi(`repos/${proj.repo}/compare/${encodeURIComponent(pr.baseRefName)}...${pr.headRefOid}?per_page=1`);
+  if (!Number.isInteger(cmp.behind_by)) throw new HerdError(`compare ${pr.baseRefName}...${pr.headRefOid} returned no behind_by`);
+  return { ok: cmp.behind_by === 0, paths, behind_by: cmp.behind_by };
+}
+
 function ready(cfg, opts) {
   const ref = parseRef(opts.pr);
   const proj = project(cfg, ref.short);
@@ -221,6 +250,10 @@ function ready(cfg, opts) {
   const unmergeable = mergeability(pr);
   checks.mergeable = { ok: !unmergeable, mergeable: pr.mergeable || null, merge_state: pr.mergeStateStatus || null };
   if (unmergeable) flag(...unmergeable);
+  else if (proj.update_paths && proj.update_paths.length) {
+    checks.update = updateCheck(proj, ref.n, pr);
+    if (!checks.update.ok) flag('blocked', 'branch is not mergeable: need_rebase');
+  }
 
   const unresolved = unresolvedThreads(proj.repo, ref.n);
   checks.threads = { ok: unresolved === 0, unresolved };

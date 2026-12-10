@@ -191,6 +191,12 @@ check_review_rounds() {  # patch chains and budgets run only when Not converging
   done
 }
 
+check_red_main() {  # a lane that finds its base red locally asks; the conductor sends it to the stand-in
+  local h="$1/skills/herd"
+  grep -qF '| Lane reports its base red locally (a check that also fails on a clean checkout of the base) | Never answer it from the story: escalate to the stand-in' "$h/references/gate-answers.md" || echo "gate-answers.md lost the red-base row"
+  [ "$(grep -c 'report "my base is red locally" as a question' "$h/references/lane-prompts.md")" -ge 3 ] || echo "lane-prompts.md lost the red-base report in start, fresh restart or merge main"
+}
+
 check_forbidden_terms() {  # no doc names the source platforms, their tools, or an organisation drive
   local f
   while IFS= read -r f; do
@@ -215,6 +221,7 @@ run_check "herd script calls use real subcommands and flags" check_script_calls 
 run_check "sdlc:plan result gates continue only on the success shape" check_plan_result_gates "$PLUGIN"
 run_check "herd parks and escalates on a second changes-requested round" check_reviewer_twice "$PLUGIN"
 run_check "herd runs patch chains and budgets after convergence, one prompt a round" check_review_rounds "$PLUGIN"
+run_check "a lane that finds its base red locally reaches the stand-in" check_red_main "$PLUGIN"
 run_check "docs name no source platform, its tools, or an organisation drive" check_forbidden_terms "$PLUGIN"
 
 # --- mutation cases: each guard fires on a seeded violation in a temp copy (default plugin root only) ----
@@ -254,6 +261,8 @@ if [ $# -eq 0 ]; then
   seed; sed -i.bak '/The reviewer requests changes a second time on the same PR/d' "$H/SKILL.md"; fires "reviewer-twice escalation removed" check_reviewer_twice
   seed; sed -i.bak '/Round 1 is the baseline/d' "$H/references/review-rounds.md";        fires "patch-chain baseline removed" check_review_rounds
   seed; sed -i.bak 's/if no red flag is raised: //' "$H/SKILL.md";                      fires "review_round routing to review-rounds.md removed" check_review_rounds
+  seed; sed -i.bak '/Lane reports its base red locally/d' "$H/references/gate-answers.md"; fires "red-base gate row removed" check_red_main
+  seed; sed -i.bak 's/report "my base is red locally"/report it/' "$H/references/lane-prompts.md"; fires "red-base lane report removed" check_red_main
   seed; echo 'run glab api to read it' >> "$H/references/finish.md";               fires "glab named" check_forbidden_terms
   seed; echo 'Ships on GitLab.' >> "$P/README.md";                                  fires "GitLab named in a README" check_forbidden_terms
   seed; echo 'sync the Jira body' >> "$H/assets/herd-run-template.md";              fires "Jira named" check_forbidden_terms

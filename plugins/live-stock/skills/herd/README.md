@@ -106,7 +106,8 @@ bash bin/test/run-herd-refresh-tests.sh
       "checkout": "<absolute path to the local checkout>",
       "main_push": "pr-only",
       "merge_method": "squash",
-      "main_ci": true
+      "main_ci": true,
+      "update_paths": ["db/migrations/", "**/package-lock.json"]
     }
   },
   "review_request_authors": ["octocat"],
@@ -120,6 +121,7 @@ bash bin/test/run-herd-refresh-tests.sh
 | `projects.<short>.main_push` | `pr-only`, or `direct` when your account may push story-file ticks straight to `main` |
 | `projects.<short>.merge_method` | `squash`, `merge` or `rebase` |
 | `projects.<short>.main_ci` | Optional, default `true`. `false` when the base branch runs no CI: a merge finishes the story at once instead of waiting for a CI run. With `true`, a merge whose commit has no CI run 15 minutes later parks the row for you |
+| `projects.<short>.update_paths` | Optional list of path globs (`*` within a folder, `**` across folders, a trailing `/` for a whole folder). A PR changing a matching path merges only once it is level with the base, even when the repo does not require up-to-date branches: for files that can combine badly without a textual conflict, such as numbered migrations or lockfiles. Leave it out on a base with a merge queue, which already tests each PR against the latest base |
 | `review_request_authors` | GitHub logins whose review requests herd adds to the stand-in's list |
 | `defaults.max_lanes`, `lane_model`, `lane_effort` | Lane cap, and the model and effort a lane gets when herd passes none. Leave the model or effort out to let lanes follow your Claude Code settings |
 | `defaults.lane_deny_extra` | Optional list of permission rules each lane denies on top of the built-in push guards, such as `["Bash(gh pr merge*)"]` |
