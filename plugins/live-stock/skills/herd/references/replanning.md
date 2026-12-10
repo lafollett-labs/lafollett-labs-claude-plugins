@@ -20,7 +20,6 @@ herd may change the plan inside the epic's intent and its ADRs. Anything beyond 
 | Reorder rows | herd decides | A lane's release unblocks a row that was listed later |
 | Park on an outside blocker | herd decides | A staging service the story tests against is unreachable; the lane parks at the step that needs it |
 | Drop a hold herd set itself | herd decides | The `After` PR merged and the base CI at its merge commit is green |
-| Add a story's missing edge answers as defaults | herd decides | A plan leaves a slow start or a lost connection unanswered; herd writes the answer into the story, marked for the stand-in to confirm |
 | Change a design, interface or ADR | escalate to the reviewer | A lane proposes a different list format between two components |
 | Drop an acceptance criterion | escalate to the reviewer | A criterion is too costly for the estimate |
 | Anything cross-team | escalate to the reviewer | A change needs another team's repo or release |
@@ -56,12 +55,12 @@ The story file rides in a PR of its repo (Carries) when that repo is `pr-only`.
 ## Rescope
 
 ```text
-edit the story file: change only the affected criteria, scope and edge-answer lines
+edit the story file: change only the affected criteria and scope lines
 result = sdlc:plan update --file <story file> --yes      # unattended; prepares, publishes, reads the issue back; skip it when the row has no issue
 if not (result ends with its "✅ Done" line and reports no readback findings):
   park the row (Park) with sdlc:plan's last line, or "no result", as the Hold reason; stop here
 update the work plan row's cells you changed
-tell the owning lane in one prompt: what changed and which commit state to keep (unless the caller sends its own reply instead)
+tell the owning lane in one prompt: what changed and which commit state to keep
 log it in Decisions with the evidence that forced it
 ```
 
@@ -87,7 +86,7 @@ One line per decision, in the run file, in time order. The end-of-run summary gr
 | Field | Value |
 | - | - |
 | time | Local time of the decision |
-| kind | `preflight`, `gate`, `merge`, `spec-check`, `spec-gap`, `rerequest`, `reviewer-changes`, `finish`, `replan`, `park`, `escalate`, `reconcile`, `default`, `start`, `rung`, `red-flag`, `for-stand-in`, `merge-refused`, `watch-error`, `reconcile-skip`, `unrouted`, `patch-chain`, `budget` |
+| kind | `preflight`, `gate`, `merge`, `spec-check`, `spec-gap`, `rerequest`, `reviewer-changes`, `finish`, `replan`, `park`, `escalate`, `reconcile`, `default`, `start`, `rung`, `red-flag`, `for-stand-in`, `merge-refused`, `watch-error`, `reconcile-skip`, `unrouted`, `budget` |
 | key | The row's key (`#42`, `LT-02`), or `<project>#<n>` for a PR |
 | what | The action taken, in one clause |
 | why | The reason, in one clause |

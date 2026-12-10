@@ -58,7 +58,7 @@ Used only when the plan has no next_work. Ordered.
 
 ## Practices
 
-The conductor holds every lane to these: the start and fresh restart prompts carry the first five, the plan gate checks four of them (gate-answers.md, Plan approval) and each review round checks the budgets (review-rounds.md). A missing row or empty cell means its default, a leading "default: " is not part of the value, and `none` turns a practice or budget off.
+The conductor holds every lane to these: the start and fresh restart prompts carry the first five, the plan gate checks four of them (gate-answers.md, Plan approval) and each review round checks the budgets (review-rounds.md). A missing row or empty cell means its default, a leading "default: " is not part of the value, and `none` turns a practice or budget off. A default that defers to the project's instructions resolves against them, and is `none` when they set nothing.
 
 | Practice | Value |
 | - | - |
@@ -126,7 +126,7 @@ Write it here when Done-when holds, and give the same text as the conductor's fi
 - <decision and its reason>
 
 **Efficiency**
-- <KEY>: <gating rounds per PR, from its merged findings ledger>, <patch-chain lines in Decisions>, <output tokens from its Usage row> (budget <n or none>)
+- <KEY>: <gating rounds per PR, from its merged findings ledger>, <output tokens from its Usage row> (budget <n or none>)
 
 **Follow-ups**
 - <story key or one-line item>

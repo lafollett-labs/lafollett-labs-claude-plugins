@@ -178,17 +178,16 @@ check_reviewer_twice() {  # a second changes-requested round from the reviewer p
   done
 }
 
-check_review_rounds() {  # patch chains and budgets run only when Not converging raised no red flag, one prompt a round
+check_review_rounds() {  # budgets run only when Not converging raised no red flag; lanes fix a defect class themselves
   local s="$1/skills/herd/SKILL.md" r="$1/skills/herd/references/review-rounds.md" want
   [ -f "$r" ] || { echo "skills/herd/references/review-rounds.md is missing"; return; }
   grep -qF -- 'if no red flag is raised: [references/review-rounds.md](references/review-rounds.md)' "$s" || echo "SKILL.md lost the review_round routing to review-rounds.md"
   for want in \
-    'Round 1 is the baseline and never starts a chain.' \
-    'if any finding in new is another instance of a defect class that prev'"'"'s fix addressed:' \
-    'if a patch chain fired this round: its prompt is the remedy' \
-    'A round sends the lane at most one prompt from this file.'; do
+    'line exists since the lane'"'"'s latest rung entry that carries a round:' \
+    'State parked; Hold "<KEY> over round budget"'; do
     grep -qF -- "$want" "$r" || echo "review-rounds.md lost: $want"
   done
+  [ "$(grep -c 'fix the class, not the instance' "$1/skills/herd/references/lane-prompts.md")" -ge 3 ] || echo "lane-prompts.md lost the class rule in start, fresh restart or fix findings"
 }
 
 check_red_main() {  # a lane that finds its base red locally asks; the conductor sends it to the stand-in
@@ -220,7 +219,7 @@ run_check "herd keeps its /live-stock:herd triggers" check_triggers "$PLUGIN"
 run_check "herd script calls use real subcommands and flags" check_script_calls "$PLUGIN"
 run_check "sdlc:plan result gates continue only on the success shape" check_plan_result_gates "$PLUGIN"
 run_check "herd parks and escalates on a second changes-requested round" check_reviewer_twice "$PLUGIN"
-run_check "herd runs patch chains and budgets after convergence, one prompt a round" check_review_rounds "$PLUGIN"
+run_check "herd checks budgets after convergence; lanes fix a defect class" check_review_rounds "$PLUGIN"
 run_check "a lane that finds its base red locally reaches the stand-in" check_red_main "$PLUGIN"
 run_check "docs name no source platform, its tools, or an organisation drive" check_forbidden_terms "$PLUGIN"
 
@@ -259,7 +258,8 @@ if [ $# -eq 0 ]; then
   seed; printf 'result = sdlc:plan update --file f --key K\n  if not (result ends with its "✅ Done" line and reports no readback findings):\n' >> "$H/references/finish.md"; silent "plan result gate on the success shape" check_plan_result_gates
   seed; sed -i.bak '/reviewer requested changes twice" (unparks/d' "$H/SKILL.md";   fires "reviewer-twice Hold removed" check_reviewer_twice
   seed; sed -i.bak '/The reviewer requests changes a second time on the same PR/d' "$H/SKILL.md"; fires "reviewer-twice escalation removed" check_reviewer_twice
-  seed; sed -i.bak '/Round 1 is the baseline/d' "$H/references/review-rounds.md";        fires "patch-chain baseline removed" check_review_rounds
+  seed; sed -i.bak '/over round budget"$/d' "$H/references/review-rounds.md";          fires "over-budget park removed" check_review_rounds
+  seed; sed -i.bak 's/fix the class, not the instance/fix it/' "$H/references/lane-prompts.md"; fires "lane class rule removed" check_review_rounds
   seed; sed -i.bak 's/if no red flag is raised: //' "$H/SKILL.md";                      fires "review_round routing to review-rounds.md removed" check_review_rounds
   seed; sed -i.bak '/Lane reports its base red locally/d' "$H/references/gate-answers.md"; fires "red-base gate row removed" check_red_main
   seed; sed -i.bak 's/report "my base is red locally"/report it/' "$H/references/lane-prompts.md"; fires "red-base lane report removed" check_red_main

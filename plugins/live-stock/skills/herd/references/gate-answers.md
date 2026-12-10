@@ -28,7 +28,7 @@ The conductor answers a lane's gate as the stand-in would, from the story, its A
 | Folder-trust dialog at lane start ("Is this a project you created or one you trust?") | When the path shown is the lane's own worktree under `.sdlc-worktrees/` of a configured checkout: select "Yes, I trust this folder" (`send-keys <lane> down`, then `enter`), wait until idle, then send the lane's prompt. Any other path: escalate |
 | Lane reports an auto-mode block | Apply SKILL.md Rules: Lane permissions |
 | Permission or blocked UI | Apply Blocked UI below |
-| Question about scope, behavior or an ADR | Answer from the story, ADRs and plan when they settle it; else escalate. A plan's missing edge answers follow Plan approval instead |
+| Question about scope, behavior or an ADR | Answer from the story, ADRs and plan when they settle it; else escalate |
 | Lane reports its base red locally (a check that also fails on a clean checkout of the base) | Never answer it from the story: escalate to the stand-in (Escalation message) with the lane's check, base sha, failing lines and recommendation; tell the lane to wait on that item only |
 | Question the stand-in alone can settle (credentials, settings, production access) | Park the item and tell the lane to stop that item and continue the rest |
 | Spike outcome | Accept a findings doc that answers the spike's question and stays inside its scope; spike findings that change a design, interface or ADR go to the reviewer |
@@ -50,11 +50,7 @@ plan = the lane's proposed plan
 if the plan drops an acceptance criterion, or changes a design, interface or ADR:
   escalate; approve no part of the plan: tell the lane to hold at its plan gate until the answer
 elif the plan misses a Practices row the run sets (Edge answers, Reuse, PR size, Test sources), or leaves behaviour to be decided during implementation:
-  if edge answers are missing:
-    add them to the story as defaults through SKILL.md Replanning (Rescope), with the reply below in place of Rescope's lane prompt; add "<KEY> edge defaults to confirm: <list>" to the "For <stand-in>" list; log "gate | <KEY> | edge defaults | <list>"
-    if Rescope parked the row: stop here
-    reply: name each miss; herd added these edge answers to the story: <list>; re-read the story and present the plan again
-  else: reply: name each miss, and present the plan again once it's met
+  reply: name each miss, and present the plan again once it's met; give missing edge answers the story or its ADRs settle, and escalate the rest (Question about scope, behavior or an ADR)
 elif the plan narrows scope and moves the rest to a follow-up story:
   approve; file the follow-up and log the split as replanning (herd decides)
 elif the plan adds work the criteria do not ask for:
