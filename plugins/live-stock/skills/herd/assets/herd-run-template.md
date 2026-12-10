@@ -56,6 +56,18 @@ Used only when the plan has no next_work. Ordered.
 | Lane ceiling | <model/effort that caps every rung, such as opus/high, or none> |
 | Base | <project:branch,project:branch> a project's new lane branches are cut from (a branch name, never HEAD), or none (herd-lane.js's default: origin/HEAD's branch) |
 
+## Practices
+
+The conductor holds every lane to these: the start and fresh restart prompts carry all five, and the plan gate checks the first four (gate-answers.md, Plan approval). A missing row or empty cell means its default, a leading "default: " is not part of the value, and `none` turns a practice off. A default that defers to the project's instructions resolves against them, and is `none` when they set nothing.
+
+| Practice | Value |
+| - | - |
+| Edge answers | default: the form the project's instructions set for a story's edge answers, else none |
+| Reuse | default: the plan names the existing code paths it reuses; a new path beside an existing one goes back to the lane |
+| PR size | default: the project's split rule, else one PR per story |
+| Test sources | default: the project's instructions, else none |
+| Iteration checks | default: targeted checks while iterating, the project's full check only before ready and before merge, and nothing left running |
+
 ## Lanes
 
 | Lane | Key | Project | Base | After | Model/effort | State | PR | Announcement | Session |
@@ -110,6 +122,9 @@ Write it here when Done-when holds, and give the same text as the conductor's fi
 
 **Calls I made as you**
 - <decision and its reason>
+
+**Efficiency**
+- <KEY>: <Gate 1 rounds that closed with in-scope MEDIUM+ open, per PR, from its findings ledger>, <output tokens from herd-usage.js for its sessions>
 
 **Follow-ups**
 - <story key or one-line item>
