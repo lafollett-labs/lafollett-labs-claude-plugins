@@ -178,6 +178,12 @@ check_reviewer_twice() {  # a second changes-requested round from the reviewer p
   done
 }
 
+check_red_main() {  # a lane that finds its base red locally asks; the conductor sends it to the stand-in
+  local h="$1/skills/herd"
+  grep -qF '| Lane reports its base red locally (a check that also fails on a clean checkout of the base) | Never answer it from the story: escalate to the stand-in' "$h/references/gate-answers.md" || echo "gate-answers.md lost the red-base row"
+  [ "$(grep -c 'report "my base is red locally" as a question' "$h/references/lane-prompts.md")" -ge 3 ] || echo "lane-prompts.md lost the red-base report in start, fresh restart or merge main"
+}
+
 check_forbidden_terms() {  # no doc names the source platforms, their tools, or an organisation drive
   local f
   while IFS= read -r f; do
@@ -201,6 +207,7 @@ run_check "herd keeps its /live-stock:herd triggers" check_triggers "$PLUGIN"
 run_check "herd script calls use real subcommands and flags" check_script_calls "$PLUGIN"
 run_check "sdlc:plan result gates continue only on the success shape" check_plan_result_gates "$PLUGIN"
 run_check "herd parks and escalates on a second changes-requested round" check_reviewer_twice "$PLUGIN"
+run_check "a lane that finds its base red locally reaches the stand-in" check_red_main "$PLUGIN"
 run_check "docs name no source platform, its tools, or an organisation drive" check_forbidden_terms "$PLUGIN"
 
 # --- mutation cases: each guard fires on a seeded violation in a temp copy (default plugin root only) ----
@@ -238,6 +245,8 @@ if [ $# -eq 0 ]; then
   seed; printf 'result = sdlc:plan update --file f --key K\n  if not (result ends with its "✅ Done" line and reports no readback findings):\n' >> "$H/references/finish.md"; silent "plan result gate on the success shape" check_plan_result_gates
   seed; sed -i.bak '/reviewer requested changes twice" (unparks/d' "$H/SKILL.md";   fires "reviewer-twice Hold removed" check_reviewer_twice
   seed; sed -i.bak '/The reviewer requests changes a second time on the same PR/d' "$H/SKILL.md"; fires "reviewer-twice escalation removed" check_reviewer_twice
+  seed; sed -i.bak '/Lane reports its base red locally/d' "$H/references/gate-answers.md"; fires "red-base gate row removed" check_red_main
+  seed; sed -i.bak 's/report "my base is red locally"/report it/' "$H/references/lane-prompts.md"; fires "red-base lane report removed" check_red_main
   seed; echo 'run glab api to read it' >> "$H/references/finish.md";               fires "glab named" check_forbidden_terms
   seed; echo 'Ships on GitLab.' >> "$P/README.md";                                  fires "GitLab named in a README" check_forbidden_terms
   seed; echo 'sync the Jira body' >> "$H/assets/herd-run-template.md";              fires "Jira named" check_forbidden_terms
