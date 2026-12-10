@@ -29,6 +29,7 @@ The conductor answers a lane's gate as the stand-in would, from the story, its A
 | Lane reports an auto-mode block | Apply SKILL.md Rules: Lane permissions |
 | Permission or blocked UI | Apply Blocked UI below |
 | Question about scope, behavior or an ADR | Answer from the story, ADRs and plan when they settle it; else escalate |
+| Lane reports its base red locally (a check that also fails on a clean checkout of the base) | Never answer it from the story: escalate to the stand-in (Escalation message) with the lane's check, base sha, failing lines and recommendation; tell the lane to wait on that item only |
 | Question the stand-in alone can settle (credentials, settings, production access) | Park the item and tell the lane to stop that item and continue the rest |
 | Spike outcome | Accept a findings doc that answers the spike's question and stays inside its scope; spike findings that change a design, interface or ADR go to the reviewer |
 | Lane reports done with a step skipped | Send the next prompt for the skipped step |
