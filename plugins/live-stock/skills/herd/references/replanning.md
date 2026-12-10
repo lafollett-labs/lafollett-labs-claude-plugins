@@ -61,7 +61,7 @@ result = sdlc:plan update --file <story file> --yes      # unattended; prepares,
 if not (result ends with its "✅ Done" line and reports no readback findings):
   park the row (Park) with sdlc:plan's last line, or "no result", as the Hold reason; stop here
 update the work plan row's cells you changed
-tell the owning lane in one prompt: what changed and which commit state to keep
+tell the owning lane in one prompt: what changed and which commit state to keep (unless the caller sends its own reply instead)
 log it in Decisions with the evidence that forced it
 ```
 

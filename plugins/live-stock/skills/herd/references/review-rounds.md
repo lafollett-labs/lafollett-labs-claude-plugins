@@ -1,6 +1,6 @@
 # Review rounds
 
-Run this on a `review_round` event once Not converging (SKILL.md, Model routing) has raised no red flag. When it does raise one, its question carries this file's patch chain and budget state instead, and nothing below is sent.
+Run on a `review_round` event that SKILL.md routes here.
 
 ## Contents
 
@@ -16,19 +16,21 @@ Run this on a `review_round` event once Not converging (SKILL.md, Model routing)
 | - | - |
 | Gating round | A Gate 1 round of this PR that closed with in-scope MEDIUM+ findings open. It counts from the lane's latest `rung` entry in Decisions that carries one, else from round 1. Clean re-lock rounds and Gate 2 rounds never count. |
 | Defect class | The invariant, input class or state transition that a round's fix addressed |
-| Practices | The run file's Practices table. A row's value is its cell without a leading "default: ", or the template's default when the table, row or cell is missing. A row is set unless its value is `none`. A budget's number is the first integer in its value. |
+| Practices | The run file's Practices table. A row's value is its cell without a leading "default: ", or the template's default when the table, row or cell is missing. A default that defers to the project's instructions resolves against them first, and is `none` when they set nothing. A row is set unless its value is `none`. A budget's number is the first integer in its value. |
 
 ## Patch chains
 
-Round 1 is the baseline and never starts a chain.
+Round 1 is the baseline and never starts a chain. Neither does the first round after the lane's latest `rung` entry.
 
 ```text
-new = MEDIUM+ findings first seen in this round (the ledger's first_seen_round)
-prev = MEDIUM+ findings first seen in the round before it
+new = in-scope MEDIUM+ findings first seen in this round (the ledger's first_seen_round)
+prev = in-scope MEDIUM+ findings first seen in the round before it
 if any finding in new is another instance of a defect class that prev's fix addressed:
   chain = that class
-  send lane-prompts "fix the class" for chain
-  log "patch-chain | <KEY> | rounds <previous round>-<this round> | <chain>"
+  if a "patch-chain | <KEY> | … | <chain>" line exists since the lane's latest rung entry: nothing   # one class fix per class; Budgets take it from here
+  else:
+    send lane-prompts "fix the class" for chain (One prompt per round)
+    log "patch-chain | <KEY> | rounds <previous round>-<this round> | <chain>"
 ```
 
 ## Budgets
@@ -36,9 +38,10 @@ if any finding in new is another instance of a defect class that prev's fix addr
 ```text
 gating = this PR's gating rounds
 if Practices' Round budget is a number, gating > it, and no "budget | <KEY> | rounds | <PR> | <gating>" line exists:
-  if a patch chain fired this round: its prompt is the remedy
-  elif the open findings fall into one defect class: send lane-prompts "fix the class" for it
-  elif the open findings fall into parts of the story a follow-up can take: split through SKILL.md Replanning (File a follow-up, Rescope)
+  if a "budget | <KEY> | rounds | <PR>" line exists: Over budget (below)        # one remedy, then the stand-in decides
+  elif a patch chain fired this round: its prompt is the remedy
+  elif the open findings fall into one defect class: send lane-prompts "fix the class" for it (One prompt per round)
+  elif the open findings fall into parts of the story a follow-up can take: split through SKILL.md Replanning (File a follow-up, Rescope); if Replanning parked the row: stop here
   else: Over budget (below)
   log "budget | <KEY> | rounds | <PR> | <gating> gating rounds, <remedy>"
 usage = herd-usage.js --session <each session id in the row's Session cell>
@@ -58,12 +61,12 @@ options = [one more round, rescope or split (SKILL.md Replanning), the stand-in 
 AskUserQuestion to the stand-in with the gating rounds, the open findings and options; mark the first recommended unless the evidence points to another
 match answer:
   one more round -> send lane-prompts "resume"; State reviewing      # the budget line stays; the next gating round asks again
-  rescope or split -> SKILL.md Replanning (Rescope, File a follow-up) as the answer says, then lane-prompts "resume"; State reviewing
+  rescope or split -> SKILL.md Replanning (Rescope, File a follow-up) as the answer says; if Replanning parked the row: stop here; lane-prompts "resume"; State reviewing
   the stand-in takes over -> add "<KEY> over its round budget, parked for you" to the "For <stand-in>" list
   drop the story -> Park (SKILL.md Replanning) with the answer as the reason
-drop the Hold unless the stand-in takes over; log "budget | <KEY> | rounds | <answer> | stand-in's call"
+drop the Hold unless the stand-in takes over; log "budget | <KEY> | rounds | <PR> | <gating> gating rounds, stand-in's call: <answer>"
 ```
 
 ## One prompt per round
 
-A round sends the lane at most one prompt from this file. A patch chain's "fix the class" also counts as the Round budget's remedy. herdr queues a prompt sent to a working pane, so the lane acts on it in the round after it lands.
+A round sends the lane at most one prompt from this file. A patch chain's "fix the class" also counts as the Round budget's remedy. Interrupt the lane if it is working before sending it, so it never lands as the answer to a later gate.
