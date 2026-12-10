@@ -427,9 +427,21 @@ The Decisions rung line carries the same text as the cell. By tier is worth prop
 
 A model, an effort, a rung or reviewers (`by tier` or `inherit`) the stand-in names for a story, in chat or in the row's Model/effort cell, wins over the conductor's choice and the Lane ceiling; fill only what they left out from the rung, and reviewers with `inherit`. A model or effort above the Lane ceiling holds only for the start or restart it was named for; a later restart one rung up is capped again. Log it as `rung | <KEY> | <value> | stand-in's choice`.
 
+### Patch chains
+
+Run this on each `review_round`, before judging convergence.
+
+```text
+new = MEDIUM+ findings first seen in this round
+prev = MEDIUM+ findings first seen in the round before it
+if new and prev share a feature area (the same behaviour or state machine, whatever the file):
+  send the lane, before its next round: fix the class, not the instance: one rule (a state machine, invariant or boundary) covering new and prev, a property sweep over the class's inputs, and the fallback if the next round finds another (the conservative behaviour: retry or refuse, never a wrong result)
+  log "patch-chain | <KEY> | rounds <a>-<b> | <area>"
+```
+
 ### Not converging
 
-Judge convergence on each `review_round` event, which `herd-watch.js wait` raises when the lane's own `docs/code-reviews/<key slug>-findings-ledger.json` gains a round, from that ledger and the lane's pane: rounds converge when the in-scope MEDIUM+ findings shrink and stop reopening. Rounds count from the round named in the lane's latest `rung` entry in Decisions that carries one, else from round 1; a round still running never counts. When a finished round and the counted round before it both failed to converge toward a Gate 1 lock, whoever chose the rung, raise a red flag to the stand-in. Finish routing the current batch of events for other lanes first: the question holds the loop until it is answered.
+Judge convergence on each `review_round` event, which `herd-watch.js wait` raises when the lane's own `docs/code-reviews/<key slug>-findings-ledger.json` gains a round, from that ledger and the lane's pane: rounds converge when the in-scope MEDIUM+ findings shrink, stop reopening, and stop arriving in the area of the previous round's new ones (Patch chains). Rounds count from the round named in the lane's latest `rung` entry in Decisions that carries one, else from round 1; a round still running never counts. When a finished round and the counted round before it both failed to converge toward a Gate 1 lock, whoever chose the rung, raise a red flag to the stand-in. Finish routing the current batch of events for other lanes first: the question holds the loop until it is answered.
 
 ```text
 interrupt the lane if it is working
