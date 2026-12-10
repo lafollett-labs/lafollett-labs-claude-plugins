@@ -20,6 +20,7 @@ herd may change the plan inside the epic's intent and its ADRs. Anything beyond 
 | Reorder rows | herd decides | A lane's release unblocks a row that was listed later |
 | Park on an outside blocker | herd decides | A staging service the story tests against is unreachable; the lane parks at the step that needs it |
 | Drop a hold herd set itself | herd decides | The `After` PR merged and the base CI at its merge commit is green |
+| Add a story's missing edge answers as defaults | herd decides | A plan leaves a slow start or a lost connection unanswered; herd writes the answer into the story, marked for the stand-in to confirm |
 | Change a design, interface or ADR | escalate to the reviewer | A lane proposes a different list format between two components |
 | Drop an acceptance criterion | escalate to the reviewer | A criterion is too costly for the estimate |
 | Anything cross-team | escalate to the reviewer | A change needs another team's repo or release |

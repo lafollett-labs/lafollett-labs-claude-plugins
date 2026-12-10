@@ -68,7 +68,7 @@ Fix each finding that is in scope for <KEY>, test first, and push. For Copilot t
 ## fix the class
 
 ```text
-<lane>: your last review rounds keep finding new issues in one defect class: <chain>. Fix the class, not the instance: one rule (a state machine, invariant or boundary) that covers every finding in it, a property sweep over the class's inputs, and a fallback for the next round if it finds another (retry or refuse, never a wrong result). A rule that needs a change to the story's scope, a design, an interface or an ADR: don't build it; report it. Then re-lock Gate 1 with /sdlc:review --auto --branch-diff <reviewers-flag> (on HUMAN_GATE, stop and report its gate status). Stop and report when done.
+<lane>: your last review rounds keep finding new issues in one defect class: <chain>. Fix the class, not the instance: one rule (a state machine, invariant or boundary) that covers every finding in it, a property sweep over the class's inputs, and a fallback for the next round if it finds another (retry or refuse, never a wrong result). A rule that needs a change to the story's scope, a design, an interface or an ADR: don't build it; report it. Build it test first, and push. Then re-lock Gate 1 with /sdlc:review --auto --branch-diff <reviewers-flag> (on HUMAN_GATE, stop and report its gate status), and when the PR exists, run /sdlc:pull-request gate2 #<n> until it passes. Stop and report when done.
 ```
 
 ## fix checks

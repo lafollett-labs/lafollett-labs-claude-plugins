@@ -252,6 +252,8 @@ if [ $# -eq 0 ]; then
   seed; printf 'result = sdlc:plan update --file f --key K\n  if not (result ends with its "✅ Done" line and reports no readback findings):\n' >> "$H/references/finish.md"; silent "plan result gate on the success shape" check_plan_result_gates
   seed; sed -i.bak '/reviewer requested changes twice" (unparks/d' "$H/SKILL.md";   fires "reviewer-twice Hold removed" check_reviewer_twice
   seed; sed -i.bak '/The reviewer requests changes a second time on the same PR/d' "$H/SKILL.md"; fires "reviewer-twice escalation removed" check_reviewer_twice
+  seed; sed -i.bak '/Round 1 is the baseline/d' "$H/references/review-rounds.md";        fires "patch-chain baseline removed" check_review_rounds
+  seed; sed -i.bak 's/if no red flag is raised: //' "$H/SKILL.md";                      fires "review_round routing to review-rounds.md removed" check_review_rounds
   seed; echo 'run glab api to read it' >> "$H/references/finish.md";               fires "glab named" check_forbidden_terms
   seed; echo 'Ships on GitLab.' >> "$P/README.md";                                  fires "GitLab named in a README" check_forbidden_terms
   seed; echo 'sync the Jira body' >> "$H/assets/herd-run-template.md";              fires "Jira named" check_forbidden_terms

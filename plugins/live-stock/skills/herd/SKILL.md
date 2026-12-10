@@ -377,7 +377,7 @@ herd may change the plan inside the epic's intent and its ADRs; anything beyond 
 
 | herd decides, and logs it | herd escalates to the reviewer, or parks for the stand-in |
 | - | - |
-| Narrow a story's scope, split out a follow-up, file a story for a gap a lane found (`sdlc:plan create-standalone`, then `reparent` to the epic, linked in the plan), reorder, park on an outside blocker, drop a hold it set itself | A change to a design, interface or ADR; dropping an acceptance criterion; anything cross-team; a new epic; credentials, settings or production access; a merge conflict in someone else's work |
+| Narrow a story's scope, split out a follow-up, file a story for a gap a lane found (`sdlc:plan create-standalone`, then `reparent` to the epic, linked in the plan), reorder, park on an outside blocker, drop a hold it set itself, add a story's missing edge answers as defaults for the stand-in to confirm | A change to a design, interface or ADR; dropping an acceptance criterion; anything cross-team; a new epic; credentials, settings or production access; a merge conflict in someone else's work |
 
 ## Model routing
 
@@ -492,7 +492,7 @@ Move a conductor task to a smaller model only when it is fully specified, a scri
 | A lane's PR closed without merging | stand-in | One question: reopen, rescope or drop the story; then Close the lane (Merge) |
 | A right-column replanning item | reviewer or stand-in, per the item | As above; the lane waits on that item only |
 | A lane stops converging in review (Model routing: Not converging) | stand-in | The lane is parked; AskUserQuestion with the evidence and the Not converging choices |
-| A Round budget runs out and neither a class fix nor a split fits ([review-rounds.md](references/review-rounds.md)) | stand-in | AskUserQuestion with the gating rounds, the open findings and the options |
+| A Round budget runs out and neither a class fix nor a split fits | stand-in | The lane is parked; [review-rounds.md](references/review-rounds.md) Over budget |
 | The reviewer requests changes a second time on the same PR (Merge: Reviewer changes twice) | stand-in | The row is parked with a Hold; tell the stand-in once (Escalation message) with the reviewer's rounds and open findings |
 | A lane reports a secret finding, or asks to run a force-push (other than `--force-with-lease` to its own branch), a settings change or production access | stand-in | Stop that item; tell the stand-in now (Escalation message) |
 

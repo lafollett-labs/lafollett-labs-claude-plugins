@@ -15,7 +15,7 @@ Run this on a `review_round` event once Not converging (SKILL.md, Model routing)
 | - | - |
 | Gating round | A Gate 1 round of this PR that closed with in-scope MEDIUM+ findings open. It counts from the lane's latest `rung` entry in Decisions that carries one, else from round 1. Clean re-lock rounds and Gate 2 rounds never count. |
 | Defect class | The invariant, input class or state transition that a round's fix addressed |
-| Practices | The run file's Practices table. A missing table, row or empty cell means its default, and `none` turns a practice or budget off. |
+| Practices | The run file's Practices table. A row's value is its cell without a leading "default: ", or the template's default when the table, row or cell is missing. A row is set unless its value is `none`. A budget's number is the first integer in its value. |
 
 ## Patch chains
 
@@ -34,16 +34,33 @@ if any finding in new is another instance of a defect class that prev's fix addr
 
 ```text
 gating = this PR's gating rounds
-if Practices' Round budget is a number, gating > it, and no "budget | <KEY> | rounds | <PR>" line exists:
+if Practices' Round budget is a number, gating > it, and no "budget | <KEY> | rounds | <PR> | <gating>" line exists:
   if a patch chain fired this round: its prompt is the remedy
   elif the open findings fall into one defect class: send lane-prompts "fix the class" for it
-  elif the open findings fall into parts of the story a follow-up can take: split through Replanning's File a follow-up and Rescope
-  else: escalate (SKILL.md, Escalate: Round budget)
+  elif the open findings fall into parts of the story a follow-up can take: split through SKILL.md Replanning (File a follow-up, Rescope)
+  else: Over budget (below)
   log "budget | <KEY> | rounds | <PR> | <gating> gating rounds, <remedy>"
 usage = herd-usage.js --session <each session id in the row's Session cell>
 if Practices' Usage budget is a number, usage's output tokens exceed it, and no "budget | <KEY> | usage" line exists:
   add "<KEY> over its usage budget: <tokens> of <budget> output tokens" to the "For <stand-in>" list
   log "budget | <KEY> | usage | <tokens> of <budget>"
+```
+
+## Over budget
+
+Finish routing the other lanes' events in this batch first.
+
+```text
+interrupt the lane if it is working
+State parked; Hold "<KEY> over round budget"
+options = [one more round, rescope or split (SKILL.md Replanning), the stand-in takes over, drop the story]
+AskUserQuestion to the stand-in with the gating rounds, the open findings and options; mark the first recommended unless the evidence points to another
+match answer:
+  one more round -> send lane-prompts "resume"; State reviewing      # the budget line stays; the next gating round asks again
+  rescope or split -> SKILL.md Replanning (Rescope, File a follow-up) as the answer says, then lane-prompts "resume"; State reviewing
+  the stand-in takes over -> add "<KEY> over its round budget, parked for you" to the "For <stand-in>" list
+  drop the story -> Park (SKILL.md Replanning) with the answer as the reason
+drop the Hold unless the stand-in takes over; log "budget | <KEY> | rounds | <answer> | stand-in's call"
 ```
 
 ## One prompt per round
