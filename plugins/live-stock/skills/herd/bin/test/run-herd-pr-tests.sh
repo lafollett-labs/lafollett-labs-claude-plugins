@@ -261,6 +261,42 @@ ok_head; pr OPEN "$A" false MERGEABLE BEHIND; run ready --pr 'octo#42' --approve
 check "a branch behind its base (BEHIND) → blocked need_rebase" 0 \
   "o.verdict === 'blocked' && o.checks.mergeable.ok === false && o.reasons.includes('branch is not mergeable: need_rebase')"
 
+# --- update_paths: an update before merge even where GitHub does not require up-to-date branches -----------------
+# upaths <glob JSON list> — sets the project's update_paths
+upaths() { "$NODE" -e 'const f=process.argv[1];const c=JSON.parse(require("fs").readFileSync(f,"utf8"));c.projects.octo.update_paths=JSON.parse(process.argv[2]);require("fs").writeFileSync(f,JSON.stringify(c))' "$CASE/config.json" "$1"; }
+pfiles()  { route "^api $P/files\\?per_page=100 --paginate --slurp\$" "[$1]"; }
+behind()  { route "^api repos/$REPO/compare/main...$A\\?per_page=1\$" "{\"behind_by\":$1}"; }
+ok_head; upaths '["db/migrations/","**/package-lock.json"]'
+pfiles '[{"filename":"db/migrations/0055_add_x.sql","status":"added"},{"filename":"src/app.js","status":"modified"}]'; behind 2
+run ready --pr 'octo#42'
+check "an update path on a CLEAN PR behind its base → blocked need_rebase" 0 \
+  "o.verdict === 'blocked' && o.reasons.includes('branch is not mergeable: need_rebase') && o.checks.update.ok === false && o.checks.update.behind_by === 2 && o.checks.update.paths.join() === 'db/migrations/0055_add_x.sql' && !o.checks.sdlc"
+ok_head; upaths '["db/migrations/"]'
+pfiles '[{"filename":"db/migrations/0055_add_x.sql","status":"added"}]'; behind 0
+run ready --pr 'octo#42'
+check "an update path on a PR level with its base is ready" 0 "o.verdict === 'ready' && o.checks.update.ok === true && o.checks.update.behind_by === 0"
+ok_head; upaths '["db/migrations/"]'
+pfiles '[{"filename":"src/app.js","status":"modified"}]'
+run ready --pr 'octo#42'
+check "a PR touching no update path is never compared" 0 \
+  "o.verdict === 'ready' && o.checks.update.ok === true && o.checks.update.behind_by === null && !/compare/.test(require('fs').readFileSync('$CASE/fx/gh-calls.log','utf8'))"
+ok_head; upaths '["**/package-lock.json"]'
+pfiles '[{"filename":"apps/face/package.json","status":"renamed","previous_filename":"apps/face/package-lock.json"}]'; behind 1
+run ready --pr 'octo#42'
+check "a rename away from an update path counts" 0 "o.verdict === 'blocked' && o.checks.update.paths.join() === 'apps/face/package-lock.json'"
+ok_head; upaths '["db/migrations/"]'
+# shellcheck disable=SC2016 # node template literal, not shell
+pfiles "$("$NODE" -e 'console.log(JSON.stringify(Array.from({length:3000},(_,i)=>({filename:`gen/f${i}.txt`,status:"added"}))))')"
+run ready --pr 'octo#42'
+check "a PR at GitHub's 3000-file listing cap is an error, never ready" 2 "/3000\\+ files/.test(o.error)"
+ok_head
+run ready --pr 'octo#42'
+check "no update_paths: no update check" 0 "o.verdict === 'ready' && !('update' in o.checks)"
+ok_head; upaths '["db/migrations/"]'
+pfiles '[{"filename":"db/migrations/0055_add_x.sql","status":"added"}]'; behind '"x"'
+run ready --pr 'octo#42'
+check "a compare without behind_by is an error, never ready" 2 "/behind_by/.test(o.error)"
+
 ok_head; pr OPEN "$A" false CONFLICTING DIRTY; run ready --pr 'octo#42' --approver octocat
 check "conflicts (CONFLICTING) → blocked" 0 "o.verdict === 'blocked' && o.reasons.includes('branch is not mergeable: conflicts')"
 

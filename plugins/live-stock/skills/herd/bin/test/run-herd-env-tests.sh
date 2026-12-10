@@ -261,6 +261,14 @@ for ok in false true; do
   run
   check "main_ci $ok is accepted" 0 "o.config.errors.length === 0"
 done
+for bad in '"db/"' '[1]' '[""]' '["./"]' '["/"]'; do
+  newcase; PROJ_EXTRA=",\"update_paths\":$bad" write_config "$CASE/checkout" pr-only
+  run
+  check "update_paths $bad is a config error" 0 "o.config.errors.some((e) => /update_paths must be a list of path globs/.test(e))"
+done
+newcase; PROJ_EXTRA=',"update_paths":["db/migrations/","**/Cargo.lock"]' write_config "$CASE/checkout" pr-only
+run
+check "update_paths as a list of globs is accepted" 0 "o.config.errors.length === 0"
 
 newcase; write_config "$CASE/nowhere" pr-only
 run

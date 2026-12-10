@@ -61,6 +61,9 @@ function loadConfig() {
     if (!MAIN_PUSH.has(p.main_push)) errors.push(`project ${short}: main_push must be one of ${[...MAIN_PUSH].join(' | ')}`);
     if (!MERGE_METHODS.has(p.merge_method)) errors.push(`project ${short}: merge_method must be one of ${[...MERGE_METHODS].join(' | ')}`);
     if (p.main_ci !== undefined && typeof p.main_ci !== 'boolean') errors.push(`project ${short}: main_ci must be true or false`);
+    if (p.update_paths !== undefined && !(Array.isArray(p.update_paths) && p.update_paths.every((g) => typeof g === 'string' && g.trim().replace(/^\.?\//, '')))) {
+      errors.push(`project ${short}: update_paths must be a list of path globs`);
+    }
   }
   if (!Array.isArray(config.review_request_authors)) errors.push('review_request_authors must be a list');
   const d = config.defaults || {};
