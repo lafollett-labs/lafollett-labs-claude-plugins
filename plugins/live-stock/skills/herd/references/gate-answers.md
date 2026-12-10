@@ -48,12 +48,13 @@ on any gate:
 plan = the lane's proposed plan
 if the plan drops an acceptance criterion, or changes a design, interface or ADR:
   escalate; approve no part of the plan: tell the lane to hold at its plan gate until the answer
+elif the plan misses a Practices row the run sets (Edge answers, Reuse, PR size, Test sources; review-rounds.md, Terms), or leaves behaviour to be decided during implementation:
+  reply: name each miss, and present the plan again once it's met
+  if edge answers are missing: they go into the story through Replanning's Rescope, as defaults; add "<KEY> edge defaults to confirm: <list>" to the "For <stand-in>" list; log "gate | <KEY> | edge defaults | <list>"
 elif the plan narrows scope and moves the rest to a follow-up story:
   approve; file the follow-up and log the split as replanning (herd decides)
 elif the plan adds work the criteria do not ask for:
   reply: remove the extra work (or file it as a follow-up story)
-elif the plan misses a run Practices row (Edge answers, Reuse, PR size, Test sources), or leaves behaviour to be decided during implementation:
-  reply: name each miss; missing edge answers go into the story first, as defaults the stand-in can confirm; then present the plan again
 elif every step stays inside the story's acceptance criteria and its ADRs:
   approve
 else:

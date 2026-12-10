@@ -219,7 +219,7 @@ The first matching row wins. For `lane_settled`, match on what the lane's last r
 | - | - | - |
 | `lane_settled` | row has a Hold "<KEY> adopted (...)" | Adopted Hold (Lane restart) |
 | `lane_blocked` | any | Answer per [references/gate-answers.md](references/gate-answers.md), or escalate |
-| `review_round` | any | From `ledger`: Patch chains, then Practices, then judge convergence (Model routing: Not converging) |
+| `review_round` | any | Judge convergence from `ledger` (Model routing: Not converging); if no red flag is raised: [references/review-rounds.md](references/review-rounds.md) |
 | `lane_settled` | lane reports Gate 1 review started | State reviewing; answer any gate per gate-answers |
 | `lane_settled` | lane opened a draft PR | Set PR; State unchanged; no announcement and no Merge while it is a draft |
 | `lane_settled` | lane marked its PR ready, or opened it ready | Set PR and `pr-open`; run the plan's `on opening a pull request`; Announcement = `off` when the project is not Slack on, else the report's Slack link; when Announcement is set, Merge (below), else send lane-prompts "post announcement" |
@@ -427,39 +427,15 @@ The Decisions rung line carries the same text as the cell. By tier is worth prop
 
 A model, an effort, a rung or reviewers (`by tier` or `inherit`) the stand-in names for a story, in chat or in the row's Model/effort cell, wins over the conductor's choice and the Lane ceiling; fill only what they left out from the rung, and reviewers with `inherit`. A model or effort above the Lane ceiling holds only for the start or restart it was named for; a later restart one rung up is capped again. Log it as `rung | <KEY> | <value> | stand-in's choice`.
 
-### Patch chains
-
-Run this on each `review_round`, before judging convergence.
-
-```text
-new = MEDIUM+ findings first seen in this round
-prev = MEDIUM+ findings first seen in the round before it
-if new and prev share a feature area (the same behaviour or state machine, whatever the file):
-  send the lane, before its next round: fix the class, not the instance: one rule (a state machine, invariant or boundary) covering new and prev, a property sweep over the class's inputs, and the fallback if the next round finds another (the conservative behaviour: retry or refuse, never a wrong result)
-  log "patch-chain | <KEY> | rounds <a>-<b> | <area>"
-```
-
-### Practices
-
-Run this on each `review_round`, after Patch chains. Budgets come from the run file's Practices table.
-
-```text
-if this PR's review rounds exceed the Round budget:
-  before its next round, choose and send one: a structural fix (Patch chains' form), a split of the PR, or an override of a named finding with its reason
-  log "budget | <KEY> | <n> rounds on <PR> | <choice>"
-if the Usage budget is set and herd-usage.js over the lane's sessions reports more output tokens than it:
-  log "budget | <KEY> | <tokens> output tokens, budget <budget>"; add it to the "For <stand-in>" list
-```
-
 ### Not converging
 
-Judge convergence on each `review_round` event, which `herd-watch.js wait` raises when the lane's own `docs/code-reviews/<key slug>-findings-ledger.json` gains a round, from that ledger and the lane's pane: rounds converge when the in-scope MEDIUM+ findings shrink, stop reopening, and stop arriving in the area of the previous round's new ones (Patch chains). Rounds count from the round named in the lane's latest `rung` entry in Decisions that carries one, else from round 1; a round still running never counts. When a finished round and the counted round before it both failed to converge toward a Gate 1 lock, whoever chose the rung, raise a red flag to the stand-in. Finish routing the current batch of events for other lanes first: the question holds the loop until it is answered.
+Judge convergence on each `review_round` event, which `herd-watch.js wait` raises when the lane's own `docs/code-reviews/<key slug>-findings-ledger.json` gains a round, from that ledger and the lane's pane: rounds converge when the in-scope MEDIUM+ findings shrink and stop reopening. Rounds count from the round named in the lane's latest `rung` entry in Decisions that carries one, else from round 1; a round still running never counts. When a finished round and the counted round before it both failed to converge toward a Gate 1 lock, whoever chose the rung, raise a red flag to the stand-in. Finish routing the current batch of events for other lanes first: the question holds the loop until it is answered.
 
 ```text
 interrupt the lane if it is working
 State parked; Hold "<KEY> not converging"
 usage = herd-usage.js --session <each session id in the row's Session cell>
-log "red-flag | <KEY> | <Model/effort cell> not converging | rounds <a>-<b>, in-scope MEDIUM+ per round, open findings, usage tokens"
+log "red-flag | <KEY> | <Model/effort cell> not converging | rounds <a>-<b>, in-scope MEDIUM+ per round, open findings, usage tokens, any patch chain or budget (review-rounds.md)"
 up = rung+1's model and effort, capped by the Lane ceiling
 options = [restart one rung up at <up> (left out at rung 4, when the lane has no rung, or when <up> raises neither the model nor the effort of the lane's current pair),
            restart at a model and effort the stand-in names,
@@ -516,6 +492,7 @@ Move a conductor task to a smaller model only when it is fully specified, a scri
 | A lane's PR closed without merging | stand-in | One question: reopen, rescope or drop the story; then Close the lane (Merge) |
 | A right-column replanning item | reviewer or stand-in, per the item | As above; the lane waits on that item only |
 | A lane stops converging in review (Model routing: Not converging) | stand-in | The lane is parked; AskUserQuestion with the evidence and the Not converging choices |
+| A Round budget runs out and neither a class fix nor a split fits ([review-rounds.md](references/review-rounds.md)) | stand-in | AskUserQuestion with the gating rounds, the open findings and the options |
 | The reviewer requests changes a second time on the same PR (Merge: Reviewer changes twice) | stand-in | The row is parked with a Hold; tell the stand-in once (Escalation message) with the reviewer's rounds and open findings |
 | A lane reports a secret finding, or asks to run a force-push (other than `--force-with-lease` to its own branch), a settings change or production access | stand-in | Stop that item; tell the stand-in now (Escalation message) |
 

@@ -14,11 +14,13 @@ Send each prompt to a lane verbatim after substituting the placeholders. Pass it
 | `<reviewers-flag>` | `--model-by-review-tier` when the row's Model/effort cell ends `reviewers by tier`, else `--no-model-by-review-tier` |
 | `<files>` | Paths to carry, one per line |
 | `<note>` | A pasted review comment or review with its author |
+| `<practices>` | ` Hold to the run's practices: <each set row of the run file's Practices table but the budgets, as "name: value", joined with "; ">.` when any is set, else empty |
+| `<chain>` | The defect class, in one clause, with the findings that show it |
 
 ## start
 
 ```text
-You are <lane>. You are already on branch <branch> in a dedicated worktree. Implement <KEY> here: /sdlc:implement <KEY>; at its branch step keep <branch> (do not check out the base branch or cut another branch), then /sdlc:review --auto <reviewers-flag> to a Gate 1 lock (remediate every in-scope MEDIUM+), then /sdlc:pull-request<reviewers> (no reviewer is fine), which runs Gate 2 and marks the PR ready, through its Copilot review and, when Slack is enabled, its Slack PR announcement, and report the PR and the announcement's Slack link. Read the story in full first; stay inside its scope. Stop and report at each gate. Keep drafts and notes you must not lose (a PR body, a plan) under .claude/scratch/ in this worktree, never in /tmp. If auto mode blocks an action, do not work around it or skip the step; stop and report the action and the block reason.
+You are <lane>. You are already on branch <branch> in a dedicated worktree. Implement <KEY> here: /sdlc:implement <KEY>; at its branch step keep <branch> (do not check out the base branch or cut another branch), then /sdlc:review --auto <reviewers-flag> to a Gate 1 lock (remediate every in-scope MEDIUM+), then /sdlc:pull-request<reviewers> (no reviewer is fine), which runs Gate 2 and marks the PR ready, through its Copilot review and, when Slack is enabled, its Slack PR announcement, and report the PR and the announcement's Slack link. Read the story in full first; stay inside its scope.<practices> Stop and report at each gate. Keep drafts and notes you must not lose (a PR body, a plan) under .claude/scratch/ in this worktree, never in /tmp. If auto mode blocks an action, do not work around it or skip the step; stop and report the action and the block reason.
 ```
 
 ## fresh restart
@@ -26,7 +28,7 @@ You are <lane>. You are already on branch <branch> in a dedicated worktree. Impl
 Sent to a new session in the lane's pane. The session has no memory; it rebuilds from git state, the story and the PR.
 
 ```text
-You are <lane>, restarted in a fresh session. Work on <KEY> in this worktree, on branch <branch>; never check out the base branch or cut another branch. Rebuild your position before acting: read the story in full, run git status and git log origin/<base>..HEAD, and read the PR if one exists (<PR>). Continue from the first step of /sdlc:implement, /sdlc:review --auto <reviewers-flag> (to a Gate 1 lock, remediating every in-scope MEDIUM+; once the PR is open, re-lock with /sdlc:review --auto --branch-diff <reviewers-flag>, remediating and re-running until Gate 1 locks; on HUMAN_GATE, stop and report its gate status) and /sdlc:pull-request<reviewers> (no reviewer is fine; it runs Gate 2 and marks the PR ready, through its Copilot review and, when Slack is enabled, its Slack PR announcement) that is not yet done; report the PR and the announcement's Slack link. Stay inside the story's scope. Stop and report at each gate, starting with a one-paragraph statement of where you found the work. Keep drafts and notes you must not lose (a PR body, a plan) under .claude/scratch/ in this worktree, never in /tmp. If auto mode blocks an action, do not work around it or skip the step; stop and report the action and the block reason.
+You are <lane>, restarted in a fresh session. Work on <KEY> in this worktree, on branch <branch>; never check out the base branch or cut another branch. Rebuild your position before acting: read the story in full, run git status and git log origin/<base>..HEAD, and read the PR if one exists (<PR>). Continue from the first step of /sdlc:implement, /sdlc:review --auto <reviewers-flag> (to a Gate 1 lock, remediating every in-scope MEDIUM+; once the PR is open, re-lock with /sdlc:review --auto --branch-diff <reviewers-flag>, remediating and re-running until Gate 1 locks; on HUMAN_GATE, stop and report its gate status) and /sdlc:pull-request<reviewers> (no reviewer is fine; it runs Gate 2 and marks the PR ready, through its Copilot review and, when Slack is enabled, its Slack PR announcement) that is not yet done; report the PR and the announcement's Slack link. Stay inside the story's scope.<practices> Stop and report at each gate, starting with a one-paragraph statement of where you found the work. Keep drafts and notes you must not lose (a PR body, a plan) under .claude/scratch/ in this worktree, never in /tmp. If auto mode blocks an action, do not work around it or skip the step; stop and report the action and the block reason.
 ```
 
 ## resume
@@ -61,6 +63,12 @@ Sent when the lane's project is Slack on and its PR has no announcement link in 
 <note>
 
 Fix each finding that is in scope for <KEY>, test first, and push. For Copilot threads, run /sdlc:copilot-review #<n> and follow its dispositions (it replies in the thread and resolves only what it may). For a human reviewer's comment, answer with a new top-level PR comment that names the thread's file:line and states what changed (commit) or why not; do not reply inside the thread and do not resolve it. If the code changed, re-lock Gate 1 before reporting: run /sdlc:review --auto --branch-diff <reviewers-flag>, remediating every in-scope MEDIUM+ and re-running until Gate 1 locks; on HUMAN_GATE, stop and report its gate status. Then run /sdlc:pull-request gate2 #<n> until it passes. A finding that needs a change to the story's scope, a design, an interface or an ADR: do not act on it; report it with one question, options and your recommendation. Stop and report when done.
+```
+
+## fix the class
+
+```text
+<lane>: your last review rounds keep finding new issues in one defect class: <chain>. Fix the class, not the instance: one rule (a state machine, invariant or boundary) that covers every finding in it, a property sweep over the class's inputs, and a fallback for the next round if it finds another (retry or refuse, never a wrong result). A rule that needs a change to the story's scope, a design, an interface or an ADR: don't build it; report it. Then re-lock Gate 1 with /sdlc:review --auto --branch-diff <reviewers-flag> (on HUMAN_GATE, stop and report its gate status). Stop and report when done.
 ```
 
 ## fix checks

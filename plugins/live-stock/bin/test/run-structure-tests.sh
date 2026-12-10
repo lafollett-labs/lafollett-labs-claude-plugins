@@ -178,6 +178,19 @@ check_reviewer_twice() {  # a second changes-requested round from the reviewer p
   done
 }
 
+check_review_rounds() {  # patch chains and budgets run only when Not converging raised no red flag, one prompt a round
+  local s="$1/skills/herd/SKILL.md" r="$1/skills/herd/references/review-rounds.md" want
+  [ -f "$r" ] || { echo "skills/herd/references/review-rounds.md is missing"; return; }
+  grep -qF -- 'if no red flag is raised: [references/review-rounds.md](references/review-rounds.md)' "$s" || echo "SKILL.md lost the review_round routing to review-rounds.md"
+  for want in \
+    'Round 1 is the baseline and never starts a chain.' \
+    'if any finding in new is another instance of a defect class that prev'"'"'s fix addressed:' \
+    'if a patch chain fired this round: its prompt is the remedy' \
+    'A round sends the lane at most one prompt from this file.'; do
+    grep -qF -- "$want" "$r" || echo "review-rounds.md lost: $want"
+  done
+}
+
 check_forbidden_terms() {  # no doc names the source platforms, their tools, or an organisation drive
   local f
   while IFS= read -r f; do
@@ -201,6 +214,7 @@ run_check "herd keeps its /live-stock:herd triggers" check_triggers "$PLUGIN"
 run_check "herd script calls use real subcommands and flags" check_script_calls "$PLUGIN"
 run_check "sdlc:plan result gates continue only on the success shape" check_plan_result_gates "$PLUGIN"
 run_check "herd parks and escalates on a second changes-requested round" check_reviewer_twice "$PLUGIN"
+run_check "herd runs patch chains and budgets after convergence, one prompt a round" check_review_rounds "$PLUGIN"
 run_check "docs name no source platform, its tools, or an organisation drive" check_forbidden_terms "$PLUGIN"
 
 # --- mutation cases: each guard fires on a seeded violation in a temp copy (default plugin root only) ----

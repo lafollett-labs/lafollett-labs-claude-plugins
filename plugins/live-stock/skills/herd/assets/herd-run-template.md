@@ -58,16 +58,16 @@ Used only when the plan has no next_work. Ordered.
 
 ## Practices
 
-The conductor holds every lane to these at the plan gate and on each review round (SKILL.md, Practices). A value left as `default` applies as written.
+The conductor holds every lane to these: the start and fresh restart prompts carry the first five, the plan gate checks four of them (gate-answers.md, Plan approval) and each review round checks the budgets (review-rounds.md). A missing row or empty cell means its default, and `none` turns a practice off.
 
 | Practice | Value |
 | - | - |
-| Edge answers | default: a plan is approved only once the story answers its edges in the form the project's instructions set |
+| Edge answers | default: the form the project's instructions set for a story's edge answers, else none |
 | Reuse | default: the plan names the existing code paths it reuses; a new path beside an existing one goes back to the lane |
 | PR size | default: the project's split rule, else one PR per story |
-| Test sources | default: tests feed events from the real producer (the producer itself or a recorded fixture), never hand-written sequences |
-| Iteration checks | default: targeted checks while iterating, the full gate only before ready and before merge, and nothing left running |
-| Round budget | default: 4 review rounds per PR |
+| Test sources | default: the project's instructions, else none |
+| Iteration checks | default: targeted checks while iterating, the project's full check only before ready and before merge, and nothing left running |
+| Round budget | default: 4 gating rounds per PR |
 | Usage budget | <output tokens per story, or none> |
 
 ## Lanes
@@ -126,7 +126,7 @@ Write it here when Done-when holds, and give the same text as the conductor's fi
 - <decision and its reason>
 
 **Efficiency**
-- <KEY>: <rounds per PR>, <patch chains caught>, <output tokens> (budget <n or none>)
+- <KEY>: <gating rounds per PR, from its merged findings ledger>, <patch-chain lines in Decisions>, <output tokens from its Usage row> (budget <n or none>)
 
 **Follow-ups**
 - <story key or one-line item>
