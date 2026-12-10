@@ -52,8 +52,8 @@ elif the plan narrows scope and moves the rest to a follow-up story:
   approve; file the follow-up and log the split as replanning (herd decides)
 elif the plan adds work the criteria do not ask for:
   reply: remove the extra work (or file it as a follow-up story)
-elif the project's instructions set a standard for a story's edge answers (edge-case or lifecycle tables) and the story or the plan misses it, or the plan leaves behaviour to be decided during implementation:
-  reply: add the missing answers to the story first, as defaults the stand-in can confirm, then present the plan again
+elif the plan misses a run Practices row (Edge answers, Reuse, PR size, Test sources), or leaves behaviour to be decided during implementation:
+  reply: name each miss; missing edge answers go into the story first, as defaults the stand-in can confirm; then present the plan again
 elif every step stays inside the story's acceptance criteria and its ADRs:
   approve
 else:

@@ -219,7 +219,7 @@ The first matching row wins. For `lane_settled`, match on what the lane's last r
 | - | - | - |
 | `lane_settled` | row has a Hold "<KEY> adopted (...)" | Adopted Hold (Lane restart) |
 | `lane_blocked` | any | Answer per [references/gate-answers.md](references/gate-answers.md), or escalate |
-| `review_round` | any | Judge convergence from `ledger` (Model routing: Not converging) |
+| `review_round` | any | From `ledger`: Patch chains, then Practices, then judge convergence (Model routing: Not converging) |
 | `lane_settled` | lane reports Gate 1 review started | State reviewing; answer any gate per gate-answers |
 | `lane_settled` | lane opened a draft PR | Set PR; State unchanged; no announcement and no Merge while it is a draft |
 | `lane_settled` | lane marked its PR ready, or opened it ready | Set PR and `pr-open`; run the plan's `on opening a pull request`; Announcement = `off` when the project is not Slack on, else the report's Slack link; when Announcement is set, Merge (below), else send lane-prompts "post announcement" |
@@ -437,6 +437,18 @@ prev = MEDIUM+ findings first seen in the round before it
 if new and prev share a feature area (the same behaviour or state machine, whatever the file):
   send the lane, before its next round: fix the class, not the instance: one rule (a state machine, invariant or boundary) covering new and prev, a property sweep over the class's inputs, and the fallback if the next round finds another (the conservative behaviour: retry or refuse, never a wrong result)
   log "patch-chain | <KEY> | rounds <a>-<b> | <area>"
+```
+
+### Practices
+
+Run this on each `review_round`, after Patch chains. Budgets come from the run file's Practices table.
+
+```text
+if this PR's review rounds exceed the Round budget:
+  before its next round, choose and send one: a structural fix (Patch chains' form), a split of the PR, or an override of a named finding with its reason
+  log "budget | <KEY> | <n> rounds on <PR> | <choice>"
+if the Usage budget is set and herd-usage.js over the lane's sessions reports more output tokens than it:
+  log "budget | <KEY> | <tokens> output tokens, budget <budget>"; add it to the "For <stand-in>" list
 ```
 
 ### Not converging

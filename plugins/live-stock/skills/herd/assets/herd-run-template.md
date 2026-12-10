@@ -56,6 +56,20 @@ Used only when the plan has no next_work. Ordered.
 | Lane ceiling | <model/effort that caps every rung, such as opus/high, or none> |
 | Base | <project:branch,project:branch> a project's new lane branches are cut from (a branch name, never HEAD), or none (herd-lane.js's default: origin/HEAD's branch) |
 
+## Practices
+
+The conductor holds every lane to these at the plan gate and on each review round (SKILL.md, Practices). A value left as `default` applies as written.
+
+| Practice | Value |
+| - | - |
+| Edge answers | default: a plan is approved only once the story answers its edges in the form the project's instructions set |
+| Reuse | default: the plan names the existing code paths it reuses; a new path beside an existing one goes back to the lane |
+| PR size | default: the project's split rule, else one PR per story |
+| Test sources | default: tests feed events from the real producer (the producer itself or a recorded fixture), never hand-written sequences |
+| Iteration checks | default: targeted checks while iterating, the full gate only before ready and before merge, and nothing left running |
+| Round budget | default: 4 review rounds per PR |
+| Usage budget | <output tokens per story, or none> |
+
 ## Lanes
 
 | Lane | Key | Project | Base | After | Model/effort | State | PR | Announcement | Session |
@@ -110,6 +124,9 @@ Write it here when Done-when holds, and give the same text as the conductor's fi
 
 **Calls I made as you**
 - <decision and its reason>
+
+**Efficiency**
+- <KEY>: <rounds per PR>, <patch chains caught>, <output tokens> (budget <n or none>)
 
 **Follow-ups**
 - <story key or one-line item>
