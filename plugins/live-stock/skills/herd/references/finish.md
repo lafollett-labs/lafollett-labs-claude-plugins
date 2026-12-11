@@ -103,7 +103,13 @@ Run the plan's `finish(row)` as written: set the row's status, move interface an
 
 ## Carries
 
-Add each file finish changed but could not commit directly to Carries, Goes in `<project> next PR`.
+```text
+for file in files finish changed but could not commit directly:
+  add to Carries: <file> -> <project> next PR
+when a lane opens a PR in that project:
+  send lane-prompts "carry files" with the Carries for that project
+  after the PR merges: delete those Carries
+```
 
 ## Usage
 

@@ -213,7 +213,7 @@ Read every event's subject before acting: a lane's pane (`herdr agent read <lane
 
 ## Event routing
 
-The first matching row wins. For `lane_settled`, match on what the lane's last report says. An action that sets a lane row's empty PR also sends lane-prompts "carry files" with the run file's Carries whose Goes in is `<that project> next PR`, when there are any, and sets their Goes in to that PR; delete those Carries once it merges.
+The first matching row wins. For `lane_settled`, match on what the lane's last report says.
 
 | Event | Condition | Action |
 | - | - | - |
