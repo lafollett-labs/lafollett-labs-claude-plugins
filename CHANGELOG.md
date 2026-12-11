@@ -9,6 +9,13 @@ from the `changelog.d/` fragments: the heading is the marketplace version, and
 **Plugins** lists the plugin versions it bumped. Unreleased work lives in
 `changelog.d/`; never edit this file by hand.
 
+## [1.35.27] — 2026-12-11
+
+**Plugins:** sdlc 1.6.2
+
+### Fixed
+- **sdlc** a PR body whose criteria are settled but one is deferred to the PR's own issue or story code writes `Refs #N` instead of `Closes #N`, so merging a partial delivery no longer closes the story (`sdlc`).
+
 ## [1.35.26] — 2026-12-11
 
 **Plugins:** sdlc 1.6.1
