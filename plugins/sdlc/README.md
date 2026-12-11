@@ -74,7 +74,7 @@ Optional. `.claude/sdlc.json` in the repo (committed) wins over `~/.claude/sdlc.
 {
   "pullRequest": { "reviewers": ["octocat"], "draft": false },
   "slack": { "enabled": false, "channel": "#eng" },
-  "review": { "engine": "native", "effort": "", "maxFindings": "all", "rulesFiles": [], "searchRoots": [], "modelByTier": true, "maxParallelPes": 2, "advisoryThreads": "resolve", "maxRounds": 8 },
+  "review": { "engine": "native", "effort": "", "maxFindings": "default", "rulesFiles": [], "searchRoots": [], "modelByTier": true, "maxParallelPes": 2, "advisoryThreads": "resolve", "maxRounds": 8 },
   "merge": { "extraChecks": [{ "name": "receipt", "command": "npm run receipt", "expect": "passed at {head}", "when": "merge" }] }
 }
 ```
