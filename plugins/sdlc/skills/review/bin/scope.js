@@ -13,8 +13,11 @@
  *
  * classify prints { changed_files, excluded, files_changed, lines_added, lines_removed, signals:
  *   { size_small, size_large, config_only, security_path, deps_or_schema }, security_files, tier,
- *   tier_source: "classifier", tier_signals, routing, domain_pes, matched_pes, diff_cmd, ledger, planning_files }.
- *   planning_files lists the changed epics, stories and ADRs still present (epics/, architecture/, adr/, decisions/, adr-*.md).
+ *   tier_source: "classifier", tier_signals, routing, domain_pes, matched_pes, diff_cmd, ledger, planning_files, planning_only }.
+ *   planning_files lists the changed epics, stories and ADRs still present (epics/, architecture/, adr/, decisions/, adr-*.md),
+ *   less those whose diff only ticks or unticks checklist items or appends or drops a trailing note on one
+ *   ("- [x] item — evidence"; the note starts with a dash, colon, arrow, bracket, parenthesis or check mark).
+ *   planning_only is true when every reviewed file is one of those paths.
  *   domain_pes is { pe: { kind: "domain", files } } for each domain PE whose globs match a changed file;
  *   those files keep their routing entry, and matched_pes holds both kinds.
  *   A `## Stack Map` table in CLAUDE.md, else AGENTS.md (read from the range's base for branch / pr, so a
@@ -70,9 +73,31 @@ const GITHUB_ACTIONS = ['.github/workflows/**', '.github/actions/**', 'action.ym
 const isCi = anyOf(GITHUB_ACTIONS);
 const isNonCodeArtifact = anyOf(['*.postman_collection.json', '*.postman_environment.json', '*.snap', 'fixtures/**', 'sample-data/**']);
 // Planning and architecture docs: epics, stories, ADRs (adr-tools' doc/architecture/decisions too), any case.
-// The native engine reviews them at xhigh.
+// The native engine checks their changed hunks against a closed checklist; xhigh when nothing else changed.
 const PLANNING = [/(^|\/)(epics|architecture|adrs?|decisions)\/(.+\/)?[^/]+\.md$/i, /(^|\/)adr-[^/]*\.md$/i];
 const isPlanning = (f) => PLANNING.some((re) => re.test(f));
+const CHECKLIST = /^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\](.*?)\s*$/;
+const NOTE = /^\s*(?:—|–|-{1,2}\s|->|→|:|\(|\[|✅|✔)/;
+// One changed checklist line: the same item, its box flipped, or a trailing note appended to a ticked item or dropped.
+function checklistEdit(before, after) {
+  const [b, a] = [CHECKLIST.exec(before), CHECKLIST.exec(after)];
+  if (!b || !a) return false;
+  const [tb, ta] = [b[2].trim(), a[2].trim()];
+  if (tb === ta) return true;
+  if (ta.startsWith(tb)) return a[1] !== ' ' && NOTE.test(ta.slice(tb.length));
+  return tb.startsWith(ta) && NOTE.test(tb.slice(ta.length));
+}
+// True when every hunk of the file's diff pairs each removed line with a checklist edit of it.
+function checklistOnly(root, diffArgs, file) {
+  const hunks = [];
+  for (const line of git(root, ['diff', '-U0', '--no-color', '--no-ext-diff', ...diffArgs, '--', file]).split('\n')) {
+    if (line.startsWith('@@')) hunks.push({ removed: [], added: [] });
+    else if (hunks.length && line.startsWith('-')) hunks[hunks.length - 1].removed.push(line.slice(1));
+    else if (hunks.length && line.startsWith('+')) hunks[hunks.length - 1].added.push(line.slice(1));
+  }
+  return hunks.length > 0 && hunks.every((h) => h.removed.length && h.removed.length === h.added.length
+    && h.removed.every((r, i) => checklistEdit(r, h.added[i])));
+}
 const isConfigOrDoc = anyOf(['*.yml', '*.yaml', '*.json', '*.md', '*.txt', '.env*', '*.config']);
 // Security stems match anywhere in the path, case-insensitively, so "oauth.yml" and
 // "KeyVault.json" floor the tier. "author*" is not auth (authority and authorization are);
@@ -344,10 +369,10 @@ function rows(opts) {
     case 'pr': {
       if (!opts.range) throw new CliError(`--mode ${opts.mode} needs --range <base>...HEAD`);
       const diffCmd = opts.mode === 'pr' ? `git -C "${root}" diff ${opts.range}` : `git diff ${opts.range}`;
-      return { rows: numstat(root, [opts.range]), diffCmd, ledger: true };
+      return { rows: numstat(root, [opts.range]), diffArgs: [opts.range], diffCmd, ledger: true };
     }
     case 'staged':
-      return { rows: numstat(root, ['--cached']), diffCmd: 'git diff --cached', ledger: false };
+      return { rows: numstat(root, ['--cached']), diffArgs: ['--cached'], diffCmd: 'git diff --cached', ledger: false };
     case 'files':
       if (!opts.targets) throw new CliError('--mode files needs --targets');
       return { rows: filesRows(root, opts.targets.split(',').map((t) => t.trim()).filter(Boolean)), diffCmd: null, ledger: false };
@@ -360,7 +385,7 @@ function rows(opts) {
 
 function classify(opts) {
   if (!opts.root) throw new CliError('classify needs --root');
-  const { rows: all, adhocLines, diffCmd, ledger } = rows(opts);
+  const { rows: all, adhocLines, diffArgs, diffCmd, ledger } = rows(opts);
   if (all === null) {
     // Pasted code has no path: one general-purpose PE, tiered on size alone.
     const lines = adhocLines;
@@ -368,7 +393,7 @@ function classify(opts) {
     return {
       changed_files: [], excluded: [], files_changed: 0, lines_added: lines, lines_removed: 0,
       signals: { size_small: lines <= 50, size_large: lines >= 400, config_only: false, security_path: false, deps_or_schema: false },
-      security_files: [], planning_files: [], tier, tier_source: 'classifier', tier_signals: `${lines} pasted lines`,
+      security_files: [], planning_files: [], planning_only: false, tier, tier_source: 'classifier', tier_signals: `${lines} pasted lines`,
       routing: {}, domain_pes: {}, matched_pes: ['pe-general-purpose'], diff_cmd: null, ledger,
       stack_map: null, stack_commands: {}, stack_map_notes: [],
     };
@@ -435,9 +460,11 @@ function classify(opts) {
     && mapKey(map) !== mapKey(loadStackMap(opts.root, 'HEAD:', 'HEAD'))) {
     map.notes.push(`Stack Map read from ${map.from}; this change's edits to it apply once merged`);
   }
+  const planningFiles = changed.filter((f) => isPlanning(f) && fs.existsSync(path.join(opts.root, f))
+    && !(diffArgs && checklistOnly(opts.root, diffArgs, f)));
   return {
     changed_files: changed, excluded, files_changed: changed.length, lines_added: added, lines_removed: removed,
-    signals, security_files: securityFiles, planning_files: changed.filter((f) => isPlanning(f) && fs.existsSync(path.join(opts.root, f))), tier, tier_source: 'classifier', tier_signals: evidence,
+    signals, security_files: securityFiles, planning_files: planningFiles, planning_only: changed.every(isPlanning), tier, tier_source: 'classifier', tier_signals: evidence,
     routing, domain_pes: domainPes, matched_pes: [...new Set([...Object.values(routing), ...Object.keys(domainPes)])], diff_cmd: diffCmd, ledger,
     stack_map: map.file && { file: map.file, from: map.from, rows: map.stack.length + map.domain.length },
     stack_commands: stackCommands, stack_map_routed: mapRouted, stack_map_notes: map.notes,

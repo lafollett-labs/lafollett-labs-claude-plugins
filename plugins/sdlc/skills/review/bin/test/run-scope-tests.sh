@@ -115,6 +115,34 @@ git -C "$R" branch -f main HEAD; git -C "$R" rm -q docs/epics/EP-01/LT-09-old.md
 check "a deleted story is not a planning file" "$(classify "$R")" 'o.planning_files.join() === "docs/epics/EP-01/LT-01.md"'
 R="$TMP/no-planning"; new_repo "$R"; put "$R" src/a.js 2; commit "$R"
 check "a code-only change has no planning_files" "$(classify "$R")" 'Array.isArray(o.planning_files) && o.planning_files.length === 0'
+check "a code-only change is not planning_only" "$(classify "$R")" 'o.planning_only === false'
+# story <repo> — a story with a checklist, committed on main; the feature branch edits it.
+story() {
+  mkdir -p "$1/docs/epics/EP-01"
+  printf '# LT-02\n\n## Acceptance Criteria\n- [ ] AC-1 users can log in\n- [ ] AC-2 a bad password is refused\n\n## Done\n1. [ ] tests pass\n' > "$1/docs/epics/EP-01/LT-02.md"
+  commit "$1"; git -C "$1" branch -f main HEAD
+}
+edit() { perl -pi -e "$2" "$1/docs/epics/EP-01/LT-02.md"; }
+R="$TMP/ticks"; new_repo "$R"; story "$R"
+edit "$R" 's/- \[ \] AC-1 users can log in/- [x] AC-1 users can log in — src\/login.ts:12/; s/- \[ \] AC-2/- [X] AC-2/; s/1\. \[ \] tests pass/1. [x] tests pass (npm test)/'
+put "$R" src/login.ts 3; commit "$R"
+check "a story whose diff only ticks items and adds evidence notes is not a planning file" "$(classify "$R")" \
+  'o.planning_files.length === 0 && o.planning_only === false'
+R="$TMP/untick"; new_repo "$R"; story "$R"; edit "$R" 's/- \[ \] AC-1 users can log in/- [x] AC-1 users can log in → done/'; commit "$R"
+git -C "$R" branch -f main HEAD
+edit "$R" 's/- \[x\] AC-1 users can log in → done/- [ ] AC-1 users can log in/'; commit "$R"
+check "dropping a note and unticking is still checklist-only" "$(classify "$R")" 'o.planning_files.length === 0 && o.planning_only === true'
+R="$TMP/ac-edit"; new_repo "$R"; story "$R"; edit "$R" 's/- \[ \] AC-1 users can log in/- [x] AC-1 users can log in with SSO/'; commit "$R"
+check "text appended without a note separator is a planning change" "$(classify "$R")" \
+  'o.planning_files.join() === "docs/epics/EP-01/LT-02.md" && o.planning_only === true'
+R="$TMP/note-unticked"; new_repo "$R"; story "$R"; edit "$R" 's/- \[ \] AC-1 users can log in/- [ ] AC-1 users can log in (admins only)/'; commit "$R"
+check "a note on an unticked item is a planning change" "$(classify "$R")" 'o.planning_files.join() === "docs/epics/EP-01/LT-02.md"'
+R="$TMP/ac-add"; new_repo "$R"; story "$R"; edit "$R" 's/^(- \[ \] AC-2 a bad password is refused)$/$1\n- [ ] AC-3 sessions expire/'; commit "$R"
+check "an added checklist item is a planning change" "$(classify "$R")" 'o.planning_files.join() === "docs/epics/EP-01/LT-02.md"'
+R="$TMP/ticks-files"; new_repo "$R"; story "$R"
+check "files mode keeps every planning file: there is no diff to read" \
+  "$(node "$CLI" classify --root "$R" --mode files --targets docs/epics/EP-01/LT-02.md)" \
+  'o.planning_files.join() === "docs/epics/EP-01/LT-02.md" && o.planning_only === true'
 R="$TMP/deps"; new_repo "$R"; put "$R" package.json 3; commit "$R"
 check "a dependency manifest floors at STANDARD" "$(classify "$R")" \
   'o.tier === "STANDARD" && o.signals.deps_or_schema'
