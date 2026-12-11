@@ -9,6 +9,13 @@ from the `changelog.d/` fragments: the heading is the marketplace version, and
 **Plugins** lists the plugin versions it bumped. Unreleased work lives in
 `changelog.d/`; never edit this file by hand.
 
+## [1.35.25] — 2026-12-11
+
+**Plugins:** sdlc 1.6.0
+
+### Added
+- **sdlc** `review.maxRounds` setting: the Gate 1 round cap per cycle (default 8). Open MEDIUM+ findings at the cap stop at HUMAN_GATE; a clean round still locks (`sdlc`).
+
 ## [1.35.24] — 2026-12-11
 
 **Plugins:** sdlc 1.5.3
