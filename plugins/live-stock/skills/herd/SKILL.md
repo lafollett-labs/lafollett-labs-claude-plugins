@@ -213,7 +213,7 @@ Read every event's subject before acting: a lane's pane (`herdr agent read <lane
 
 ## Event routing
 
-The first matching row wins. For `lane_settled`, match on what the lane's last report says.
+The first matching row wins. For `lane_settled`, match on what the lane's last report says. An action that sets a lane row's empty PR also sends lane-prompts "carry files" with the run file's Carries whose Goes in is `<that project> next PR`, when there are any, and sets their Goes in to that PR; delete those Carries once it merges.
 
 | Event | Condition | Action |
 | - | - | - |
@@ -421,7 +421,7 @@ Each row's reviewers are `inherit` or `by tier`; leave them at `inherit` unless 
 | inherit | `--no-model-by-review-tier` (review agents run on the lane's model) | `R3 opus/high` |
 | by tier | `--model-by-review-tier` (TRIVIAL reviewers on haiku, STANDARD on sonnet, DEEP on the lane's model) | `R3 opus/high, reviewers by tier` |
 
-The Decisions rung line carries the same text as the cell. By tier is worth proposing to the stand-in only for a lane whose model is above sonnet: on a sonnet lane it changes only the TRIVIAL reviewers, and sdlc:review warns when a DEEP reviewer inherits a non-Opus model.
+The Decisions rung line carries the same text as the cell. By tier is worth proposing to the stand-in only for a lane whose model is above sonnet.
 
 ### Stand-in's choice
 
@@ -429,9 +429,12 @@ A model, an effort, a rung or reviewers (`by tier` or `inherit`) the stand-in na
 
 ### Not converging
 
-Judge convergence on each `review_round` event, which `herd-watch.js wait` raises when the lane's own `docs/code-reviews/<key slug>-findings-ledger.json` gains a round, from that ledger and the lane's pane: rounds converge when the in-scope MEDIUM+ findings shrink and stop reopening. Rounds count from the round named in the lane's latest `rung` entry in Decisions that carries one, else from round 1; a round still running never counts. When a finished round and the counted round before it both failed to converge toward a Gate 1 lock, whoever chose the rung, raise a red flag to the stand-in. Finish routing the current batch of events for other lanes first: the question holds the loop until it is answered.
+Judge convergence on each `review_round` event, which `herd-watch.js wait` raises when the lane's own `docs/code-reviews/<key slug>-findings-ledger.json` gains a round, from that ledger and the lane's pane: rounds converge when the in-scope MEDIUM+ findings shrink and stop reopening.
 
 ```text
+counted = the lane's finished rounds from the one named in its latest `rung` entry in Decisions that carries one, else from 1   # a running round never counts
+if fewer than 2 rounds are counted, or either of the last two converged toward a Gate 1 lock: return   # else the red flag, whoever chose the rung
+finish routing the current batch of events for other lanes first      # the question holds the loop until it is answered
 interrupt the lane if it is working
 State parked; Hold "<KEY> not converging"
 usage = herd-usage.js --session <each session id in the row's Session cell>
@@ -461,9 +464,7 @@ Model/effort = cell; State reviewing; drop the Hold
 log "rung | <KEY> | <cell> from round <next round> | stand-in's call"
 ```
 
-### Defaults and tasks
-
-`herd-lane.js` takes a flag left off from the config's `lane_model` or `lane_effort`; with neither, it leaves the flag off and the lane follows the engineer's Claude Code settings. It gives each lane the config's `lane_compact_window` as its auto-compact window when one is set.
+### Conductor tasks
 
 Move a conductor task to a smaller model only when it is fully specified, a script or readback checks its output, and a miss is caught before anything leaves the machine, such as a story-file tick whose diff the conductor reads before committing.
 

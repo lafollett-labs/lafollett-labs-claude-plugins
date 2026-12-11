@@ -15,11 +15,11 @@ Done-when: <condition herd can check, such as: every story in Scope is finished 
 
 ## People
 
-| Role | Name | GitHub login | Slack user id | Channel |
-| - | - | - | - | - |
-| Stand-in | <name> | <login> | - | this herd session |
-| Reviewer | <optional: name, or delete the row> | <login> | <U..., or none> | <PR's Slack announcement thread, the reviewer's DM, or a PR comment> |
-| Approver | <optional, opt-in: delete the row unless merges must also wait for this login's GitHub approval; never the stand-in, who authors every lane PR> | <login> | - | - |
+| Role | Name | GitHub login | Slack user id |
+| - | - | - | - |
+| Stand-in | <name> | <login> | - |
+| Reviewer | <optional: name, or delete the row> | <login> | <U..., or none> |
+| Approver | <optional, opt-in: delete the row unless merges must also wait for this login's GitHub approval; never the stand-in, who authors every lane PR> | <login> | - |
 
 ## Progress
 
