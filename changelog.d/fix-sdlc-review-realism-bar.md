@@ -1,2 +1,0 @@
-### Fixed
-- **sdlc** every native Gate 1 round, not only fix rounds, holds important code defects to a realistic-use bar (reachable in normal use without contrived input, breaking it or failing open); the remediation pre-flight asks for the minimal fix of the shown defect and no guards for inputs no finding showed reachable, and asks for ripple receipts only on `--engine pe`, the engine that reads them (`sdlc`).
