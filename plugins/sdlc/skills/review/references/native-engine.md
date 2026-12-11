@@ -45,7 +45,9 @@ a = stdout of `node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/native.js" args` < 
   target, root: session.review_root, scope: ask, fix: session.native.fix, comment: session.native.comment,
   acs, prior: (prior_file as JSON).prior, planning_files, planning_only,   # the planning checklist; xhigh only when planning_only, unless --effort
   fix_diff: "git diff {session.gate1.sha}..{session.head_sha}" if session.ledger and session.gate1.sha and not same_code(session.gate1.sha, session.head_sha) and `git -C "{session.review_root}" merge-base --is-ancestor "{session.gate1.sha}" "{session.head_sha}"` exits 0 else null,   # the last branch round, never a partial one; a rebase gets a full round
-  rules_files: session.settings.review.rulesFiles, accepted: session.native.accepted }
+  rules_files: session.settings.review.rulesFiles, accepted: session.native.accepted,
+  pr_body: session.read_pr if docs_only and session.read_pr and `gh pr view {session.read_pr} --json state,isDraft --jq '.state == "OPEN" and (.isDraft | not)'` prints true else null }
+if docs_only and session.read_pr and pr_body is null: render "ℹ️ PR #{session.read_pr} is a draft, not open, or unreadable — its description is not checked this round"
 render "🔎 /code-review {a.effort} — {review_type}{', --fix' if session.native.fix}{', --comment' if session.native.comment}"
 
 acs_flag = '--acs "{acs_file}"' if acs else ""

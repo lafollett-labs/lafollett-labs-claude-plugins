@@ -187,7 +187,7 @@ mode, extra = match review_type:
 scope = stdout of `node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/scope.js" classify --root "{session.review_root}" --mode {mode} {extra}`
 if exit == 3:
   🛑 stop — {scope.stop} ({scope.excluded}); restore_stash(); exit
-bind changed_files, files_changed, lines_added, lines_removed, diff_cmd, signals, security_files, planning_files, planning_only, stack_commands, stack_map_routed from scope; print each scope.stack_map_notes line
+bind changed_files, files_changed, lines_added, lines_removed, diff_cmd, signals, security_files, planning_files, planning_only, docs_only, stack_commands, stack_map_routed from scope; print each scope.stack_map_notes line
 session.tier = scope.tier; session.tier_source = scope.tier_source; session.tier_signals = scope.tier_signals; session.routing = scope.routing; session.domain_pes = scope.domain_pes; session.matched_pes = scope.matched_pes; session.ledger = scope.ledger
 ```
 
