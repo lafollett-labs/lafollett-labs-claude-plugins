@@ -1,6 +1,6 @@
 # sdlc:review
 
-Stack-specialized code review with a two-gate model and a severity-gated verdict. Instead of one generalist pass, `review` dispatches the Principal Engineer (PE) agents whose file patterns match your diff — each runs a mandatory five-pass protocol, then seven review moves (ripple, lifecycle, inputs, attack the guard, failure path, falsify the test, fact check) whose coverage it must account for, and tags each finding with its siblings and, from round 2, the prior finding that introduced it — then consolidates their findings into a single verdict and an append-only review document.
+Code review with a two-gate model and a severity-gated verdict. By default `review` runs the built-in `/code-review` on your change, with the ticket's acceptance criteria and the prior round's findings in its arguments, and turns its findings into a single verdict and an append-only review record. The deprecated PE engine (`--engine pe`) instead dispatches the Principal Engineer (PE) agents whose file patterns match your diff — each runs a mandatory five-pass protocol, then seven review moves (ripple, lifecycle, inputs, attack the guard, failure path, falsify the test, fact check) whose coverage it must account for, and tags each finding with its siblings and, from round 2, the prior finding that introduced it.
 
 > This README is the human usage guide. The model-facing contract lives in [`SKILL.md`](./SKILL.md).
 
@@ -15,10 +15,10 @@ Stack-specialized code review with a two-gate model and a severity-gated verdict
 ## How it works
 
 1. **Scope** — detects the review type (branch diff, PR, staged, files, folder), checks out the PR branch if needed, and classifies a depth tier (TRIVIAL / STANDARD / DEEP) from the diff size and risk.
-2. **Route** — matches each changed file to its specialist PE (`pe-go`, `pe-vue`, `pe-github-actions`, `pe-governance`, …), falling back to `pe-general-purpose` for anything unclaimed. A `## Stack Map` table in `AGENTS.md` or `CLAUDE.md` (see [`sdlc:init-project`](../init-project/README.md)) routes or skips paths first; branch and PR reviews read it from the target branch. A domain PE (`pe-audio` on audio and DSP paths) reviews its files beside their specialist and runs no suites. A judgment pass refines routing by what the change *does*, not just the filename.
-3. **Dispatch** — one agent per matched PE, in parallel. Each runs all five passes (Architecture → Quality+Tests → Security → Adversarial Re-read → Self-Adversarial).
-4. **Consolidate** — de-dupes findings, validates proof of each actual problem against the code, keeps unproven "cannot happen" claims as non-gating receipts, checks the change against the ticket's acceptance criteria, and computes a severity-gated verdict.
-5. **Record** — when your branch has a PR, Gate 1 posts the round on it as one COMMENT review: an inline thread per in-scope finding and a summary carrying the round record. A thread is resolved ("Fixed in <sha>.") only when a later round verifies the fix; only the findings ledger is committed. Without a PR, Gate 1 appends the round to `docs/code-reviews/` and commits only the review files on your branch (never on the default branch, a detached HEAD, or for pasted code). Gate 2 never commits or pushes to the author's branch: it posts the round as a PR comment plus an approve or request-changes review, and keeps your own running notes in `~/.claude/sdlc/reviews/<owner>/<repo>/`.
+2. **Review** — the default engine runs the built-in `/code-review` once per round, at an effort the depth tier picks (`--effort` overrides). A `## Stack Map` table in `AGENTS.md` or `CLAUDE.md` (see [`sdlc:init-project`](../init-project/README.md)) can skip paths; branch and PR reviews read it from the target branch.
+3. **PE engine (`--engine pe`, deprecated)** — matches each changed file to its specialist PE (`pe-go`, `pe-vue`, `pe-github-actions`, `pe-governance`, …), falling back to `pe-general-purpose` for anything unclaimed, after any Stack Map row. A domain PE (`pe-audio` on audio and DSP paths) reviews its files beside their specialist and runs no suites. A judgment pass refines routing by what the change *does*, not just the filename. One agent per matched PE runs in parallel, each through all five passes (Architecture → Quality+Tests → Security → Adversarial Re-read → Self-Adversarial).
+4. **Consolidate** — checks the change against the ticket's acceptance criteria and computes a severity-gated verdict. The PE engine also de-dupes findings, validates proof of each actual problem against the code, and keeps unproven "cannot happen" claims as non-gating receipts.
+5. **Record** — when your branch has a PR, a native Gate 1 round is posted on it as one COMMENT review: an inline thread per in-scope finding and a summary carrying the round record. A thread is resolved ("Fixed in <sha>.") only when a later round verifies the fix; only the findings ledger is committed. Without a PR, or with `--engine pe`, Gate 1 appends the round to `docs/code-reviews/` and commits only the review files on your branch (never on the default branch, a detached HEAD, or for pasted code). Gate 2 never commits or pushes to the author's branch: it posts the round as a PR comment plus an approve or request-changes review, and keeps your own running notes in `~/.claude/sdlc/reviews/<owner>/<repo>/`.
 
 The mechanical steps are tested scripts in `bin/`, not model judgment: `scope.js` picks the reviewed files, the depth tier, and the PE for each file; `findings.js` validates and de-dupes PE output; `review-file.js` computes the verdict and Gate 2 status, records overrides, and owns the review-file format; `build-plan.js` places front-end builds. Reviews of staged changes, specific files, a folder, or pasted code never touch the branch's findings ledger.
 
@@ -39,7 +39,7 @@ review these files: internal/auth/limiter.go, internal/auth/limiter_test.go
 /sdlc:review cleanup             # remove review worktrees whose PR is finished
 ```
 
-Re-run after fixing findings — each invocation is one round; two clean rounds in a row locks Gate 1.
+Re-run after fixing findings — each invocation is one round; one clean round locks Gate 1 (two in a row with `--engine pe`).
 
 To accept open findings rather than fix them, choose **engineer override** at the round prompt: the review pushes back on each one, then records them with your reason under **Overridden Findings** and marks the round `OVERRIDDEN`.
 
@@ -61,8 +61,8 @@ To accept open findings rather than fix them, choose **engineer override** at th
 
 | What | Where |
 | - | - |
-| Gate 1 rounds, branch with a PR | the PR: a COMMENT review per round (threads + `<!-- sdlc:review-round -->` record) |
-| Gate 1 review document, no PR (append-only, committed) | `docs/code-reviews/<key>-code-review.md` |
+| Gate 1 rounds, native engine, branch with a PR | the PR: a COMMENT review per round (threads + `<!-- sdlc:review-round -->` record) |
+| Gate 1 review document, no PR or `--engine pe` (append-only, committed) | `docs/code-reviews/<key>-code-review.md` |
 | Findings ledger (Gate 1 convergence state, committed) | `docs/code-reviews/<key>-findings-ledger.json` |
 | Gate 2 reviewer notes (never committed, one per PR) | `~/.claude/sdlc/reviews/<owner>/<repo>/<key>-pr<N>-code-review.md` |
 | PR verdict | PR comment, plus approve / request changes when you are not the author |

@@ -38,7 +38,7 @@ Required structure, keyed by file type:
 
 | File type | Required sections | Frontmatter |
 | - | - | - |
-| SDLC PE agent (`pe-*`) | Expert ID, owned files and hand-offs, commands, stack heuristics, stack lenses; defers to the shared PE protocol (`skills/review/references/pe-protocol.md`) and restates none of it | name, description, tools; no `model:` pin (the PE inherits the user's model) |
+| SDLC PE agent (`pe-*`) | Expert ID, commands, stack heuristics, stack lenses; defers to the shared PE protocol (`skills/review/references/pe-protocol.md`) and restates none of it | name, description, tools; no `model:` pin (the PE inherits the user's model) |
 | PE protocol (`pe-protocol.md`) | Inputs, Workflow, Passes 1–5, Scope Discipline, Severity Definitions, Output Format, Constraints | — |
 | Persona agent (polling + chain of command) | Standards, Chain of Command, Self-Monitoring (if polling), Workflow, Constraints | name, description, tools, model (a pin is fine) |
 | Skill | entry conditions, input/output contracts, exit conditions | name, description |
@@ -122,6 +122,3 @@ These lenses carry no default severity; rate what they surface from Severity Def
 | 🟠 HIGH | A tool the body invokes is missing from frontmatter; authority claimed without a backing persona or rules file; contradiction with another role's file; a loop that cannot terminate; a runtime claim its artifact contradicts or does not back |
 | 🟡 MEDIUM | Determinism gap (variable unset on a branch, ambiguous branch under skim, unresolved section ref, schema field drift); authoring-standard violation in either direction — control flow left as a prose decision tree, deterministic logic left for the model to execute by hand, or judgment over-specified as an imperative trigger, costume pseudocode, or stacked emphasis; justification text that does not change behaviour; a structural limit this diff introduces (500-line body, reference hop, reference over 100 lines without a table of contents, ticket narration); a behaviour change with no eval or suite coverage (Eval coverage); an instruction with no consumer; a rule bound to the wrong roles |
 | 🟢 LOW | Section cross-ref off-by-one, terminology inconsistency |
-| ℹ️ INFO | Minor real defect that still clears the REPORTING BAR — observations, alternatives, and future considerations are NOT findings; they go in `verification_receipts[]` |
-
-Every row is subject to the REPORTING BAR (Calibration Anchor): an item that is not a real defect worth fixing or flagging on this PR goes in `verification_receipts[]`, whatever its severity.

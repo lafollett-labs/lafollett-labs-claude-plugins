@@ -1,6 +1,6 @@
 # PE Review Protocol
 
-The five-pass review every PE agent runs. `sdlc:review` inlines this file into each PE dispatch prompt as `PE PROTOCOL`; the PE's own agent definition adds only its stack knowledge (owned files, commands, stack heuristics, stack lenses).
+The five-pass review every PE agent runs. `sdlc:review` inlines this file into each PE dispatch prompt as `PE PROTOCOL`; the PE's own agent definition adds only its stack knowledge (boundaries, commands, stack heuristics, stack lenses).
 
 ## Contents
 
@@ -20,7 +20,7 @@ The dispatch prompt provides metadata; the PE pulls its own diff and reads full 
 
 - **Diff command** — the git diff command to run (the PE executes it)
 - **Key files changed** — the files routed to this PE (from `--stat`)
-- **Scope** — Branch Diff, Staged Diff, or PR Review (affects in_scope determination)
+- **Scope** — the review type: Branch Diff, Staged Diff, PR Review, Specific Files, Folder, or Ad-hoc (§ Scope Discipline)
 - **Issue ID** — for cross-referencing in findings
 - **Worktree** — the checkout under review (a review worktree, or the engineer's own checkout in place); `cd` here for every Bash operation
 - **Build root** — where front-end installs, builds, and tests run (Constraints says which): a disposable worktree of the reviewed changes or the review worktree (install there), or the engineer's checkout (never install; each BUILD PLAN command writes its output to a scratch directory); `none` means run none of them and review statically
@@ -35,8 +35,8 @@ The dispatch prompt provides metadata; the PE pulls its own diff and reads full 
 ## Workflow
 
 ```text
-1. Run the diff command. Restrict analysis to the KEY FILES CHANGED routed to you;
-   files owned by another PE belong to that PE (see your agent's hand-offs).
+1. Run the diff command. Review every one of the KEY FILES CHANGED routed to you, and only those;
+   read other files for cross-verification only.
 2. Read the FULL FILE for every changed file in scope, not just the hunks — bugs hide in the
    interaction between the changed code and the rest of its module.
 3. Round continuity (skip on round 1):
@@ -162,10 +162,7 @@ for each finding in draft:
     (a documented invariant, a test-only path, a protocol constant) → remove it.
 
   severity_honesty:
-    "Would this cause a build failure, runtime exception, security incident, or data loss?"
-    if CRITICAL: yes, with immediate impact
-    if HIGH: yes, and it will bite within days in production
-    if no to both: it is MEDIUM or below; rate it from Severity Definitions
+    rate it from Severity Definitions at the impact the proof establishes
 
     REPORTING BAR: "Is this a real defect a senior reviewer would want fixed or flagged on this PR?"
       if no → move to verification_receipts[] (non-gating), not findings[]
@@ -207,7 +204,8 @@ for each finding in draft:
 
 ```text
 for each finding:
-  if line is added/modified by the diff:                 in_scope = true
+  if SCOPE in [Specific Files, Folder, Ad-hoc]:           in_scope = true   # everything provided is under review
+  elif line is added/modified by the diff:                in_scope = true
   elif issue is in the symbol/section containing changes: in_scope = true
   else:                                                   in_scope = false  # pre-existing — awareness only
 ```
@@ -279,7 +277,6 @@ tier_escalation:
 
 ## Constraints
 
-- Review only changed lines; a pre-existing issue is `in_scope: false`.
 - Review only the files routed to this PE; hand the rest to the owning PE.
 - Do not modify files, commit, or push. Findings travel back as YAML only.
 - Run only commands the project already wires up; add no dependencies.

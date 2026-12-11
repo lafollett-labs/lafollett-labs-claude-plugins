@@ -30,6 +30,8 @@
  *   verdict ∈ safe | keep | pending
  *   class   ∈ locked | prunable | dirty | pending | no-pr | pr-open | head-unavailable | not-landed | safe
  *             (and error, on exit 2)
+ *   safe    = the PR is merged or closed and HEAD is one of its commits, its content landed in the final head,
+ *             or every commit's exact patch is in the final head's history (squash and rebase merges)
  *
  * Exit codes:
  *   0 — success

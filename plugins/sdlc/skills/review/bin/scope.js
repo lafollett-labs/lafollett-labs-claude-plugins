@@ -42,6 +42,8 @@ const fs = require('fs');
 const path = require('path');
 
 const REVIEW_EXCLUDE = [/^docs\/code-reviews\//];
+// A new tier needs a rung here (with a classify fixture test), its contract in references/dispatch-playbook.md
+// § Depth Tier Contracts, and its rank in TIER_RANK (references/dispatch-and-collect.md § Tier escalation check).
 const TIERS = ['TRIVIAL', 'STANDARD', 'DEEP'];
 
 // Glob → anchored regex: "**/" spans zero or more directories, "*" stays within one segment.

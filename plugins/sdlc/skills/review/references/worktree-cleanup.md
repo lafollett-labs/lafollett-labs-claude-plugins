@@ -64,26 +64,22 @@ for w in wt.worktrees:
   # 3. for a finished PR: its commits, and its final head fetched by PR ref (works after branch deletion)
   commits = ""
   if pr.state is MERGED or CLOSED:
-    commits = `gh pr view {pr.number} --json commits --jq '[.commits[].oid] | join(",")'`   # empty on failure — the content check below still applies
+    commits = `gh pr view {pr.number} --json commits --jq '[.commits[].oid] | join(",")'`   # empty on failure — classify's content check still applies
     git fetch origin "refs/pull/{pr.number}/head"      # a failure is fine — classify reports head-unavailable unless HEAD is in commits
 
   w.result = `{CTL} classify --worktree '{w.path}' --pr-state '{pr.state}' --pr-ref '#{pr.number}' --pr-head '{pr.headRefOid}' --pr-commits '{commits}'`
 ```
 
-`classify` takes gh's `OPEN` / `MERGED` / `CLOSED` as-is. When HEAD is not among the PR's commits,
-`classify` falls back to a content check against the fetched final head, then to an exact per-commit
-patch comparison, which together cover squash and rebase merges.
-
 Classes (`w.result.class`):
 
 | Class | Verdict | Meaning |
 | - | - | - |
-| `locked` / `prunable` / `dirty` | keep | locked, directory missing, or uncommitted / untracked changes or edits hidden by skip-worktree / assume-unchanged, or an operation in progress |
+| `locked` / `prunable` / `dirty` | keep | locked, directory missing, uncommitted or untracked changes, or an operation in progress |
 | `no-pr` | keep | no PR for the branch (or detached HEAD) |
 | `pr-open` | keep | the PR is still open |
 | `head-unavailable` | keep | the PR's final head could not be fetched |
 | `not-landed` | keep | commits not in the PR's final head — listed in `unlanded` |
-| `safe` | safe | PR merged/closed and HEAD is one of its commits, or the content landed (squash/rebase), or every commit's exact (whitespace-sensitive) patch is in the final head's history with no merge commit in between; the content check is skipped when merge-tree could use anything but the built-in text merge — a `merge=` attribute naming a driver on a path the worktree changed or the final head added, or `merge.default` / `merge.renormalize` in git config — so such a worktree is decided by the patch comparison alone; the reason discloses any git-ignored paths removal will delete |
+| `safe` | safe | PR merged/closed and its commits or content landed in its final head (squash and rebase included); the reason discloses any git-ignored paths removal will delete |
 | `error` | keep | classifier error (exit 2), PR lookup failure, the worktree cleanup is running in, or a path / branch name that is not shell-safe — the reason says which |
 
 ## Cleanup — the `cleanup` entry point

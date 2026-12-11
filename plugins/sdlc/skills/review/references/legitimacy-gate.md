@@ -10,12 +10,11 @@ Loaded by SKILL.md at Phase 4, after `findings.js dedup` binds `consolidated`. C
 - Per-finding receipt check
 - Skill-level second pass
 - Severity adjustment
-- Phase 5 → Phase 7 data flow
 - Acceptance-criteria conformance (Phase 5.5)
 
 ## Cross-PE verification (multi_pe only)
 
-When two or more PEs ran, read across their results for one contract seen from both sides: a value one side sets and the other reads, a permission granted and the call that needs it, an auth boundary declared and the code that enforces it. Raise a finding only with source proof from both sides, rated from SKILL.md § Severity Definitions, and pass it through § Per-finding receipt check like any other.
+When two or more PEs ran, read across their results for one contract seen from both sides: a value one side sets and the other reads, a permission granted and the call that needs it, an auth boundary declared and the code that enforces it. Raise a finding only with source proof from both sides, rated from pe-protocol.md § Severity Definitions, and pass it through § Per-finding receipt check like any other.
 
 ## Bug-shape grep
 
@@ -117,18 +116,9 @@ for finding in consolidated:
     adjust to that level, never below MEDIUM, cite reason   # a proven finding leaves the gate only by dismissal with counter-evidence
   # MEDIUM is never demoted here — it is real (keep it) or a false positive (dismiss it in § Skill-level second pass)
   if finding.severity is LOW/INFO and evidence shows:
-    - impact that meets MEDIUM's criteria (SKILL.md § Severity Definitions) → promote, cite reason
+    - impact that meets MEDIUM's criteria (pe-protocol.md § Severity Definitions) → promote, cite reason
   # the category floor is applied once, by findings.js dedup
   log severity adjustment in dismissed_findings[] (kept-but-adjusted variant) with the cited reason
-```
-
-## Phase 5 → Phase 7 data flow
-
-```text
-dismissed_findings[]   → round.json `dismissed`         → review file § Dismissed Findings
-demoted receipts       → round.json `receipts`          → § Verification Receipts
-re-emitted findings    → per-finding receipt check → `consolidated` only with proof → § In Scope Findings
-surviving findings[] (`consolidated` after culling) → round.json `findings` → § In Scope Findings; Phase 6's verdict is computed over `consolidated` AFTER Phase 5.5 appends any AC-conformance findings
 ```
 
 ## Acceptance-criteria conformance (Phase 5.5)
@@ -156,7 +146,7 @@ session.ac_results = sorted(session.ac_results + deferred_rows(), by index)
 consolidated += deferred_findings()
 
 # Unmet in-scope criteria become gating findings. Append them to `consolidated` — the SAME
-# surviving in-scope set Phase 6's verdict reads (Phase 5 → Phase 7 data flow). Phase 5.5 runs
+# surviving in-scope set Phase 6's verdict reads. Phase 5.5 runs
 # AFTER Phase 5, so apply the same per-finding receipt check before appending each AC finding.
 # Missing proof makes the criterion not-verifiable; its `domains` controls rendering.
 for r in session.ac_results where r.status == "not-satisfied":

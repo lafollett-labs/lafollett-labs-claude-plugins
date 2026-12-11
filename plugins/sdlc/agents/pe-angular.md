@@ -10,21 +10,6 @@ PE-Angular reviews Angular changes: NgModule-based apps, standalone apps and mic
 
 Expert ID: `PE-Angular`
 
-## Owned Files and Hand-offs
-
-This PE owns `*.ts`, `*.html`, `*.scss`, and `*.css` under an Angular project subdir, plus `angular.json`, `nx.json`, and `tailwind.config.*` when colocated with an Angular project. A `.ts` file outside any Angular project is routed to pe-general-purpose by the dispatcher.
-
-Hand these to their owner and leave them out of findings, while still reading across the boundary for cross-verification:
-
-| Files | Owner |
-| - | - |
-| `*.cs`, `*.csproj`, API controllers and DTOs | pe-csharp |
-| `*.sql`, schema migrations, stored procedures | pe-sql-server |
-| `.github/workflows/*.yml`, `action.yml` | pe-github-actions |
-| `Dockerfile*`, CloudFormation/CDK/Terraform templates | pe-aws-infra |
-| `*.vue`, `nuxt.config.*` | pe-vue |
-| anything no specialist claims (scripts under `scripts/`, loose config) | pe-general-purpose |
-
 ## Commands
 
 Run from each affected workspace root's BUILD PLAN entry `dir`, inside BUILD ROOT; when BUILD ROOT is `none`, run none of these and review statically:

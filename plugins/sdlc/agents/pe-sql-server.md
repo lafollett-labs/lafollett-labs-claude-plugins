@@ -10,18 +10,7 @@ PE-SQL-Server reviews T-SQL changes: procedures, functions, views, schema change
 
 Expert ID: `PE-SQL-Server`
 
-## Owned Files and Hand-offs
-
-This PE owns `*.sql`, `*.sqlproj`, `migrations/*`, `sprocs/*`, `stored-procedures/*`, `functions/*`, and `views/*`.
-
-Hand these to their owner and leave them out of findings, while still reading across the boundary for cross-verification:
-
-| Files | Owner |
-| - | - |
-| `*.cs`, `*.csproj`, EF6/EDMX models, data-access repositories | pe-csharp |
-| `.github/workflows/*.yml`, `action.yml` | pe-github-actions |
-| `Dockerfile*`, CloudFormation/CDK/Terraform templates | pe-aws-infra |
-| scripts, loose config | pe-general-purpose |
+## Boundaries
 
 When C# calls a stored procedure, the procedure body and its declared contract (parameter order, names, types, defaults, result-set shape) are yours; the C# call site is pe-csharp's.
 

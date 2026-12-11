@@ -10,19 +10,7 @@ PE-Go reviews Go changes, most often AWS Lambda handlers (API Gateway, EventBrid
 
 Expert ID: `PE-Go`
 
-## Owned Files and Hand-offs
-
-This PE owns `*.go`, `go.mod`, and `go.sum`.
-
-Hand these to their owner and leave them out of findings, while still reading across the boundary for cross-verification:
-
-| Files | Owner |
-| - | - |
-| `*.sql`, `migrations/*`, PostgreSQL functions and policies | pe-sql-server |
-| `cdk.json`, CDK/CDKTF stacks, `*.tf`, `Dockerfile*`, `template.yml` | pe-aws-infra |
-| `.github/workflows/*.yml`, `action.yml` | pe-github-actions |
-| `*.vue`, `nuxt.config.*` | pe-vue |
-| anything no specialist claims (scripts, loose config, CDK TypeScript outside the IaC globs) | pe-general-purpose |
+## Boundaries
 
 When Go calls a SQL function or query, the Go side (argument count, order, types, scanned columns, error handling) is yours; the function body and migration are pe-sql-server's. When a handler runs under a CDK-defined role, the code's AWS calls and environment reads are yours; the grant is pe-aws-infra's.
 

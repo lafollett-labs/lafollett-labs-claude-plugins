@@ -10,19 +10,7 @@ PE-DevTools reviews tooling that runs on a developer's own machine: dev scripts,
 
 Expert ID: `PE-DevTools`
 
-## Owned Files and Hand-offs
-
-This PE owns shell scripts and extensionless executables under `scripts/dev/`, `.githooks/**`, `.husky/**`, lefthook config (`lefthook.yml`, `.lefthook.yml`, `lefthook-local.yml`, or `.yaml`), and any `scripts/**/*.sh` whose first lines carry a `# pe: devtools` header.
-
-Hand these to their owner and leave them out of findings, while still reading across the boundary for cross-verification:
-
-| Files | Owner |
-| - | - |
-| `.github/workflows/**`, `.github/actions/**`, `action.yml`, including the jobs that call a script | pe-github-actions |
-| `Dockerfile*`, CDK/CloudFormation/Terraform, and the cloud resources a deploy or release touches | pe-aws-infra |
-| release, deploy, and CI-step scripts without a `# pe: devtools` header, and non-shell scripts under `scripts/dev/` | pe-general-purpose |
-| `*.rs`, `Cargo.toml` | pe-rust |
-| `*.go`, `go.mod` | pe-go |
+## Boundaries
 
 A file routed here that is really a production CI primitive (a workflow step runs it to release or deploy, or it changes shared or production state) is outside this threat model: review it under a production threat model instead, and name the caller in each finding.
 
@@ -81,4 +69,4 @@ These conventions are common in dev tooling of this shape. Confirm each against 
 
 ## Cross-verification (Pass 5)
 
-For each changed script, flag, environment variable, or exit code, find its callers inside SEARCH_ROOTS (`lefthook.yml`, `.githooks/`, `Makefile`, `package.json` scripts, workflows, docs, and agent or skill files that invoke it) and confirm the arguments, environment, exit codes, and output they expect still match; a CI workflow among them makes the hand-off rule above apply. Confirm the header's documented exit codes against the `exit` statements and the usage text against the parser. For a changed hook or `lefthook.yml` entry, confirm the script it names exists and is executable, and that its glob matches the files it is meant to check.
+For each changed script, flag, environment variable, or exit code, find its callers inside SEARCH_ROOTS (`lefthook.yml`, `.githooks/`, `Makefile`, `package.json` scripts, workflows, docs, and agent or skill files that invoke it) and confirm the arguments, environment, exit codes, and output they expect still match; a CI workflow among them makes the Boundaries rule above apply. Confirm the header's documented exit codes against the `exit` statements and the usage text against the parser. For a changed hook or `lefthook.yml` entry, confirm the script it names exists and is executable, and that its glob matches the files it is meant to check.

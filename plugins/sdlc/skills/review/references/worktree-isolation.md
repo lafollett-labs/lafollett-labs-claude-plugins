@@ -1,8 +1,6 @@
 # Worktree Isolation
 
-Loaded on demand by `sdlc:review` Phase 1 for a **PR Review** in worktree mode: chosen by the engineer, or always under `--auto`. An interactive run defaults to in-place and never loads this file.
-
-Worktree mode runs the review in a dedicated `git worktree` checked out to the PR's branch, leaving the primary checkout's HEAD, index, and working tree untouched, so concurrent reviews of different branches in one repo never collide.
+Loaded on demand by `sdlc:review` Phase 1 for a **PR Review** in worktree mode: chosen by the engineer, or always under `--auto`.
 
 Inputs from the caller: `session.source_branch`, `session.remote_ref` (checkout.md § Fetch + PR metadata, which refuses an unsafe PR branch name before this runs) and `session.name` (the key_slug). All commands here are pure `git`.
 
@@ -12,11 +10,8 @@ Inputs from the caller: `session.source_branch`, `session.remote_ref` (checkout.
 - Acquire — bind `session.review_root`
 - Operate
 - Teardown — Phase 7, after a Gate 2 round or a pushed Gate 1 doc
-- Cleanup — after the PR is merged or closed
 
 ## Location convention
-
-A hidden sibling directory **outside** the repo working tree, so the worktree never lands in the IDE workspace and is predictable for reuse and manual attachment.
 
 ```text
 source_branch = session.source_branch
@@ -35,8 +30,6 @@ if session.name was not taken from a ticket key (it is the branch slug), or
   wt_path    = "{wt_base}/{branch_slug}"
 ```
 
-Worktree state needs no separate tracking file — `git worktree list --porcelain` is the authoritative record (path + checked-out branch), used directly by the reuse check.
-
 ## Acquire — bind `session.review_root`
 
 Reuse an existing worktree if one is checked out to the branch; otherwise create one. On any failure, fall back to in-place rather than aborting silently.
@@ -50,9 +43,6 @@ else:
 if a fetch exited non-zero:
   ⚠️ Warning — could not fetch {session.remote_ref}; proceeding against existing local refs.
 
-# Reuse detection — git worktree list is the source of truth; no separate state file.
-# --porcelain emits one record per worktree (lines "worktree <path>" / "HEAD <sha>" /
-# "branch refs/heads/<name>"), records separated by blank lines.
 records  = split `git worktree list --porcelain` on blank lines
 existing = first record having a line "branch refs/heads/{source_branch}", else null
 if existing != null:
@@ -86,17 +76,7 @@ return "worktree" + (" (reused)" if existing != null else " (new)")
 
 ## Operate
 
-```text
-session.review_root is the review's working tree — but the skill process NEVER chdir's into it;
-every skill-side git op is rooted explicitly with `git -C "{session.review_root}"`:
-  - the branch checkout (this Acquire step replaces checkout.md § In-place checkout)
-  - the dispatch prompt's WORKTREE: field  → set to session.review_root (PEs already `cd <worktree>`)
-  - Gate 1 output path   → "{session.review_root}/docs/code-reviews/{session.name}-code-review.md" (a Gate 2 doc stays outside the worktree; review-store.md)
-  - Gate 1 commit + push → `git -C '{session.review_root}' ...`
-Ref-to-ref ops (origin/x...origin/y) ARE worktree-agnostic (all worktrees share the object DB + refs).
-HEAD-/index-relative ops are NOT: bare `HEAD` resolves against the process cwd's worktree, so any diff /
-rev-parse / merge-base against HEAD MUST be `git -C "{session.review_root}"`-rooted (diff_cmd + banner SHAs do).
-```
+Root every skill-side git command with `git -C "{session.review_root}"`; never chdir.
 
 ## Teardown — Phase 7, after a Gate 2 round or a pushed Gate 1 doc
 
@@ -123,7 +103,3 @@ match user_response (empty → keep):
       ⚠️ Warning — worktree is dirty or locked; NOT force-removing. Commit/clean it, then
                     `git worktree remove '{session.review_root}'` (or add --force) manually.
 ```
-
-## Cleanup — after the PR is merged or closed
-
-`/sdlc:review cleanup` classifies each worktree under this file's `wt_base` with `bin/worktree-cleanup.js` (from the PR's state and final head on GitHub) and removes the safe ones only after the engineer confirms — never `--force`; the local branch is deleted (`-D`) only for a worktree classified safe. A review that starts with safe-to-remove worktrees prints a one-line notice. Mechanics: `worktree-cleanup.md`.

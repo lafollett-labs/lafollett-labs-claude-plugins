@@ -1,24 +1,12 @@
 # Dispatch Playbook — Lenses & Depth Tiers
 
-Lens augmentations and depth-tier contracts for PE dispatch in `sdlc:review`. A lens is an attention augmentation inside a dispatch prompt — a way of reading the diff, never a unit of agent dispatch.
-
-Consumption (SKILL.md Phase 3):
-
-```text
-LENS_AUGMENTATIONS — all 5 lenses fold into EVERY dispatch prompt's LENSES block;
-                     dispatch count = len(session.teammates) (≥ len(matched_pes); a big diff may shard a PE), never PEs × lenses
-TIER_CONTRACTS     — one depth contract per dispatch, keyed by pe_tier(pe)
-```
-
----
+Lens augmentations and depth-tier contracts for PE dispatch in `sdlc:review`. A lens is an attention augmentation inside a dispatch prompt.
 
 ## Contents
 
 - Lens Definitions
 - Depth Tier Contracts
 - Judgment Pass
-- Adding a Lens
-- Adding a Tier
 
 ## Lens Definitions
 
@@ -64,45 +52,16 @@ prompt augmentation:
 ### 3. adversarial-security
 
 ```text
-focus:        hostile_attacker threat model, secrets/IAM/RBAC, injection paths, scale_10x
-catches:      auth bypass via assumption chains; secrets leaked via logs or error messages;
-              IAM over-permissioning; injection paths (SQL, command, prompt); cost-of-failure
-              at 10× scale; supply-chain risk
+focus:        least privilege
+catches:      IAM or RBAC grants wider than the API calls the code makes; supply-chain risk
 key probes:
-  - "if I were a hostile attacker with access to {input}, what could I do?"
-  - "what happens at 10× current scale — does anything fall over?"
-  - "is any secret reachable from a log line, error response, or stack trace?"
   - "does IAM grant the minimum required for the actual API calls?"
 prompt augmentation:
-  "Apply an adversarial-security lens. Adopt the hostile_attacker mental model: assume
-   the attacker has read access to the diff, source code, and observable runtime
-   behavior. Trace every input from boundary to handler — what assumptions does the
-   code make about its inputs, and which of those assumptions can be violated?
-   Compare granted IAM actions against actual API calls. Verify secrets cannot escape
-   via logs, error messages, or telemetry. Sanity-check behavior at scale_10x."
+  "Apply an adversarial-security lens. Compare granted IAM and RBAC actions against the
+   API calls the code actually makes, and flag a grant wider than its use."
 ```
 
-### 4. workflow-correctness
-
-```text
-focus:        silence_check, partial_failure, prod_incident_2am, junior_in_one_year
-catches:      silent failures with no telemetry; partial-failure modes that aren't handled;
-              code unreadable to a 2am-incident responder; brittle abstractions that confuse
-              a junior engineer in a year
-key probes:
-  - "if this fails silently, how would the operator know?"
-  - "what if step 2 of 3 succeeds and step 3 fails — is the system left in a recoverable state?"
-  - "at 2am during a prod incident, can a tired engineer read this and understand it?"
-  - "in a year, will a junior dev understand what this code is doing and why?"
-prompt augmentation:
-  "Apply a workflow-correctness lens. For every operation that can fail, ask: how does
-   the operator notice? What recovery state does a partial failure leave behind? Is
-   the failure mode logged with enough context to debug at 2am? Read the code as a
-   junior engineer encountering it for the first time in 12 months — flag anything
-   that requires institutional context to interpret correctly."
-```
-
-### 5. pseudocode-hygiene + AC-coverage
+### 4. pseudocode-hygiene + AC-coverage
 
 ```text
 focus:        governance file authoring against the repo's skill-authoring standard, in both
@@ -229,30 +188,3 @@ Rules:
 - **Routing is additive / coverage-preserving** — re-route or ADD a specialist; never drop a glob-matched PE, never remove a file from review. Every changed file stays mapped to exactly one PE. (Merge pseudocode + asserts: SKILL.md § Pre-dispatch judgment.)
 - **Tier floor is one-directional** — content risk can only raise the tier (or hold it at STANDARD); judgment never lowers a tier below the `security_path`/`content_risk`/`deps_or_schema` floor.
 - **Determinism + rationale** — the mechanical baseline is the recorded reference; any judgment deviation records a one-line rationale (`tier_source`, `routing_rationale`). Given identical inputs, the rationale must explain the deviation.
-
----
-
-## Adding a Lens
-
-```text
-1. Pick a focus area not covered by the existing 5 lenses
-2. Document:
-   focus:               one-line scope
-   catches:             types of defects this lens reliably surfaces
-   key probes:          3-5 questions the PE should ask itself under this lens
-   prompt augmentation: the exact string inserted into the dispatch prompt's LENSES block
-3. Append to this file under a new "### N. {lens-name}" heading
-4. Done — every lens in this file rides the LENSES block into every dispatch prompt; agent count is unaffected
-```
-
-## Adding a Tier
-
-```text
-1. Define the contract under § Depth Tier Contracts (file-set scope + tool budget; never pass count)
-2. Add the rung to bin/scope.js (TIERS + classify, with a fixture test) AND the TIER_RANK in
-   dispatch-and-collect.md § Tier escalation check — tiers stay totally ordered across both
-3. Banner and override prompt pick up the new tier name from scope.js
-4. No review-file change needed — review-file.js renders the tier name verbatim
-```
-
-Lens definitions and tier contracts live in this file (loaded by the skill at dispatch time). PEs do NOT load this file directly — the skill inlines the LENSES block and TIER_CONTRACT into each PE's dispatch prompt.
