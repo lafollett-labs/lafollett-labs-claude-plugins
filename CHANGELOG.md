@@ -9,6 +9,15 @@ from the `changelog.d/` fragments: the heading is the marketplace version, and
 **Plugins** lists the plugin versions it bumped. Unreleased work lives in
 `changelog.d/`; never edit this file by hand.
 
+## [1.35.30] — 2026-12-11
+
+**Plugins:** live-stock 0.6.1, sdlc 1.7.1
+
+### Fixed
+- **live-stock** herd writes its review-convergence trigger as pseudocode, drops the run file's unread People Channel column, makes its README match the scripts, and trims restated or unused lines from its skill and finish reference (`live-stock`).
+- **sdlc** review's instructions and PE agents now match what its scripts do: a files, folder or pasted-code review counts every finding in scope, a native round's lock and storage are described correctly, the generalist PE no longer drops files routed to it, and repeated rules keep one home (`sdlc`).
+- **sdlc** skill instructions now match what the scripts and sibling skills do, and duplicated or dead instructions are trimmed (`sdlc`).
+
 ## [1.35.29] — 2026-12-11
 
 **Plugins:** live-stock 0.6.0, sdlc 1.7.0
