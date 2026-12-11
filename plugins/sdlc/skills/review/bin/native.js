@@ -151,7 +151,8 @@ function buildArgs(input) {
     parts.push(`PR BODY: this change is docs only. Read PR #${n}'s description (\`gh pr view ${n} --json body --jq .body\`) and check`
       + ' each claim in it against the head: path:line citations, summary and conflict claims, lists of defaults, and'
       + ' acceptance-criteria evidence lines. This holds in full every round, fix rounds included. Report each wrong claim as an'
-      + ' important finding with file "PR body § <its section heading>" and line 0.');
+      + ' important finding with file "PR body § <its section heading>" and line 0. A prior PR body finding is fixed when the'
+      + ' description now matches the head: cite the head path:line the corrected claim rests on.');
   }
   const rules = (Array.isArray(input.rules_files) ? input.rules_files : []).map(oneLine).filter(Boolean);
   if (rules.length) {

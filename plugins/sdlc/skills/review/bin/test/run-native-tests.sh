@@ -101,7 +101,7 @@ check "a long planning list is capped at 10 paths" \
 check "a docs-only change with an open PR has the PR body checked, reported at its section" \
   "$(A '"tier":"STANDARD","pr_body":12')" \
   'o.args.includes("PR BODY: this change is docs only. Read PR #12'"'"'s description (`gh pr view 12 --json body --jq .body`)")
-   && o.args.includes("path:line citations") && o.args.includes("every round, fix rounds included") && o.args.includes("important finding with file \"PR body § <its section heading>\" and line 0")'
+   && o.args.includes("path:line citations") && o.args.includes("every round, fix rounds included") && o.args.includes("important finding with file \"PR body § <its section heading>\" and line 0") && o.args.includes("cite the head path:line the corrected claim rests on")'
 check "no pr_body, no PR body check" "$(A '"tier":"STANDARD"')" '!o.args.includes("PR BODY")'
 printf '{"tier":"STANDARD","root":"/r","scope":"s","pr_body":"12; rm -rf /"}' | node "$CLI" args >/dev/null 2>&1
 if [ $? -eq 2 ]; then pass "a pr_body that is not a PR number is refused"; else fail "a pr_body that is not a PR number was accepted"; fi
