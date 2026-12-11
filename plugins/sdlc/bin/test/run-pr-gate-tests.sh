@@ -164,7 +164,8 @@ posted() { # posted <name> <js over p, the POSTed review>
 }
 called() { grep -Eq -- "$1" "$CASE/calls"; }
 bodysha() { node -e 'process.stdout.write(require("crypto").createHash("sha256").update(require(process.argv[1]).body).digest("hex"))' "$CASE/view.json"; }
-post() { run gate2 --pr 7 --phase ready --post --tree "$(g rev-parse "$HEAD^{tree}")" --body-sha "${1:-$(bodysha)}"; }   # post [judged body sha] < judgment
+inputs() { (cd "$REPO" && HOME="$W/home" SDLC_GH="$STUB" STUB_GH_DIR="$CASE" SDLC_GH_TIMEOUT_MS=5000 node "$CLI" gate2-context --pr 7 2>/dev/null) | jq -r .inputs; }
+post() { run gate2 --pr 7 --phase ready --post --tree "$(g rev-parse "$HEAD^{tree}")" --body-sha "${1:-$(bodysha)}" --inputs "${2:-$(inputs)}"; }   # post [body sha] [inputs] < judgment
 with_body() { printf '%s\n' "$1" > "$CASE/body.md"; view; }
 
 # --- every script check passing -----------------------------------------------------------------------------
@@ -383,9 +384,9 @@ post "$OLD" <<< '{"findings": [], "verified": []}'
 check "gate2 --post refuses when the body moved since the judge read it" 2 '/description changed while it was judged/.test(o.error)'
 if [ -e "$CASE/calls.stdin" ]; then fail "a judgment of an old body was posted"; else pass "nothing is posted for a moved body"; fi
 run gate2 --pr 7 --phase ready --post <<< '{"findings": [], "verified": []}'
-check "gate2 --post needs the judged tree and body hash" 2 '/--post needs --tree and --body-sha/.test(o.error)'
+check "gate2 --post needs the judged tree, body hash and inputs" 2 '/--post needs --tree, --body-sha and --inputs/.test(o.error)'
 newcase
-run gate2 --pr 7 --phase ready --post --tree "$(g rev-parse "$BASE^{tree}")" --body-sha "$(bodysha)" <<< '{"findings": [], "verified": []}'
+run gate2 --pr 7 --phase ready --post --tree "$(g rev-parse "$BASE^{tree}")" --body-sha "$(bodysha)" --inputs "$(inputs)" <<< '{"findings": [], "verified": []}'
 check "gate2 --post refuses when the code moved since the judge read it" 2 '/code changed while it was judged/.test(o.error)'
 if [ -e "$CASE/calls.stdin" ]; then fail "a judgment of old code was posted"; else pass "nothing is posted for moved code"; fi
 newcase
@@ -443,9 +444,9 @@ newcase
 run gate2-context --pr 7
 check "a first run is judged in full" 0 'o.scope === "full" && o.body_changes === null && o.since_run === null'
 post <<< '{"findings": [], "verified": []}'
-posted "the gate2 record keeps a hash per body line, the base ref and a commits hash" \
+posted "the gate2 record keeps a hash per body line and the judged inputs" \
   '(() => { const r = JSON.parse(/<!-- sdlc:gate2 (\{[\s\S]*?\}) -->/.exec(p.body)[1]); return r.body_lines.length > 5 && r.body_lines.every((k) => /^[0-9a-f]{12}$/.test(k))
-     && r.base_ref === "refs/remotes/origin/main" && /^[0-9a-f]{16}$/.test(r.commits_sha) && r.story === "#42"; })()'
+     && /^[0-9a-f]{16}$/.test(r.inputs) && r.story === "#42"; })()'
 repost
 run gate2-context --pr 7
 check "the same tree, story, base, commits and body: scope changes with nothing to judge" 0 \
@@ -462,10 +463,28 @@ check "a line moved to another section is judged again" 0 'o.scope === "changes"
 with_body "$(good_body)"
 run gate2-context --pr 7 --no-story
 check "a different story is judged in full" 0 'o.scope === "full"'
-for m in 'r.tree = "0".repeat(40)' 'delete r.body_lines' 'r.base_ref = "refs/remotes/origin/release"' 'r.commits_sha = "0".repeat(16)'; do
+for m in 'r.tree = "0".repeat(40)' 'delete r.body_lines' 'r.inputs = "0".repeat(16)'; do
   repost "$m"; run gate2-context --pr 7
   check "a judged record that differs ($m) means a full run" 0 'o.scope === "full" && o.body_changes === null'
 done
+newcase
+with_body "$(good_body)
+### Notes
+- shared line
+## Other
+### Notes"
+post <<< '{"findings": [], "verified": []}'
+repost
+with_body "$(good_body)
+### Notes
+## Other
+### Notes
+- shared line"
+run gate2-context --pr 7
+check "a line moved between same-named subsections under different parents is judged again" 0 'o.body_changes.some((l) => /: - shared line$/.test(l))'
+newcase
+post <<< '{"findings": [], "verified": []}' "" "0000000000000000"
+check "a post whose base or commits moved since the context is refused" 2 '/base or commits changed while it was judged/.test(o.error)'
 newcase
 post <<< '{"findings": [{"kind": "drift", "title": "Locks after three", "location": "src/app.js:7", "comment": "c"}], "verified": []}'
 FKEY="$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).findings[0].key)' "$out")"

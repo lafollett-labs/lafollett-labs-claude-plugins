@@ -24,7 +24,7 @@ run_gate2(pr, phase):
     reply = Agent(subagent_type "general-purpose", description "Gate 2 judgment", prompt = JUDGE with {ctx as JSON})
     judgment = the last ```json block of reply
     if it is missing or not JSON: ❌ Error — the Gate 2 judgment pass returned no JSON; return "error"
-  (g, ec) = GATE gate2 --pr {pr} --phase {phase} --post --tree {ctx.tree} --body-sha {ctx.body_sha} {story_flag} <<'JUDGMENT'
+  (g, ec) = GATE gate2 --pr {pr} --phase {phase} --post --tree {ctx.tree} --body-sha {ctx.body_sha} --inputs {ctx.inputs} {story_flag} <<'JUDGMENT'
   {judgment}
   JUDGMENT
   if ec == 2: ❌ Error — Gate 2: {g.error}; return "error"

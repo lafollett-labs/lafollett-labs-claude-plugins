@@ -5,8 +5,9 @@
  *
  *   gate2-context --pr <N> [--issue <N> | --story <path> | --no-story]
  *   gate2         --pr <N> --phase ready|merge [--issue <N> | --story <path> | --no-story]
- *                 [--post --tree <sha> --body-sha <sha256>]   (--post reads the judgment on stdin; tree and body_sha are
- *                 gate2-context's, and a PR whose code or body has moved since is refused with exit 2)
+ *                 [--post --tree <sha> --body-sha <sha256> --inputs <hash>]   (--post reads the judgment on stdin; tree,
+ *                 body_sha and inputs are gate2-context's, and a PR whose code, body, base or commits moved since is
+ *                 refused with exit 2)
  *
  * The story: --issue, --story or --no-story; else the closes region's issue; else the branch's key (git-conventions.js):
  *   an issue number, or a story code resolved to the one docs/epics file at the head holding "**Code:** <CODE>".
@@ -45,16 +46,16 @@
  *   verified: [key] }. key reuses a finding gate2-context listed under prior (the newest gate2 record's judgment
  *   findings, plus gate2's open judgment threads); verified names prior keys the judge confirmed fixed. A prior key
  *   neither re-reported nor verified is carried forward as a finding. Posts ONE COMMENT review at the head: a PASS/FAIL
- *   table ending in <!-- sdlc:gate2 {v, run, phase, result, head, tree, body_sha, body_lines, base_ref, commits_sha, story,
+ *   table ending in <!-- sdlc:gate2 {v, run, phase, result, head, tree, body_sha, body_lines, inputs, story,
  *   judged, checks, findings} -->,
  *   and a thread per finding on a diff line (pr-threads.js syncThreads, source gate2; script findings resolve once
  *   absent, judgment findings only when verified). PASS = every check ok and no judgment finding.
  * A PASS binds to (tree, body_sha): the head's tree SHA and the sha256 of the PR body. A change to either makes it stale.
- * gate2-context scope: "changes" when the newest judged record matches this run's tree, story, base_ref and commits_sha
- *   and every judgment finding it holds is still in prior (none dismissed by a resolved thread); the judge then reads only
- *   prior and body_changes ("n: text", each non-blank body line added, changed or moved to another section since that
- *   run, matched against the record's body_lines: a 12-hex sha256 of each line with its section heading, kept up to
- *   1000 lines). Else "full".
+ * gate2-context scope: "changes" when the newest judged record matches this run's tree, story and inputs (a hash of the
+ *   base branch name and the commit subjects) and every judgment finding it holds is still in prior (none dismissed by a
+ *   resolved thread); the judge then reads only prior and body_changes ("n: text", each non-blank body line added,
+ *   changed or moved to another section since that run, matched against the record's body_lines: a 12-hex sha256 of
+ *   each line with its heading path, fenced code skipped for headings, kept up to 1000 lines). Else "full".
  * ready: gh pr ready, only when the newest gate2 record is a judged PASS bound to the current tree and body.
  * Exit codes: 0 PASS / ready; 1 FAIL / not ready (JSON as usual); 2 error, { error } on stdout.
  * merge-ready: OPEN, not a draft, mergeStateStatus CLEAN, the newest gate2 record a judged PASS bound to the current
@@ -469,12 +470,15 @@ function storyCheck(s) {
   return { name: 'story', ok: false, detail: s.error, findings: [{ key: 'script:story', title: 'No story to judge the PR against', detail: s.error }] };
 }
 
-// The PR body's non-blank lines as { n, text, key }: key hashes the text with its section heading, so a moved line is new.
+// The PR body's non-blank lines as { n, text, key }: key hashes the text with its heading path, so a moved line is new.
 function bodyLines(body) {
-  let section = '';
+  const path = [];
+  let fence = false;
   return String(body || '').split('\n').map((l, i) => [i + 1, l.trimEnd()]).filter(([, l]) => l.trim()).map(([n, text]) => {
-    if (/^#{1,6}\s/.test(text)) section = text;
-    return { n, text, key: digest(`${section}\0${text}`).slice(0, 12) };
+    if (/^\s{0,3}(```|~~~)/.test(text)) fence = !fence;
+    const h = !fence && /^\s{0,3}(#{1,6})\s/.exec(text);
+    if (h) path.splice(h[1].length - 1, path.length, text.trim());
+    return { n, text, key: digest(`${path.join('\0')}\0${text}`).slice(0, 12) };
   });
 }
 const lineKeys = (body) => {
@@ -483,6 +487,7 @@ const lineKeys = (body) => {
 };
 const storySource = (s) => (s.skipped ? 'none' : s.story ? s.story.source : null);
 const commitSubjects = (ctx) => git(['log', '--no-merges', '--format=%s', `${ctx.baseRef}..${ctx.head}`], ctx.root).split('\n').filter(Boolean);
+const inputsOf = (ctx, commits) => hash(`${ctx.base}\0${commits.join('\n')}`);
 
 // Full unless the newest judged run saw the same tree, story, base and commits and none of its judgment findings was
 // dismissed since; then only the prior findings and the body lines added, changed or moved since that run.
@@ -490,7 +495,7 @@ function judgeScope(ctx, s, prior, commits) {
   const full = { scope: 'full', since_run: null, body_changes: null };
   const last = lib.records(ctx.pr, 'gate2', { cwd: ctx.root }).filter((r) => r && r.judged === true).at(-1);
   if (!last || !Array.isArray(last.body_lines) || last.tree !== ctx.tree || last.story !== storySource(s)
-    || last.base_ref !== ctx.baseRef || last.commits_sha !== hash(commits.join('\n'))) return full;
+    || last.inputs !== inputsOf(ctx, commits)) return full;
   const open = new Set(prior.map((p) => p.key));
   if ((Array.isArray(last.findings) ? last.findings : []).some((f) => /^judgment:/.test(f?.key || '') && !open.has(f.key))) return full;
   const pool = new Map();
@@ -524,7 +529,7 @@ function context(opts) {
   return {
     pr: ctx.pr, url: ctx.view.url, title: ctx.view.title, head: ctx.head, tree: ctx.tree, body_sha: digest(ctx.body), base: ctx.base, base_ref: ctx.baseRef,
     story: s.story, story_error: s.error, story_skipped: Boolean(s.skipped), body: ctx.body, criteria, cited,
-    files: ctx.changed, commits, prior, ...judgeScope(ctx, s, prior, commits),
+    files: ctx.changed, commits, inputs: inputsOf(ctx, commits), prior, ...judgeScope(ctx, s, prior, commits),
   };
 }
 
@@ -534,13 +539,15 @@ const MARK = (ok) => (ok ? '✅' : '❌');
 
 function gate2(opts, stdin) {
   if (!PHASES.includes(opts.phase)) throw new GateError(`--phase must be ${PHASES.join(' | ')}`);
-  if (opts.post && !(lib.SHA40.test(opts.tree || '') && /^[0-9a-f]{64}$/.test(opts['body-sha'] || ''))) {
-    throw new GateError('--post needs --tree and --body-sha from the gate2-context the judgment read');
+  if (opts.post && !(lib.SHA40.test(opts.tree || '') && /^[0-9a-f]{64}$/.test(opts['body-sha'] || '') && /^[0-9a-f]{16}$/.test(opts.inputs || ''))) {
+    throw new GateError('--post needs --tree, --body-sha and --inputs from the gate2-context the judgment read');
   }
   const judgment = opts.post ? parseJudgment(stdin()) : null;
   const ctx = load(opts.pr);
   if (opts.post && ctx.tree !== opts.tree) throw new GateError(`the PR's code changed while it was judged (tree ${short(opts.tree)} → ${short(ctx.tree)}); run Gate 2 again`);
   if (opts.post && digest(ctx.body) !== opts['body-sha']) throw new GateError('the PR description changed while it was judged; run Gate 2 again');
+  const inputs = inputsOf(ctx, commitSubjects(ctx));
+  if (opts.post && inputs !== opts.inputs) throw new GateError('the PR\'s base or commits changed while it was judged; run Gate 2 again');
   const s = story(ctx, opts);
   let found = judgment ? judgment.findings : [];
   const prior = judgment ? priorJudgment(ctx) : [];
@@ -573,7 +580,7 @@ function gate2(opts, stdin) {
     `| judgment | ${MARK(!found.length)} | ${found.length ? `${found.length} finding(s)` : 'evidence, story and claims agree'} |`];
   const heading = [`### sdlc Gate 2 (${opts.phase}): ${result === 'PASS' ? '✅ PASS' : '❌ FAIL'}`, '', `**Head:** \`${ctx.head}\``, '', ...table].join('\n');
   const record = { v: 1, run, phase: opts.phase, result, head: ctx.head, tree: ctx.tree, body_sha: digest(ctx.body), body_lines: lineKeys(ctx.body),
-    base_ref: ctx.baseRef, commits_sha: hash(commitSubjects(ctx).join('\n')), story: storySource(s), judged: true, checks: out.checks,
+    inputs, story: storySource(s), judged: true, checks: out.checks,
     findings: out.findings.map((f) => ({ ...f, thread_run: threadRun.get(f.key) ?? run })) };   // the run of the thread carrying it
   const threads = syncThreads({ pr: ctx.pr, head: ctx.head, advisory: 'open' },
     { source: 'gate2', kind: 'gate2', round: run, record, heading, findings: [...scriptFindings, ...judgedFindings], verified: judgment.verified });
@@ -630,7 +637,7 @@ function mergeReady(opts) {
 // --- cli (through pr-checks.js) ----------------------------------------------------------
 
 const COMMANDS = ['gate2', 'gate2-context', 'ready', 'merge-ready'];
-const FLAGS = { gate2: ['pr', 'phase', 'post', 'tree', 'body-sha', 'issue', 'story', 'no-story'], 'gate2-context': ['pr', 'issue', 'story', 'no-story'], ready: ['pr'], 'merge-ready': ['pr'] };
+const FLAGS = { gate2: ['pr', 'phase', 'post', 'tree', 'body-sha', 'inputs', 'issue', 'story', 'no-story'], 'gate2-context': ['pr', 'issue', 'story', 'no-story'], ready: ['pr'], 'merge-ready': ['pr'] };
 
 function parseArgs(cmd, rest) {
   const opts = {};
