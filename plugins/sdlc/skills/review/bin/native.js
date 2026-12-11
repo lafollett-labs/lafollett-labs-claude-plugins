@@ -140,7 +140,7 @@ function buildArgs(input) {
       + ' an epic rule, a sibling story or an accepted ADR; (b) a reference to a story, file or decision that does not exist;'
       + ' (c) an acceptance criterion that cannot be tested as written; (d) for an ADR, a decision that does not follow from'
       + ' its problem, or no alternatives or consequences. Read other planning docs only as far as (a) and (b) need.'
-      + ' Report nothing else in these files.');
+      + ' Beyond REPO RULES and prior findings, report nothing else in these files.');
   }
   const rules = (Array.isArray(input.rules_files) ? input.rules_files : []).map(oneLine).filter(Boolean);
   if (rules.length) {

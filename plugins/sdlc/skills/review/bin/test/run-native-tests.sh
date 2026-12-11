@@ -84,7 +84,7 @@ check "planning docs alone raise the mapped effort to xhigh and add the closed p
   "$(A '"tier":"TRIVIAL","planning_files":["docs/epics/EP-01/LT-02.md"],"planning_only":true')" \
   'o.effort === "xhigh" && o.args.startsWith("xhigh ") && o.args.includes("PLANNING DOCS changed (docs/epics/EP-01/LT-02.md): in their changed hunks, report only (a)")
    && o.args.includes("(c) an acceptance criterion that cannot be tested as written") && o.args.includes("no alternatives or consequences")
-   && o.args.includes("Report nothing else in these files.") && !o.args.includes("BDD")'
+   && o.args.includes("Beyond REPO RULES and prior findings, report nothing else in these files.") && !o.args.includes("BDD")'
 check "planning docs beside code keep the tier effort; the checklist stays" \
   "$(A '"tier":"STANDARD","planning_files":["docs/epics/EP-01/epic.md"],"planning_only":false')" \
   'o.effort === "high" && o.args.startsWith("high ") && o.args.includes("PLANNING DOCS changed (docs/epics/EP-01/epic.md)")'

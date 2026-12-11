@@ -116,6 +116,10 @@ check "a deleted story is not a planning file" "$(classify "$R")" 'o.planning_fi
 R="$TMP/no-planning"; new_repo "$R"; put "$R" src/a.js 2; commit "$R"
 check "a code-only change has no planning_files" "$(classify "$R")" 'Array.isArray(o.planning_files) && o.planning_files.length === 0'
 check "a code-only change is not planning_only" "$(classify "$R")" 'o.planning_only === false'
+R="$TMP/plan-state"; new_repo "$R"; put "$R" docs/epics/007-x/epic.md 3; put "$R" docs/epics/007-x/LT-01.md 3
+echo '{"epic":7,"issues":{}}' > "$R/docs/epics/007-x/.github-state.json"; commit "$R"
+check "an epic with its .github-state.json is planning_only" "$(classify "$R")" \
+  'o.planning_only === true && o.planning_files.length === 2'
 # story <repo> — a story with a checklist, committed on main; the feature branch edits it.
 story() {
   mkdir -p "$1/docs/epics/EP-01"

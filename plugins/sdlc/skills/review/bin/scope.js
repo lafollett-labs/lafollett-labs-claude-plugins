@@ -17,7 +17,7 @@
  *   planning_files lists the changed epics, stories and ADRs still present (epics/, architecture/, adr/, decisions/, adr-*.md),
  *   less those whose diff only ticks or unticks checklist items or appends or drops a trailing note on one
  *   ("- [x] item — evidence"; the note starts with a dash, colon, arrow, bracket, parenthesis or check mark).
- *   planning_only is true when every reviewed file is one of those paths.
+ *   planning_only is true when every reviewed file is one of those paths or an epics/ .github-state.json.
  *   domain_pes is { pe: { kind: "domain", files } } for each domain PE whose globs match a changed file;
  *   those files keep their routing entry, and matched_pes holds both kinds.
  *   A `## Stack Map` table in CLAUDE.md, else AGENTS.md (read from the range's base for branch / pr, so a
@@ -76,6 +76,7 @@ const isNonCodeArtifact = anyOf(['*.postman_collection.json', '*.postman_environ
 // The native engine checks their changed hunks against a closed checklist; xhigh when nothing else changed.
 const PLANNING = [/(^|\/)(epics|architecture|adrs?|decisions)\/(.+\/)?[^/]+\.md$/i, /(^|\/)adr-[^/]*\.md$/i];
 const isPlanning = (f) => PLANNING.some((re) => re.test(f));
+const isPlanningState = (f) => /(^|\/)epics\/(.+\/)?\.github-state\.json$/i.test(f); // sdlc:plan's issue map, committed beside the epic
 const CHECKLIST = /^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\](.*?)\s*$/;
 const NOTE = /^\s*(?:—|–|-{1,2}\s|->|→|:|\(|\[|✅|✔)/;
 // One changed checklist line: the same item, its box flipped, or a trailing note appended to a ticked item or dropped.
@@ -464,7 +465,7 @@ function classify(opts) {
     && !(diffArgs && checklistOnly(opts.root, diffArgs, f)));
   return {
     changed_files: changed, excluded, files_changed: changed.length, lines_added: added, lines_removed: removed,
-    signals, security_files: securityFiles, planning_files: planningFiles, planning_only: changed.every(isPlanning), tier, tier_source: 'classifier', tier_signals: evidence,
+    signals, security_files: securityFiles, planning_files: planningFiles, planning_only: changed.every((f) => isPlanning(f) || isPlanningState(f)), tier, tier_source: 'classifier', tier_signals: evidence,
     routing, domain_pes: domainPes, matched_pes: [...new Set([...Object.values(routing), ...Object.keys(domainPes)])], diff_cmd: diffCmd, ledger,
     stack_map: map.file && { file: map.file, from: map.from, rows: map.stack.length + map.domain.length },
     stack_commands: stackCommands, stack_map_routed: mapRouted, stack_map_notes: map.notes,
