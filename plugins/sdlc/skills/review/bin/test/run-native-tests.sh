@@ -114,9 +114,11 @@ check "a fix round keeps the tier effort, reviews its fix diff in full and keeps
   'o.effort === "high" && o.args.includes("THIS IS A FIX ROUND: review `git diff abc1234..def5678` in full; elsewhere report only important new findings. Re-report every prior finding below that is still present, whatever its severity.")'
 check "every round says important means reachable in normal use, breaking it or failing open, and an edge that keeps today's behavior is a nit" \
   "$(A '"tier":"STANDARD"')" \
-  'o.args.includes("Important means reachable in normal use and either breaking it") && o.args.includes("failing open") && o.args.includes("is a nit") && o.args.includes("reachable without contrived input") && o.args.includes("Never invent one")'
+  'o.args.includes("important means reachable in normal use and either breaking it") && o.args.includes("failing open") && o.args.includes("is a nit") && o.args.includes("reachable without contrived input") && o.args.includes("Never invent one")'
 check "a fix round states the bar once" "$(A '"tier":"STANDARD","fix_diff":"git diff abc1234..def5678"')" \
-  '(o.args.match(/Important means reachable/g) || []).length === 1'
+  '(o.args.match(/important means reachable/g) || []).length === 1'
+check "the bar covers code defects, never what the planning, PR body or repo rules lines ask for" "$(A '"tier":"STANDARD"')" \
+  'o.args.includes("For a code defect, important means") && o.args.includes("A finding a planning-docs, PR-description or repo-rules instruction asks for is not held to this bar")'
 check "accepted trade-offs ride in the args, blanks and trailing stops dropped, -- neutralized" "$(A '"tier":"STANDARD","accepted":["issue body is trusted."," ",null,"no --comment on drafts"]')" \
   'o.args.includes("never report them, even as a prior finding: issue body is trusted · no ‑‑comment on drafts.") && !o.args.includes("--comment")'
 check "no accepted trade-offs, no accepted line" "$(A '"tier":"STANDARD"')" '!o.args.includes("ACCEPTED")'

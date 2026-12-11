@@ -133,9 +133,10 @@ function buildArgs(input) {
   const parts = [
     `${flags.join(' ')} — the repo is ${input.root} (cd there; ${oneLine(input.scope)}).`,
     input.fix === true ? '' : 'Do not edit files.',
-    'Important means reachable in normal use and either breaking it (a crash, a wrong result, valid input refused) or failing open'
+    'For a code defect, important means reachable in normal use and either breaking it (a crash, a wrong result, valid input refused) or failing open'
       + ' (a wrong pass, a skipped check, lost or corrupted data, a security hole). An edge that only leaves today\'s behavior in place is a nit.'
-      + ' Report an important finding only if it is reachable without contrived input. Never invent one.',
+      + ' Report an important code defect only if it is reachable without contrived input. Never invent one.'
+      + ' A finding a planning-docs, PR-description or repo-rules instruction asks for is not held to this bar.',
   ];
   const acs = numbered(input.acs);
   if (acs.length) {

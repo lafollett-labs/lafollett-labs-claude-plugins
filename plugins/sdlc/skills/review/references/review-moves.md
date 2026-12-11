@@ -154,7 +154,7 @@ Printed by SKILL.md Phase 6 for the remediator after a round with gating finding
 ```text
 for each in-scope CRITICAL, HIGH or MEDIUM finding: fix the defect it shows, minimally, at its location and each sibling; add no guard for an input no finding showed reachable
 for each rule the fix diff adds or changes: grep every restatement, align it or record why it stays
-if session.engine == "pe":
-  commit, then record one RIPPLE RECEIPT per rule, passed with the next sdlc:review invocation:
-    "<rule> → N restatements checked[; kept <path:line> — <why>] @ <7–40 hex sha of that commit>"
+commit the fixes
+if session.engine == "pe": record one RIPPLE RECEIPT per rule, passed with the next sdlc:review invocation:
+  "<rule> → N restatements checked[; kept <path:line> — <why>] @ <7–40 hex sha of that commit>"
 ```
