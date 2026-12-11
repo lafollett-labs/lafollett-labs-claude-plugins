@@ -9,6 +9,13 @@ from the `changelog.d/` fragments: the heading is the marketplace version, and
 **Plugins** lists the plugin versions it bumped. Unreleased work lives in
 `changelog.d/`; never edit this file by hand.
 
+## [1.35.28] — 2026-12-11
+
+**Plugins:** sdlc 1.6.3
+
+### Fixed
+- **sdlc** every native Gate 1 round, not only fix rounds, holds important code defects to a realistic-use bar (reachable in normal use without contrived input, breaking it or failing open); the remediation pre-flight asks for the minimal fix of the shown defect and no guards for inputs no finding showed reachable, and asks for ripple receipts only on `--engine pe`, the engine that reads them (`sdlc`).
+
 ## [1.35.27] — 2026-12-11
 
 **Plugins:** sdlc 1.6.2

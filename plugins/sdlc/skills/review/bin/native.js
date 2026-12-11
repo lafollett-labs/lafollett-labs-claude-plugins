@@ -18,8 +18,10 @@
  *        planning_files (epics, stories, ADRs) add the closed planning checklist for their changed hunks, and raise
  *        the mapped level to xhigh only with planning_only (nothing but planning docs changed); ultra is
  *        refused. fix_diff (round 2+, "git diff <a>..<b>") makes a fix round: the fix is reviewed in full, elsewhere only
- *        important new findings (important = breaks normal use or fails open), and every prior finding still present is re-reported; rules_files are repo rules to enforce. max_findings is a positive integer or
- *        "all" (default) and is always sent, because /code-review keeps the last choice. target is a branch,
+ *        important new findings, and every prior finding still present is re-reported. Every round states the bar:
+ *        important = reachable in normal use without contrived input, and breaking it or failing open. rules_files are
+ *        repo rules to enforce. max_findings is a positive integer or "all" (default) and is always sent, because
+ *        /code-review keeps the last choice. target is a branch,
  *        path or PR number. Prints { args, effort }.
  * prior  Reads the findings ledger's latest round and prints { prior: [{ id: "P<n>", file, title, category,
  *        severity, unverified? }] } for its OPEN code findings, then its fixes no round has verified (RESOLVED with
@@ -134,6 +136,11 @@ function buildArgs(input) {
   const parts = [
     `${flags.join(' ')} — the repo is ${input.root} (cd there; ${oneLine(input.scope)}).`,
     input.fix === true ? '' : 'Do not edit files.',
+    'For a code defect, important means reachable in normal use and either breaking it (a crash, a wrong result, valid input refused) or failing open'
+      + ' (a wrong pass, a skipped check, lost or corrupted data, a security hole). An edge that only leaves today\'s behavior in place is a nit.'
+      + ' Report an important code defect only if it is reachable without contrived input; input from an untrusted party'
+      + ' (a web request, a file or PR someone else wrote, an attacker) is never contrived. Never invent one.'
+      + ' A finding a planning-docs, PR-description or repo-rules instruction asks for is not held to this bar.',
   ];
   const acs = numbered(input.acs);
   if (acs.length) {
@@ -163,10 +170,7 @@ function buildArgs(input) {
   }
   if (input.fix_diff !== undefined && input.fix_diff !== null && input.fix_diff !== '') {
     if (!FIX_DIFF.test(String(input.fix_diff))) throw new CliError(`fix_diff must be "git diff <sha>..<sha>", got "${input.fix_diff}"`);
-    parts.push(`THIS IS A FIX ROUND: review \`${input.fix_diff}\` in full; elsewhere report only important new findings. Re-report every prior finding below that is still present, whatever its severity.`
-      + ' Important means reachable in normal use and either breaking it (a crash, a wrong result, valid input refused) or failing open'
-      + ' (a wrong pass, a skipped check, lost or corrupted data, a security hole). An edge that only leaves today\'s behavior in place is a nit.'
-      + ' Outside the fix diff, report a new important finding only if it is reachable without contrived input. Never invent one.');
+    parts.push(`THIS IS A FIX ROUND: review \`${input.fix_diff}\` in full; elsewhere report only important new findings. Re-report every prior finding below that is still present, whatever its severity.`);
   }
   // "--" is neutralized so a trade-off's text can never read as a /code-review flag.
   const declined = (Array.isArray(input.declined) ? input.declined : []).filter((d) => d && d.file && d.title)
