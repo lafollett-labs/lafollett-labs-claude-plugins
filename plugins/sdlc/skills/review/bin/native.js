@@ -9,10 +9,11 @@
  *   node native.js parse [--prior <path>] [--acs <path>] < reply.txt
  *
  * args   stdin: { tier, effort?, max_findings?, target?, root, scope, fix?, comment?, acs?: [string],
- *        prior?: [{ id, file, title }], planning_files?: [string], fix_diff?: string, rules_files?: [string],
- *        accepted?: [string] }. accepted are trade-offs the author chose, never re-raised.
- *        effort (low|medium|high|xhigh|max) wins over the tier map TRIVIAL→medium, STANDARD→high, DEEP→xhigh, and
- *        planning_files (epics, stories, ADRs) raise the mapped level to xhigh and add the planning rubric; ultra is
+ *        prior?: [{ id, file, title }], planning_files?: [string], planning_only?: boolean, fix_diff?: string,
+ *        rules_files?: [string], accepted?: [string] }. accepted are trade-offs the author chose, never re-raised.
+ *        effort (low|medium|high|xhigh|max) wins over the tier map TRIVIAL→medium, STANDARD→high, DEEP→xhigh;
+ *        planning_files (epics, stories, ADRs) add the closed planning checklist for their changed hunks, and raise
+ *        the mapped level to xhigh only with planning_only (nothing but planning docs changed); ultra is
  *        refused. fix_diff (round 2+, "git diff <a>..<b>") makes a fix round: the fix is reviewed in full, elsewhere only
  *        important new findings (important = breaks normal use or fails open), and every prior finding still present is re-reported; rules_files are repo rules to enforce. max_findings is a positive integer or
  *        "all" (default) and is always sent, because /code-review keeps the last choice. target is a branch,
@@ -100,7 +101,7 @@ function buildArgs(input) {
   const tier = input.tier;
   if (!(tier in TIER_EFFORT)) throw new CliError(`tier must be TRIVIAL, STANDARD or DEEP, got "${tier}"`);
   const planning = (Array.isArray(input.planning_files) ? input.planning_files : []).map(oneLine).filter(Boolean);
-  let effort = planning.length ? 'xhigh' : TIER_EFFORT[tier];
+  let effort = planning.length && input.planning_only === true ? 'xhigh' : TIER_EFFORT[tier];
   if (input.effort !== undefined && input.effort !== null && input.effort !== '') {
     const e = String(input.effort).toLowerCase();
     if (e === 'ultra') throw new CliError('ultra is the billed cloud review — run /code-review ultra yourself');
@@ -135,12 +136,11 @@ function buildArgs(input) {
       + acs.map(([n, a]) => `AC-${n} ${a}`).join(' · ') + '.');
   }
   if (planning.length) {
-    parts.push(`PLANNING AND ARCHITECTURE DOCS changed (${listed(planning)}): everything else is built on them. Read the`
-      + ' epic, sibling stories and earlier ADRs they rely on, and report: contradictions with the epic\'s business rules,'
-      + ' sibling stories or earlier decisions; dependencies and story lists that name stories or files that do not exist;'
-      + ' criteria that say how instead of what and why; criteria that cannot be tested; criteria with no BDD scenario,'
-      + ' boundaries and invalid input included; and, for an ADR, a decision that does not follow from its problem,'
-      + ' missing consequences or no alternatives considered.');
+    parts.push(`PLANNING DOCS changed (${listed(planning)}): in their changed hunks, report only (a) a contradiction with`
+      + ' an epic rule, a sibling story or an accepted ADR; (b) a reference to a story, file or decision that does not exist;'
+      + ' (c) an acceptance criterion that cannot be tested as written; (d) for an ADR, a decision that does not follow from'
+      + ' its problem, or no alternatives or consequences. Read other planning docs only as far as (a) and (b) need.'
+      + ' Beyond REPO RULES and prior findings, report nothing else in these files.');
   }
   const rules = (Array.isArray(input.rules_files) ? input.rules_files : []).map(oneLine).filter(Boolean);
   if (rules.length) {
