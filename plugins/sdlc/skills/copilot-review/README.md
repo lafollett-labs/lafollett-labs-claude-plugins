@@ -31,7 +31,7 @@ Under `--auto`, LOW/INFO threads are answered and resolved without asking, and t
 ## Requirements
 
 - `gh`, signed in, with Copilot code review available on the repository.
-- Run it from a checkout of the PR's branch at the PR's head; elsewhere it only reports.
+- Run it from a checkout of the PR's branch at the PR's head; elsewhere it stops with an error, or under `--auto` judges the threads without acting on them.
 
 ## Script
 

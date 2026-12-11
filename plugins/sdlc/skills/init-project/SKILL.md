@@ -6,7 +6,7 @@ description: Scans the project and writes or updates the `## Stack Map` table th
 # Init Project (sdlc:init-project)
 
 
-Write the repo's Stack Map: the table `sdlc:review`'s `scope.js` reads to route paths to PEs, exclude paths, and list each PE's test commands. Never create agent files; the PEs ship with the plugin.
+Write the repo's Stack Map: the table `sdlc:review`'s `scope.js` reads to exclude paths and, with `--engine pe`, to route paths to PEs and list each PE's test commands. Never create agent files; the PEs ship with the plugin.
 
 ## Phase 1: Detect stacks
 
@@ -172,9 +172,15 @@ if existing:
   show the diff of existing → proposed (added, changed, removed rows)
 else:
   show proposed
-```
 
-Ask "Write this Stack Map to {target}? (yes / edit / no)". On yes, replace the existing table in place, or append `## Stack Map` and the table to target, creating it if absent. On edit, apply the engineer's changes, show the table again, and ask again. On no, write nothing and print the table for manual use. Never write before the engineer answers yes, and never remove an existing row the engineer did not approve removing.
+loop:
+  ask "Write this Stack Map to {target}? (yes / edit / no)"
+  match answer:
+    yes:  replace the existing table in place, or append `## Stack Map` and the table to target (created if absent); break
+    edit: apply the engineer's changes to proposed; show it again; continue
+    no:   write nothing; print the table for manual use; break
+never write before yes; never remove an existing row the engineer did not approve removing
+```
 
 ## Phase 7: Summary
 

@@ -72,6 +72,11 @@ if session.existing_pr:                                    # bound in SKILL.md P
   session.pr_number = session.existing_pr; session.pr_url = session.existing_url
   u = BODY update --pr {session.pr_number} <<'VARS' … VARS    # session.pr_vars minus title: regions only, from GitHub's body
   for s in u.stale: ⚠️ Warning — {s.path} is linked at {s.ref}: {s.reason}; Gate 2 fails it until the link is fixed
+  if session.pr_title != session.existing_title:             # the title was edited at Phase 5
+    gh pr edit {session.pr_number} --title "$(cat <<'PR_TITLE'
+{session.pr_title}
+PR_TITLE
+)"
   if session.existing_draft:
     run SKILL.md § Finalize a draft      # Gate 2 ready phase, then gh pr ready and the reviewers; stops on FAIL
   skip to Post-create verification

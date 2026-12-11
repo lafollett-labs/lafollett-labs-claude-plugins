@@ -7,7 +7,7 @@ BODY = node "${CLAUDE_PLUGIN_ROOT}/bin/pr-body.js"
 g = the Gate 1 round Phase 3 bound (null on the draft path or with no review)
 
 session.summary_bullets = clustered from `git log --no-merges 'origin/{session.base_branch}..HEAD' --format=%s`
-session.pr_title        = session.first_commit_subject
+session.pr_title        = session.existing_title or session.first_commit_subject
 ({test_plan_items}, session.pr_test_plan) = build_test_plan()
 
 criteria =

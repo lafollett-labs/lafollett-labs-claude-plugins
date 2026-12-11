@@ -48,10 +48,10 @@ loop:
   open     = d.threads where not resolved and not answered_by_me
   classify each thread in open (§ Judgment)
   present (§ Presentation)
-  advisory = threads in open with disposition advisory            # LOW/INFO; below the fix threshold
-  if --auto and advisory and not read_only:
-    reply to and resolve each thread in advisory (§ Actions 4–5)   # no gate; nothing is committed or pushed
-    open = open minus advisory
+  low = threads in open with severity LOW or INFO                # advisory, already-fixed or copilot-wrong
+  if --auto and low and not read_only:
+    reply to and resolve each thread in low (§ Actions 4–5)        # no gate; nothing is committed or pushed
+    open = open minus low
   if open is empty:      round_gate = "not_needed"
   elif read_only:        round_gate = "read_only"
   else:                  round_gate = ask (§ Confirmation)         # applied | declined | unanswered
@@ -125,7 +125,7 @@ The table repeats each round. The result block is printed once, when the run fin
 
 ## Confirmation
 
-One gate for the whole batch, `advisory` threads included, via AskUserQuestion: "Apply these dispositions to #N?" with options "Apply as shown (recommended)", "Change some dispositions first" (then take the changes as free text and re-present), and "Don't post anything". It returns `applied` for "Apply" and `declined` for "Don't post anything". When AskUserQuestion is unavailable or returns no answer, print the question and its options as text, post nothing, and return `unanswered`. Nothing is committed, pushed, filed, posted or resolved before "Apply", except the `--auto` advisory replies and resolves in the Flow. Replies and issues go out under the developer's GitHub account.
+One gate for the whole batch, `advisory` threads included, via AskUserQuestion: "Apply these dispositions to #N?" with options "Apply as shown (recommended)", "Change some dispositions first" (then take the changes as free text and re-present), and "Don't post anything". It returns `applied` for "Apply" and `declined` for "Don't post anything". When AskUserQuestion is unavailable or returns no answer, print the question and its options as text, post nothing, and return `unanswered`. Nothing is committed, pushed, filed, posted or resolved before "Apply", except the `--auto` LOW/INFO replies and resolves in the Flow. Replies and issues go out under the developer's GitHub account.
 
 ## Actions
 
