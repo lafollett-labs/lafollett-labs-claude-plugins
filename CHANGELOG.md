@@ -9,6 +9,15 @@ from the `changelog.d/` fragments: the heading is the marketplace version, and
 **Plugins** lists the plugin versions it bumped. Unreleased work lives in
 `changelog.d/`; never edit this file by hand.
 
+## [1.35.26] — 2026-12-11
+
+**Plugins:** sdlc 1.6.1
+
+### Fixed
+- **sdlc** Gate 2 re-runs on unchanged code judge only the open findings and the PR body sections changed since the last judged run, so re-runs converge; with nothing changed since a clean run, only the script checks run (`sdlc`).
+- **sdlc** a Gate 1 lock survives a rebase onto, or merge of, a newer base that leaves the PR's own change alone (the same `git patch-id --verbatim` against the base), so a merge to the base no longer sends every other ready PR back through review; Gate 2's tree and body binding is unchanged (`sdlc`).
+- **sdlc** a native Gate 1 round on a docs-only change whose PR is out of draft checks each claim in the PR description against the head (citations, summary and conflict claims, defaults lists, criteria evidence) and reports a wrong one at its body section, so body errors surface before Gate 2 (`sdlc`).
+
 ## [1.35.25] — 2026-12-11
 
 **Plugins:** sdlc 1.6.0
