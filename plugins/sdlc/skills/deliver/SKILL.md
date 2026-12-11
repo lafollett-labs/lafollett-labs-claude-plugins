@@ -351,6 +351,7 @@ loop:
     gate_prefix = "🛑 {gate_status} — " if gate_status starts with "HUMAN_GATE" else ""   # the controller's reason stays visible after a handback
     AskUserQuestion → "{gate_prefix}{total} in-scope findings ({counts.CRITICAL} C · {counts.HIGH} H · {counts.MEDIUM} M; +{advisory} advisory, not remediated) — how to proceed?"; options:
       (yes)      "Remediate ALL findings + re-review (recommended)"
+      (decline)  "Decline the findings not reachable in normal use (say which and why), remediate the rest + re-review (native engine)"
       (override) "Proceed with findings open — I push back first"
       (stop)     "Halt; open findings remain in the review file"
     user_response = reply
@@ -360,9 +361,15 @@ loop:
       finish("✅ Done — stopped mid-loop; open findings remain in {session.review_file}; PR not created")
     case override:
       goto Engineer Override
+    case decline:
+      run review's round-state.md § Decline (named findings, reason, ledger "docs/code-reviews/{session.name}-findings-ledger.json")
+      gating = the findings it did not decline; continue as case yes with them   # the staged ledger commits even when gating is now empty
     case yes:                                         # default; auto always lands here
       # remediate EVERY in-scope finding — directly, or via a spawned developer subagent for disjoint
       # areas. NEVER re-invoke sdlc:implement (it re-reads the issue, re-plans, and re-gates).
+      if session.auto:                                # a finding whose failure needs contrived input is declined, not fixed
+        unreachable = [f for f in gating if f's failure scenario is not reachable in normal use]
+        if unreachable: run review's round-state.md § Decline (unreachable, one-line why, ledger "docs/code-reviews/{session.name}-findings-ledger.json"); gating = the findings it did not decline
       for f in gating:                                # advisory LOW/INFO are never remediated
         if session.auto and (f.recommendation is unactionable OR applying it errors):
           🤖 Auto-resolved — HALT: cannot auto-apply [{f.severity}] {f.title} ({f.location})

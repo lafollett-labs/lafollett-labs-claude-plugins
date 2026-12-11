@@ -591,6 +591,43 @@ check "a verified entry without a location fails closed (exit 2)" "$CODE" "2"
 rec "$WORK/verify-bad2.json" 1 '{"findings": "nope"}'
 check "an object input without a findings array fails closed (exit 2)" "$CODE" "2"
 
+# --- decline: a finding not reachable in normal use ----------------------------------------------------------
+# dec <ledger> <reason> <findings json> — sets OUT and CODE.
+dec() {
+  OUT="$(jq -n --arg r "$2" --argjson f "$3" '{reason: $r, findings: $f}' | node "$CTL" decline --ledger "$1" 2>/dev/null)"
+  CODE=$?
+}
+L="$WORK/decline.json"
+rec "$L" 1 "[$(f a.js:3 HIGH 'Retry loop on exotic encoding' correctness), $(f b.js:9 HIGH 'Token leaks to log' security), $(f c.js:1 CRITICAL 'Crash on start' correctness)]"
+dec "$L" "the config isn't user-editable" '[{"location": "a.js:3", "title": "Retry loop on exotic encoding"}, {"location": "b.js", "title": "Token leaks to log"}, {"location": "c.js", "title": "Crash on start"}, {"location": "z.js", "title": "Never reported"}]'
+check "decline marks an open finding DECLINED by file and title, its reason verbatim" \
+  "$CODE|$(jget "$(cat "$L")" 'j.rounds[0].findings.find((x) => x.file === "a.js").status + "|" + j.declined[0].reason + "|" + j.declined[0].target')" "0|DECLINED|the config isn't user-editable|feat/42-t"
+check "security, CRITICAL and unknown findings are refused; the rest are still declined" \
+  "$(jget "$OUT" 'j.declined.length + "|" + j.refused.map((r) => r.title).join()')" "1|Token leaks to log,Crash on start,Never reported"
+check "a refused finding stays OPEN" "$(jget "$(cat "$L")" 'j.rounds[0].findings.filter((x) => x.status === "OPEN").length')" "2"
+dec "$L" "  " '[{"location": "a.js", "title": "Retry loop on exotic encoding"}]'
+check "a blank reason is refused (exit 2)" "$CODE" "2"
+check "a refused decline leaves the ledger as it was" "$(jget "$(cat "$L")" 'j.declined.length')" "1"
+rec "$L" 2 "[$(f a.js:4 HIGH 'Retry loop on exotic encoding' correctness)]"
+check "a declined finding raised again is recorded DECLINED and never gates" \
+  "$(jget "$(cat "$L")" 'j.rounds[1].clean + "|" + j.rounds[1].findings.find((x) => x.file === "a.js").status + "|" + j.rounds[1].findings.find((x) => x.file === "a.js").reopen_count')" "true|DECLINED|0"
+check "a declined finding absent from a later round is not carried" \
+  "$(jget "$(cat "$L")" 'j.rounds[1].findings.filter((x) => x.file === "a.js").length')" "1"
+check "record keeps the declined list" "$(jget "$(cat "$L")" 'j.declined.length')" "1"
+OUT="$(node "$CTL" status --ledger "$L" 2>/dev/null)"
+check "status lists the declined findings" "$(jget "$OUT" 'j.declined.map((d) => d.title).join()')" "Retry loop on exotic encoding"
+OUT="$(node "$CTL" status --ledger "$L" --target feat/42-t-part-2 2>/dev/null)"
+check "another branch of the ticket inherits no declines" "$(jget "$OUT" 'j.declined.length')" "0"
+OUT="$(printf '%s' "[$(f a.js:4 HIGH 'Retry loop on exotic encoding' correctness)]" | node "$CTL" record --ledger "$L" --target feat/42-t-part-2 --round 3 --sha sha3 2>/dev/null)"
+L2="$WORK/decline-ac.json"
+rec "$L2" 1 "[$(f '(acceptance-criteria)' HIGH 'Unmet acceptance criterion #3' correctness), $(f d.js:1 HIGH 'Odd edge' correctness)]"
+dec "$L2" "no reachable failure" '[{"location": "(acceptance-criteria)", "title": "Unmet acceptance criterion #3"}]'
+check "an unmet acceptance criterion is never declined" "$(jget "$OUT" 'j.declined.length + "|" + j.refused.length')" "0|1"
+dec "$L2" "needs a hostile admin" '[{"location": "d.js", "title": "Odd edge"}]'
+OUT="$(printf '%s' "[$(f d.js:1 HIGH 'Odd edge' correctness)]" | node "$CTL" record --ledger "$L2" --target feat/42-t --round 2 --sha sha2 --engine pe 2>/dev/null)"
+check "a PE round ignores declines: the finding gates" "$(jget "$(cat "$L2")" 'j.rounds[1].findings.find((x) => x.file === "d.js").status')" "OPEN"
+check "on another branch a once-declined finding gates again" "$(jget "$(cat "$L")" 'j.rounds[2].findings[0].status')" "OPEN"
+
 echo "=================================="
 echo "$total checks, $fails failed"
 [ "$total" -gt 0 ] && [ "$fails" -eq 0 ]

@@ -147,6 +147,30 @@ calls_lack "another author's thread is never touched" 'PRRT_other'
 posted "a clean round still posts its record" 'p.comments.length === 0 && /<!-- sdlc:review-round /.test(p.body)'
 
 newcase
+jq -n --arg m "$K_MED" '{schema_version: 1, target: "feat/42-x", rounds: [
+  {round: 1, gate: "Gate 1", clean: false, findings: [{fingerprint: $m, status: "DECLINED"}]},
+  {round: 2, gate: "Gate 1", clean: true, verified: [], findings: []}],
+  declined: [{fingerprint: $m, file: "b.js", category: "general", title: "Leaks a handle", reason: "needs two writers at once", round: 1}]}' > "$CASE/ledger.json"
+page "$(thread PRRT_med false me "$K_MED")" > "$CASE/t0.json"
+threads_are t0.json; post_is 0 created.json
+run sync --pr 7 --head "$HEAD" --source review --ledger "$CASE/ledger.json" <<< "$(printf '%s' "$ROUND" | jq '.n = 2 | .findings = []')"
+check "a declined finding's thread is resolved as declined, never as fixed" 0 \
+  'o.declined.length === 1 && o.declined[0] === "PRRT_med" && o.resolved.length === 0 && o.unverified.length === 0'
+calls_match "the declined thread is answered with the reason" 'threadId=PRRT_med -f body=Declined: not reachable in normal use \(needs two writers at once\)\.'
+calls_match "and resolved" 'threadId=PRRT_med -f query=mutation.*resolveReviewThread'
+posted "the summary counts it as declined" 'p.body.includes("1 declined")'
+
+newcase
+jq -n --arg m "$K_MED" '{schema_version: 1, target: "feat/42-x-part-2", rounds: [
+  {round: 1, target: "feat/42-x-part-2", gate: "Gate 1", clean: false, findings: [{fingerprint: $m, status: "OPEN"}]},
+  {round: 2, target: "feat/42-x-part-2", gate: "Gate 1", clean: true, verified: [], findings: [{fingerprint: $m, status: "RESOLVED", verified: false}]}],
+  declined: [{fingerprint: $m, file: "b.js", category: "general", title: "Leaks a handle", reason: "part 1 reason", round: 1, target: "feat/42-x"}]}' > "$CASE/ledger.json"
+page "$(thread PRRT_med false me "$K_MED")" > "$CASE/t0.json"
+threads_are t0.json; post_is 0 created.json
+run sync --pr 7 --head "$HEAD" --source review --ledger "$CASE/ledger.json" <<< "$(printf '%s' "$ROUND" | jq '.n = 2 | .findings = []')"
+check "a decline on another branch never resolves this branch's thread" 0 'o.declined.length === 0 && o.unverified.length === 1'
+
+newcase
 jq -n --arg h "$K_HIGH" '{schema_version: 1, target: "feat/42-x", rounds: [{round: 2, gate: "Gate 1", clean: true, verified: [$h], findings: [{fingerprint: $h, status: "RESOLVED", verified: true}]}]}' > "$CASE/ledger.json"
 page "$(thread PRRT_lead false lead "$K_HIGH" | jq -c '.comments.nodes[0].authorAssociation = "MEMBER"')" > "$CASE/t0.json"
 threads_are t0.json; post_is 0 created.json

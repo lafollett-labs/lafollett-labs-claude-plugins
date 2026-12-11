@@ -25,7 +25,7 @@ phases:
 | `bin/scope.js` | `classify`, `pe-tiers` | Phase 1, Phase 3 |
 | `bin/findings.js` | `validate`, `dedup` | Phase 4, Phase 5 |
 | `bin/review-file.js` | `parse`, `verdict`, `gate2`, `render`, `override` | Phases 2, 6, 7 |
-| `bin/convergence.js` | `status`, `record` | Phases 2, 6 |
+| `bin/convergence.js` | `status`, `record`, `decline` | Phases 2, 6 |
 | `bin/worktree-cleanup.js` | `list`, `classify` | Phase 1, cleanup |
 | `bin/build-plan.js` | `plan`, `detect`, `release` | Phase 3, round teardown |
 | `bin/native.js` | `args`, `prior`, `parse` | native engine (Phase 3) |
@@ -417,12 +417,14 @@ elif d == "HUMAN_GATE" or session.verdict != "✅ APPROVED":
   AskUserQuestion → "Round {session.round_n}: {q}. How to proceed?"; options:
     (a) "remediate + re-review (recommended) — a clean round locks Gate 1 (two in a row with --engine pe)"
     if session.ledger: (b) "engineer override — proceed with findings open"   # a Staged / Files / Folder / Ad-hoc round is never part of Gate 1
+    if session.ledger and session.engine == "native": (d) "decline — a finding is not reachable in normal use; say which and why"
     (c) "abort — the round is persisted; the gate stays OPEN"
   match user_response:
     case (a): pass                                         # the engineer remediates and re-invokes
     case (b): run round-state.md § Engineer override       # it returns here at (a) when not confirmed
+    case (d): run round-state.md § Decline with the named findings and reason   # then as (a): the engineer remediates the rest and re-invokes
     case (c): run § Round teardown, then restore_stash(); exit
-  NEVER mark a finding resolved without a real fix or a recorded override
+  NEVER mark a finding resolved without a real fix, a recorded decline or a recorded override
 run § Round teardown, then Phase 7
 ```
 

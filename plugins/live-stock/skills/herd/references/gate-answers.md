@@ -15,7 +15,7 @@ The conductor answers a lane's gate as the stand-in would, from the story, its A
 | Gate | Answer |
 | - | - |
 | Implement plan gate | Apply Plan approval below; reply `approve` or the correction |
-| Review gate, Gate 1 findings decision | Remediate every in-scope MEDIUM+; LOW and INFO are advisory and ride to the PR. An engineer-override request is refused with the finding's evidence; the lane fixes it |
+| Review gate, Gate 1 findings decision | Remediate every in-scope MEDIUM+; LOW and INFO are advisory and ride to the PR. A finding the lane shows needs contrived input to fail is declined (sdlc:review round-state.md § Decline), and fixed when the decline is refused; an engineer-override request is refused with the finding's evidence and the lane fixes it |
 | Review gate, out-of-scope finding | Carry it as advisory; file a follow-up story only when it is a real gap (replanning) |
 | Review rounds not converging | SKILL.md Model routing: Not converging |
 | Review gate or round cap | Escalate with the finding ledger summary |

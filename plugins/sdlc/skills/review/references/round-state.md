@@ -121,9 +121,24 @@ if session.gate == "Gate 2":
       case (c): restore_stash(); exit
 ```
 
+## Decline
+
+A gating finding is declined, not fixed or overridden, when its failure needs contrived input: not reachable in normal use.
+
+```text
+decline(findings, reason, ledger_path):          # findings: [{location, title}] copied from the round's in-scope list
+  if the review runs --engine pe: every finding stays gating; fix or override it      # only a native round reads declines
+  o = node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/convergence.js" decline --ledger "{ledger_path}" <<'DECLINE'
+{"reason": {reason as a JSON string}, "findings": {findings as JSON}}
+DECLINE
+  if exit != 0: ❌ Error — {o.error}; every finding stays gating
+  for r in o.refused: r stays gating; fix or override it   # CRITICAL, data-integrity, migration, auth, secrets, security, or not open
+  `git add -- "{ledger_path}"`                    # committed with the round's fixes; the next round sends each decline to /code-review as an accepted trade-off and resolves its PR thread
+```
+
 ## Engineer override
 
-Never silently accept an override. Before honoring one, push back on every open gating (MEDIUM+) finding; advisory LOW/INFO need no override.
+Never silently accept an override. A finding not reachable in normal use takes § Decline instead. Before honoring one, push back on every open gating (MEDIUM+) finding; advisory LOW/INFO need no override.
 
 ```text
 restate every open MEDIUM+ finding — severity, location, and why it genuinely matters

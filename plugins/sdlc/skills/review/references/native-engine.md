@@ -43,7 +43,7 @@ write acs as JSON to acs_file
 a = stdout of `node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/native.js" args` < {
   tier: session.tier, effort: session.native.effort, max_findings: session.native.max_findings,
   target, root: session.review_root, scope: ask, fix: session.native.fix, comment: session.native.comment,
-  acs, prior: (prior_file as JSON).prior, planning_files, planning_only,   # the planning checklist; xhigh only when planning_only, unless --effort
+  acs, prior: (prior_file as JSON).prior, declined: (prior_file as JSON).declined, planning_files, planning_only,   # the planning checklist; xhigh only when planning_only, unless --effort
   fix_diff: "git diff {session.gate1.sha}..{session.head_sha}" if session.ledger and session.gate1.sha and not same_code(session.gate1.sha, session.head_sha) and `git -C "{session.review_root}" merge-base --is-ancestor "{session.gate1.sha}" "{session.head_sha}"` exits 0 else null,   # the last branch round, never a partial one; a rebase gets a full round
   rules_files: session.settings.review.rulesFiles, accepted: session.native.accepted,
   pr_body: session.read_pr if docs_only and session.read_pr and `gh pr view {session.read_pr} --json state,isDraft --jq '.state == "OPEN" and (.isDraft | not)'` prints true else null }
