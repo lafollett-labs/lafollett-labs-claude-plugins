@@ -455,8 +455,9 @@ with_body "$(good_body | sed 's/^- Lock the account after five failed attempts/-
 - Adds a lockout banner"
 run gate2-context --pr 7
 check "an edited body: the added or changed lines and their neighbours, numbered" 0 \
-  'o.scope === "changes" && o.body_changes.some((l) => /^\d+: - Lock the account after three failed attempts$/.test(l)) && o.body_changes.some((l) => /: - Adds a lockout banner$/.test(l))
-   && !o.body_changes.some((l) => /AC-1/.test(l))'
+  'o.scope === "changes" && o.body_changes.length === 5 && /^\d+: <!-- sdlc:summary -->$/.test(o.body_changes[0])
+   && /^\d+: - Lock the account after three failed attempts$/.test(o.body_changes[1]) && /^\d+: <!-- \/sdlc:summary -->$/.test(o.body_changes[2])
+   && /^\d+: <!-- \/sdlc:closes -->$/.test(o.body_changes[3]) && /: - Adds a lockout banner$/.test(o.body_changes[4])'
 with_body "$(good_body | grep -v '^- Lock the account after five failed attempts')
 - Lock the account after five failed attempts"
 run gate2-context --pr 7

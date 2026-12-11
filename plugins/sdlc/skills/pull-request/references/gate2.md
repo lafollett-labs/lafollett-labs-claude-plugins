@@ -42,7 +42,7 @@ The JSON below holds: story (the FULL issue or story file: criteria, scope, out 
 description), criteria and cited (each criterion's evidence lines at the head), files, commits, and prior (Gate 2 findings
 still open). story is null under --no-story: judge the body against the diff only. You may run
 `git diff {ctx.base_ref}...{ctx.head}` and `git show {ctx.head}:<path>`.
-SCOPE: {"full: judge the whole PR" if ctx.scope == "full" else "changes: the code is unchanged since Gate 2 run {ctx.since_run}; judge ONLY the prior findings and the body lines in body_changes (line: text), and report nothing else"}.
+SCOPE: {"full: judge the whole PR" if ctx.scope == "full" else "changes: the code is unchanged since Gate 2 run {ctx.since_run}; judge ONLY the prior findings, the body lines in body_changes (line: text), and the lines whose meaning a changed line alters (the section under a changed heading, the list after a changed lead-in); report nothing else"}.
 Report only:
   evidence  a criterion's cited lines do not prove it
   drift     a requirement dropped, narrowed or reinterpreted; a deferral that quietly drops required behaviour; scope beyond the story;
