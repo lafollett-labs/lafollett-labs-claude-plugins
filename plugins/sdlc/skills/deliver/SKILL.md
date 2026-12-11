@@ -445,7 +445,7 @@ match user_response:
       PR NOT created")
 ```
 
-There is no cap on Phase 6.5 ↔ review/fix-loop cycles; inside the loop, `sdlc:review`'s convergence controller (round cap 8 per cycle, reset after each lock; reopen-guard) guarantees each review cycle terminates in a lock or `HUMAN_GATE`.
+There is no cap on Phase 6.5 ↔ review/fix-loop cycles; inside the loop, `sdlc:review`'s convergence controller (round cap `review.maxRounds` per cycle, default 8, reset after each lock; reopen-guard) guarantees each review cycle terminates in a lock or `HUMAN_GATE`.
 
 ---
 

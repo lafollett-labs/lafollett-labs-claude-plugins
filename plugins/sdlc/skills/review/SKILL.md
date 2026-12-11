@@ -359,7 +359,7 @@ round_input = {findings: [{location, severity: f.severity_reported or f.severity
 if session.ledger:
   write round_input as JSON to "{session.ledger_path}.round.json"
   session.convergence = stdout of
-    `node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/convergence.js" record --ledger "{session.ledger_path}" --target "$(git -C "{session.review_root}" rev-parse --abbrev-ref HEAD)" --round {session.round_n} --sha {session.head_sha} --gate "{session.gate}" --skip "{session.skip_rounds}" --engine {session.engine} < "{session.ledger_path}.round.json"`
+    `node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/convergence.js" record --ledger "{session.ledger_path}" --target "$(git -C "{session.review_root}" rev-parse --abbrev-ref HEAD)" --round {session.round_n} --sha {session.head_sha} --gate "{session.gate}" --skip "{session.skip_rounds}" --engine {session.engine} --round-cap {session.settings.review.maxRounds} < "{session.ledger_path}.round.json"`
   delete "{session.ledger_path}.round.json"
 
 if session.gate == "Gate 1" and not session.ledger:
@@ -398,7 +398,7 @@ for f in v.advisory: render "  • [{f.severity}] {f.location} — {f.title} (ad
 
 ### Multi-round loop
 
-Each invocation is one round; the engineer drives the loop by remediating and re-invoking. Gate 1 terminates by the convergence decision (round cap 8); Gate 2 runs until MERGEABLE (a CI hold means re-run Gate 2 once the checks on HEAD's code have finished and are readable).
+Each invocation is one round; the engineer drives the loop by remediating and re-invoking. Gate 1 terminates by the convergence decision (round cap `review.maxRounds`, default 8); Gate 2 runs until MERGEABLE (a CI hold means re-run Gate 2 once the checks on HEAD's code have finished and are readable).
 
 ```text
 d = session.convergence.decision if session.convergence else null; if v.gating: print review-moves.md § Remediation Pre-flight with each gating finding's location + siblings
@@ -464,7 +464,7 @@ This table is the one gating definition; PE severity definitions supply rating c
 - **PE dispatch contract** — pass the diff COMMAND, never diff content (Ad-hoc pasted code is the exception: it rides in PASTED CODE); inline the PE protocol, all lenses, and the tier contract (PEs cannot resolve `${CLAUDE_PLUGIN_ROOT}` paths).
 - **One agent per matched PE per round (shardable)** — named `{pe}-r{round}-shard{n}`; lenses, passes and findings are never dispatch units, and the gate never changes the agent count or lens set.
 - **Review depth is tier-governed** — classifier-assigned, security-floored, engineer-overridable at the banner, PE-escalatable via `tier_escalation`.
-- **Gate 1 convergence is code** — `convergence.js` records every branch round and decides LOCKED / HUMAN_GATE / CONTINUE (round cap 8 per cycle, reopen-guard 2, MEDIUM floor for data-integrity/migration/auth/secrets); it never waives a finding, and controller errors fail closed to HUMAN_GATE. Staged Diff / Specific Files / Folder / Ad-hoc rounds never write the branch ledger.
+- **Gate 1 convergence is code** — `convergence.js` records every branch round and decides LOCKED / HUMAN_GATE / CONTINUE (round cap `review.maxRounds` per cycle, default 8; reopen-guard 2; MEDIUM floor for data-integrity/migration/auth/secrets); it never waives a finding, and controller errors fail closed to HUMAN_GATE. Staged Diff / Specific Files / Folder / Ad-hoc rounds never write the branch ledger.
 - **Gate 1 reviews live on the PR, the ledger in the repo** — with a PR for the branch each round is a COMMENT review (threads + round record) and only `-findings-ledger.json` is committed; a thread resolves only on a fix the ledger verified (review-store.md). Without a PR, `docs/code-reviews/{key_slug}-code-review.md` and the ledger are committed (those paths only) on the author's branch with an ordinary commit that CI runs on; never on the default branch, a detached HEAD, or for pasted code. **A Gate 2 round never commits or pushes**: it is the PR comment plus `gh pr review`, with the reviewer's own continuity in a local doc (review-store.md).
 - **A SHA gates by code** — two SHAs are one review target when `same_code` holds, so a review-doc commit never invalidates a lock, an approval, or a once-per-SHA comment.
 - **Gate 1 locks at 1 clean round on the native engine, 2 consecutive with `--engine pe`**; **Gate 2 is MERGEABLE when every Gate 2 reviewer's latest GitHub review is APPROVED on code identical to the PR head and HEAD's checks passed or none reported**; an override needs mandatory pushback and is recorded by `review-file.js override`.

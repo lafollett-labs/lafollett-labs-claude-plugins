@@ -8,7 +8,7 @@
  * and a pure termination policy over that ledger decides the Gate 1 outcome.
  *
  * Usage:
- *   node convergence.js record --ledger <path> --target <branch> --round <n> --sha <sha> [--gate "Gate 1"|"Gate 2"] [--skip <n,n>] [--engine native|pe]  < findings.json
+ *   node convergence.js record --ledger <path> --target <branch> --round <n> --sha <sha> [--gate "Gate 1"|"Gate 2"] [--skip <n,n>] [--engine native|pe] [--round-cap <n>]  < findings.json
  *   node convergence.js status --ledger <path> [--target <branch>] [--round <n>] [--skip <n,n>]
  *     --target: only that branch's rounds count toward locked / streak
  *     --round:  the round about to run — a round missing before it (errored, never recorded) breaks the lock
@@ -16,6 +16,7 @@
  *               the ledger by design, so never a gap (may be empty)
  *     --engine:  the review engine that produced the round; it picks the lock (LOCK_BY_ENGINE: native 1 clean round, pe 2
  *               consecutive; omitted 2). The lock is recorded on the round, and status reads it there
+ *     --round-cap: Gate 1 rounds per cycle before open MEDIUM+ findings stop for a human (a positive integer; default 8)
  *
  *   findings.json = [{ location: "path:line", severity, title, category?, in_scope? }, ...]
  *                 | { findings: [...], verified: [{ location, category?, title }] }
@@ -41,7 +42,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
-const ROUND_CAP = 8; // Gate 1 rounds per cycle (a cycle restarts after each lock)
+const ROUND_CAP = 8; // default Gate 1 rounds per cycle (a cycle restarts after each lock); --round-cap overrides
 const REOPEN_CAP = 2;
 const LOCK_AT = 2; // consecutive clean rounds that lock Gate 1 when the engine is not named
 const LOCK_BY_ENGINE = { native: 1, pe: 2 }; // the native /code-review round is the whole review; PE rounds confirm
@@ -76,7 +77,7 @@ function fingerprint(file, category, summary) {
 
 // Options each command accepts — anything else (a typo like --gat) fails closed, never defaults.
 const COMMAND_OPTS = {
-  record: new Set(['ledger', 'target', 'round', 'sha', 'gate', 'skip', 'engine']),
+  record: new Set(['ledger', 'target', 'round', 'sha', 'gate', 'skip', 'engine', 'round-cap']),
   status: new Set(['ledger', 'target', 'round', 'skip']),
 };
 
@@ -278,7 +279,7 @@ function cycleRoundCount(rounds, target) {
 }
 
 // Pure termination policy: lock → guards → round cap → continue. Never waives a finding.
-function decide({ gate, cycleRound, findings, priorClean, gap = false, lockAt = LOCK_AT }) {
+function decide({ gate, cycleRound, findings, priorClean, gap = false, lockAt = LOCK_AT, roundCap = ROUND_CAP }) {
   const gating = findings.filter((f) => f.status === 'OPEN' && isGating(f));
   const clean = gating.length === 0; // LOW/INFO are advisory and never break the streak
   const reasons = [];
@@ -307,7 +308,7 @@ function decide({ gate, cycleRound, findings, priorClean, gap = false, lockAt = 
         return offender && `reopen-guard: ${offender.fingerprint} re-opened ${offender.reopen_count}x (${offender.file})`;
       },
       // A clean round at the cap still earns its confirmation round; the cap only stops open MEDIUM+ findings.
-      () => cycleRound >= ROUND_CAP && `round cap ${ROUND_CAP} reached with ${gating.length} open MEDIUM+ finding(s)`,
+      () => cycleRound >= roundCap && `round cap ${roundCap} reached with ${gating.length} open MEDIUM+ finding(s)`,
     ];
     for (const guard of guards) {
       const reason = guard();
@@ -333,6 +334,10 @@ function record(opts, stdin) {
   if (!GATES.has(gate)) throw new ControllerError(`--gate must be "Gate 1" or "Gate 2", got "${gate}"`);
   if (opts.engine !== undefined && !Object.hasOwn(LOCK_BY_ENGINE, opts.engine)) throw new ControllerError(`--engine must be native or pe, got "${opts.engine}"`);
   const lockAt = opts.engine === undefined ? LOCK_AT : LOCK_BY_ENGINE[opts.engine];
+  if (opts['round-cap'] !== undefined && !/^[1-9]\d*$/.test(opts['round-cap'])) {
+    throw new ControllerError(`--round-cap must be a positive integer, got "${opts['round-cap']}"`);
+  }
+  const roundCap = opts['round-cap'] === undefined ? ROUND_CAP : Number(opts['round-cap']);
   const { findings: incoming, notes, verified } = parseFindings(stdin);
   const ledger = loadLedger(opts.ledger) ?? { schema_version: 1, target: opts.target, rounds: [] };
 
@@ -392,7 +397,7 @@ function record(opts, stdin) {
   const missing = previous ? missingBetween(previous.round, roundNumber, skip) : [];
   const gap = missing.length > 0;
   const result = decide({
-    gate, findings, gap, lockAt,
+    gate, findings, gap, lockAt, roundCap,
     cycleRound: cycleRoundCount(prior, opts.target),
     priorClean: trailingCleanCount(prior, roundNumber, opts.target, skip),
   });
