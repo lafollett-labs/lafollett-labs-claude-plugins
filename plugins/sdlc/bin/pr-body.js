@@ -11,7 +11,7 @@
  * vars.json (every key optional; title is required by create):
  *   { title, summary: [string], criteria: [{ n, text, status, evidence?, deferred_to? }],
  *     review: { round, verdict, url } | null, advisory: [{ severity, id, title, location }], notes: [string],
- *     test_plan: string | null, issue: number | null, no_criteria: boolean }
+ *     test_plan: string | null, issue: number | null, code: string | null, no_criteria: boolean }
  *   status: satisfied | deferred | not-satisfied | not-verifiable | open. evidence: a string or a list; its path:line
  *   citations become the line's evidence. deferred_to: "#<issue>" or a story code (LT-03).
  *
@@ -38,7 +38,8 @@
  *   criteria prints { criteria: [{ n, ticked, text, evidence: [{ path, line, end, url }], deferred_to, ok, problem }] }.
  *
  * Closes #<issue> is written only when every criterion is ticked with evidence or deferred; with no criteria, only when
- * vars.no_criteria is true (the ticket states none). A section the template owns by heading runs to the next heading of
+ * vars.no_criteria is true (the ticket states none). A criterion deferred to the PR's own issue or story code (vars.code)
+ * writes Refs #<issue> instead: the story continues in a later PR. A section the template owns by heading runs to the next heading of
  * any level, so its sub-sections stay; a lone "Closes #N" or "Closes #<issue>" placeholder line is the closes region.
  * gh is $SDLC_GH or `gh`. Exit codes: 0 success; 2 any error, { error } on stdout.
  */
@@ -160,7 +161,9 @@ function regionText(name, vars, criteriaForCloses) {
       if (!vars.issue) return '';
       const all = criteriaForCloses;
       if (!all.length) return vars.no_criteria === true ? `Closes #${vars.issue}` : '';
-      return all.every((c) => c.ok) ? `Closes #${vars.issue}` : '';
+      if (!all.every((c) => c.ok)) return '';
+      const own = [`#${vars.issue}`, vars.code].filter(Boolean);
+      return all.some((c) => own.includes(c.deferred_to)) ? `Refs #${vars.issue}` : `Closes #${vars.issue}`;
     }
     default: throw new BodyError(`unknown region ${name}`);
   }

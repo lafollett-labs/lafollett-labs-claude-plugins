@@ -88,6 +88,19 @@ body_has "an open criterion is unticked with no evidence" '- [ ] AC-3 — Keyboa
 body_lacks "an open criterion withholds the Closes line" 'Closes #42'
 
 newcase; init_repo
+run render <<< "$(printf '%s' "$VARS" | jq '.criteria[1].deferred_to = "#42"')"
+body_has "a criterion deferred to the PR's own issue refs it" 'Refs #42'
+body_lacks "and does not close it" 'Closes #42'
+
+newcase; init_repo
+run render <<< "$(printf '%s' "$VARS" | jq '.code = "LT-12" | .criteria[1].deferred_to = "LT-12"')"
+body_has "a criterion deferred to the PR's own story code refs the issue" 'Refs #42'
+
+newcase; init_repo
+run render <<< "$(printf '%s' "$VARS" | jq '.code = "LT-12" | .criteria[1].deferred_to = "LT-13"')"
+body_has "a criterion deferred to another story still closes" 'Closes #42'
+
+newcase; init_repo
 run render <<< "$(printf '%s' "$VARS" | jq '.criteria[0].evidence = "looks right"')"
 body_has "a satisfied criterion without a path:line citation is not ticked" '- [ ] AC-1 — The widget renders — not verifiable: looks right'
 
@@ -390,6 +403,14 @@ route '^pr view 7 --json ' 0 view.json
 route '^pr edit 7 --body-file -$' 0 -
 run update --pr 7 <<< '{"criteria": [], "issue": 42}'
 check "update with no criteria vars keeps the live criteria and reads them for Closes" 0 'o.changed === false'
+
+newcase; init_repo
+printf '%s\n' '<!-- sdlc:criteria -->' '- [x] AC-1 — The widget renders — evidence: src/widget.js:12' '- [ ] AC-2 — Export — deferred to LT-12' '<!-- /sdlc:criteria -->' '' '<!-- sdlc:closes -->' 'Closes #42' '<!-- /sdlc:closes -->' > "$CASE/live.md"
+live_view "$LIVE_HEAD" "$CASE/live.md"
+route '^pr view 7 --json ' 0 view.json
+route '^pr edit 7 --body-file -$' 0 -
+run update --pr 7 <<< '{"issue": 42, "code": "LT-12"}'
+if grep -qF "Refs #42" "$CASE/calls.stdin" && ! grep -qF "Closes #42" "$CASE/calls.stdin"; then pass "update reads a live deferral to the PR's own story code and refs the issue"; else fail "update reads a live deferral to the PR's own story code and refs the issue — stdin: $(cat "$CASE/calls.stdin")"; fi
 
 echo
 echo "pr-body: $((total - fails))/$total passed"
