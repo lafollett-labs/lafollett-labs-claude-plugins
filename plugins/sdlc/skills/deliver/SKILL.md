@@ -332,9 +332,7 @@ loop:
       session.auto_decisions.append("Phase 3 Round {session.fix_round} — auto-remediated {total} in-scope finding(s)")
       user_response = "yes"                           # auto picks the default; override/stop are human-only
 
-  if not session.auto and review's Phase 6 prompt asked about this round:   # never re-ask; an override there closed the gate above
-    user_response = its answer: remediate → yes · decline → yes, with gating = the findings it did not decline · abort → stop
-  elif not session.auto:                              # a run handed back by a halt above, or a resume straight into the loop
+  if not session.auto:                                # interactive — incl. a run just handed back by a halt above
     🟡 Waiting on you — fix loop, Round {session.fix_round}
     gate_prefix = "🛑 {gate_status} — " if gate_status starts with "HUMAN_GATE" else ""   # the controller's reason stays visible after a handback
     AskUserQuestion → "{gate_prefix}{total} in-scope findings ({counts.CRITICAL} C · {counts.HIGH} H · {counts.MEDIUM} M; +{advisory} advisory, not remediated) — how to proceed?"; options:

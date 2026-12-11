@@ -4,16 +4,7 @@ Loaded by Phase 4 when `session.spike == true`. Writes and commits a findings do
 escape hatch below moves the work to the Standard path when the spike has produced shippable code.
 
 ```text
-# Commit description — the ticket title is attacker-influenced; the script strips shell + newline meta
-d = node "${CLAUDE_PLUGIN_ROOT}/bin/git-conventions.js" sanitize <<'SPIKE_DESCRIPTION'
-{session.ticket_title}
-SPIKE_DESCRIPTION
-short_description = d.description            # one line, ≤ 60 chars, "investigation" when nothing is left
-
-spike_doc = "docs/spikes/{session.key_slug}-{session.slug}.md"
-write findings to spike_doc
-
-# Escape hatch: the spike produced shippable code
+# Escape hatch: spike has produced shippable code mid-stream
 if `git status --porcelain` shows changes outside `docs/spikes/`:
   ⚠️  Warning — spike has produced shippable code outside docs/spikes/
   AskUserQuestion → "Spike produced shippable code outside docs/spikes/ — how to proceed?"; options:
@@ -24,7 +15,7 @@ if `git status --porcelain` shows changes outside `docs/spikes/`:
     case (a):
       new_type = prompt_for_work_type(
         "spike has produced shippable code; pick a new work_type:"
-      )
+      )                                          # reuses the canonical 3-attempt-capped helper
       if new_type != session.branch_type:          # chore → chore keeps the branch as is
         r = node "${CLAUDE_PLUGIN_ROOT}/bin/git-conventions.js" retype --type '{new_type}' --name '{session.branch_name}'
         if not r.ok:
@@ -44,6 +35,14 @@ if `git status --porcelain` shows changes outside `docs/spikes/`:
     case (b):
       discard non-docs changes (`git checkout -- <non-docs-paths>`); write spike findings only
 
+# Commit description — the ticket title is attacker-influenced; the script strips shell + newline meta
+d = node "${CLAUDE_PLUGIN_ROOT}/bin/git-conventions.js" sanitize <<'SPIKE_DESCRIPTION'
+{session.ticket_title}
+SPIKE_DESCRIPTION
+short_description = d.description            # one line, ≤ 60 chars, "investigation" when nothing is left
+
+spike_doc = "docs/spikes/{session.key_slug}-{session.slug}.md"
+write findings to spike_doc
 git add '{spike_doc}'
 
 # git commit -F <file> instead of -m eliminates shell-quoting concerns

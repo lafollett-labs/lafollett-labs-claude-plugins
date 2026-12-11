@@ -53,10 +53,9 @@ Within the test axis.
 ```text
 if test outcome on initial run is fail OR error (assertion failure, crash, or timeout):
   re-run the test 3 times in isolation
-  match the 3 re-runs' outcomes:
-    case all fail:  real failure — fix the bug, do NOT treat as flake
-    case all pass:  initial run was a one-off — log and proceed
-    case mixed:     flake
+  match outcome_set across 4 runs:
+    case [fail, fail, fail, fail]:  real failure — fix the bug, do NOT treat as flake
+    case anything mixed (≥1 pass AND ≥1 fail across the 4 runs):  flake
       🟡 Waiting on you — flaky test detected: {test_name}
       AskUserQuestion → "Flaky test {test_name} — how to proceed?"; options:
         (a) "Fix the flake before committing (recommended)"
