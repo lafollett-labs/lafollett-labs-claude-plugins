@@ -265,6 +265,12 @@ sed "s/$HEAD/$C2/g" "$CASE/body.md" > "$CASE/body2.md" && mv "$CASE/body2.md" "$
 run gate2 --pr 7 --phase ready
 check "closing fails a commit message that closes another issue, never one closing the PR's own" 1 \
   '!c("closing").ok && /commit message closes an issue on merge: "fix: fixes #12 retry"/.test(c("closing").detail) && !/Closes #42"$/.test(c("closing").detail) && (c("closing").detail.match(/commit message/g) || []).length === 1'
+newcase
+C1="$(g commit-tree "$HEAD^{tree}" -p "$HEAD" -m "docs: note" -m "Closes #42")"
+sed -e "s/$HEAD/$C1/g" -e 's/^Closes #42$/Refs #42/' "$CASE/body.md" > "$CASE/body2.md" && mv "$CASE/body2.md" "$CASE/body.md" && view '.headRefOid = "'"$C1"'"'
+run gate2 --pr 7 --phase ready
+check "with a Refs region, a commit message that closes the PR's own issue fails closing" 1 \
+  '!c("closing").ok && /commit message closes an issue on merge: "Closes #42"/.test(c("closing").detail)'
 
 # --- story -------------------------------------------------------------------------------------------------------
 newcase

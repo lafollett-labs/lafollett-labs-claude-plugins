@@ -28,7 +28,8 @@
  *   citations   every cited path:line exists at the head
  *   blob-links  every https://github.com/<repo>/blob/<ref>/… link in the body is pinned to the head
  *   closing     no line outside the closes region, and no commit message, closes an issue (keyword, then the
- *               reference) other than the closes region's own; that region names an issue only when every criterion is settled
+ *               reference) other than the one the closes region closes (a Refs region closes none); that region closes an
+ *               issue only when every criterion is settled
  *   required    (merge phase) every check the base branch requires (branch protection and rulesets) reported on the
  *               head as SUCCESS, SKIPPED or NEUTRAL (GitHub's passing states), never missing; the detail names any
  *               SKIPPED or NEUTRAL one
@@ -291,7 +292,7 @@ function criteriaChecks(ctx) {
   const outside = closes === null ? ctx.body : ctx.body.replace(/<!-- sdlc:closes -->[\s\S]*?<!-- \/sdlc:closes -->/, '');
   const closeFindings = outside.split(/\r?\n/).filter((l) => CLOSING.test(l))
     .map((l) => ({ key: `script:closing:${hash(l.trim())}`, title: 'A closing keyword outside the closes region', detail: `closes an issue on merge: "${oneLine(l)}"` }));
-  const own = (/#([1-9]\d*)/.exec(closes || '') || [])[1];
+  const own = closes && CLOSING.test(closes) ? (/#([1-9]\d*)/.exec(closes) || [])[1] : undefined;   // a Refs region owns no close
   const ownOnly = (l) => Boolean(own) && [...l.matchAll(CLOSING_ALL)].every((m) => m[3] === `#${own}` || m[3] === `GH-${own}`);
   const messages = git(['log', '--no-merges', '--format=%B', `${ctx.baseRef}..${ctx.head}`], ctx.root).split(/\r?\n/);
   for (const l of messages.filter((m) => CLOSING.test(m) && !ownOnly(m))) {
