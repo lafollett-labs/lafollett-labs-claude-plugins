@@ -563,21 +563,12 @@ check "gate1 fails a rebase that also changed the PR's own code" 1 '!c("gate1").
 newcase; at_head "$SPACED"
 run gate2 --pr 7 --phase ready
 check "gate1 fails a whitespace-only change to the PR's own code" 1 '!c("gate1").ok && /code changed since Gate 1 round 2/.test(c("gate1").detail)'
-run same-change --a "$REVIEWED" --b "$REBASED" --base refs/remotes/origin/main
-check "same-change: a rebased PR is the same change" 0 'o.same === true && o.how === "same change"'
-run same-change --a "$REVIEWED" --b "$HEAD" --base refs/remotes/origin/main
-check "same-change: a review-doc commit is the same code" 0 'o.same === true && o.how === "same code"'
-run same-change --a "$REVIEWED" --b "$CHANGED" --base refs/remotes/origin/main
-check "same-change: a changed patch is changed, exit 1" 1 'o.same === false && o.how === "changed"'
-run same-change --a "$REVIEWED" --b HEAD --base refs/remotes/origin/main
-check "same-change: a non-SHA is refused" 2 '/must be commit SHAs/.test(o.error)'
-run same-change --a "$REVIEWED" --b "$REBASED" --base refs/remotes/origin/nope
-check "same-change: a base that does not resolve is an error, not a change" 2 '/does not resolve/.test(o.error)'
 g checkout -q -b latin "$REVIEWED" && printf 'caf\351\n' > "$REPO/src/l1.txt" && g add -A && g commit -qm "feat: l1" && L1="$(g rev-parse HEAD)"
 g checkout -q -b latin2 "$REVIEWED" && printf 'caf\350\n' > "$REPO/src/l1.txt" && g add -A && g commit -qm "feat: l1" && L2="$(g rev-parse HEAD)"
 g checkout -q feat/42-lock
-run same-change --a "$L1" --b "$L2" --base refs/remotes/origin/main
-check "same-change: two different non-UTF-8 edits are a change" 1 'o.same === false'
+newcase; at_head "$L2"; printf '[%s]' "$(locked "$L1")" > "$CASE/reviews.json"
+run gate2 --pr 7 --phase ready
+check "gate1 fails a different edit to a non-UTF-8 file" 1 '!c("gate1").ok && /code changed since Gate 1 round 2/.test(c("gate1").detail)'
 g push -q -f origin "$BASE:main" 2>/dev/null
 
 echo

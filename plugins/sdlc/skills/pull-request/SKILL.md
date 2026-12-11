@@ -308,9 +308,9 @@ if session.gate1.state == "overridden":
   session.slack_caveat = "⚠️ Gate 1 closed by an engineer override (round {session.gate1.round}); see {session.review_file}"
 
 # SHA currency matters only once Gate 1 is closed — an open gate is gated below regardless.
-# exit 0 = the same change (only review-doc changes, or the same patch on a newer base); 1 = code changed; 2 = error
+# Code-equivalence: exit 0 = only review-doc changes since that round; 1 = code changed; >1 = unknown SHA.
 if session.gate1_closed and session.gate1.sha != session.head_sha
-   and `node "${CLAUDE_PLUGIN_ROOT}/bin/pr-checks.js" same-change --a '{session.gate1.sha}' --b '{session.head_sha}' --base 'origin/{session.base_branch}'` exits non-zero:
+   and `git diff --quiet '{session.gate1.sha}' HEAD -- . ':!docs/code-reviews/'` exits non-zero:
   ⚠️ Warning — Gate 1 closed at SHA {session.gate1.sha}; HEAD is now {session.head_sha} with code changes
   🟡 Waiting on you — review SHA drift
   AskUserQuestion → "Gate 1 closed at SHA {session.gate1.sha}; HEAD is now {session.head_sha} — how to proceed?"; options:
