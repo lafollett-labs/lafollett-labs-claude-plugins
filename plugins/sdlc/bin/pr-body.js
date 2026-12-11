@@ -11,7 +11,7 @@
  * vars.json (every key optional; title is required by create):
  *   { title, summary: [string], criteria: [{ n, text, status, evidence?, deferred_to? }],
  *     review: { round, verdict, url } | null, advisory: [{ severity, id, title, location }], notes: [string],
- *     test_plan: string | null, issue: number | null, no_criteria: boolean }
+ *     test_plan: string | null, issue: number | null, code: string | null, no_criteria: boolean }
  *   status: satisfied | deferred | not-satisfied | not-verifiable | open. evidence: a string or a list; its path:line
  *   citations become the line's evidence. deferred_to: "#<issue>" or a story code (LT-03).
  *
@@ -29,7 +29,7 @@
  *            Prints { url, number, draft, reviewers_failed: [{ login, error }] }.
  *   update   reads the live body (gh pr view <N> --json number,url,headRefOid,body), rewrites the regions whose vars
  *            key is present (summary; criteria; review + advisory; test_plan; issue → closes, which also reads the
- *            criteria), and re-pins this repository's blob links: a link at another commit moves to the PR head when
+ *            criteria and code; a call without code reads a deferral to the story code as a deferral elsewhere), and re-pins this repository's blob links: a link at another commit moves to the PR head when
  *            the file's blob is identical there (git rev-parse <old>:<path> == <head>:<path>); the rest stay for Gate 2
  *            to fail. Writes the body back with gh pr edit <N> --body-file - only when it changed.
  *            A region with no markers: an owned heading's section is replaced by the marked region (heading kept); a
@@ -38,7 +38,9 @@
  *   criteria prints { criteria: [{ n, ticked, text, evidence: [{ path, line, end, url }], deferred_to, ok, problem }] }.
  *
  * Closes #<issue> is written only when every criterion is ticked with evidence or deferred; with no criteria, only when
- * vars.no_criteria is true (the ticket states none). A section the template owns by heading runs to the next heading of
+ * vars.no_criteria is true (the ticket states none). A criterion deferred to the PR's own issue or story code (vars.code)
+ * writes Refs #<issue> instead: the story continues in a later PR. Gate 1 never settles such a deferral, so it reaches this
+ * script only from criteria a caller builds itself or a live body it wrote. A section the template owns by heading runs to the next heading of
  * any level, so its sub-sections stay; a lone "Closes #N" or "Closes #<issue>" placeholder line is the closes region.
  * gh is $SDLC_GH or `gh`. Exit codes: 0 success; 2 any error, { error } on stdout.
  */
@@ -160,7 +162,9 @@ function regionText(name, vars, criteriaForCloses) {
       if (!vars.issue) return '';
       const all = criteriaForCloses;
       if (!all.length) return vars.no_criteria === true ? `Closes #${vars.issue}` : '';
-      return all.every((c) => c.ok) ? `Closes #${vars.issue}` : '';
+      if (!all.every((c) => c.ok)) return '';
+      const own = [`#${vars.issue}`, vars.code].filter(Boolean);
+      return all.some((c) => own.includes(c.deferred_to)) ? `Refs #${vars.issue}` : `Closes #${vars.issue}`;
     }
     default: throw new BodyError(`unknown region ${name}`);
   }
