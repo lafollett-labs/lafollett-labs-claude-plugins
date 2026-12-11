@@ -9,6 +9,14 @@ from the `changelog.d/` fragments: the heading is the marketplace version, and
 **Plugins** lists the plugin versions it bumped. Unreleased work lives in
 `changelog.d/`; never edit this file by hand.
 
+## [1.35.29] — 2026-12-11
+
+**Plugins:** live-stock 0.6.0, sdlc 1.7.0
+
+### Added
+- **sdlc** a Gate 1 finding whose failure needs contrived input can be declined with a reason instead of fixed or overridden: `convergence.js decline` records it in the findings ledger, it never gates again, the next native round on that branch passes it to /code-review as an accepted trade-off, and its PR thread is resolved with the reason. CRITICAL and data-integrity, migration, auth, secrets and security findings are refused and stay gating. Native engine only. sdlc:review and sdlc:deliver offer it beside remediate and override, and deliver's `--auto` loop declines an unreachable finding instead of guarding against it (`sdlc`).
+- **live-stock** a lane declines a Gate 1 finding that needs contrived input to fail, and herd's gate answers accept that decline (`live-stock`).
+
 ## [1.35.28] — 2026-12-11
 
 **Plugins:** sdlc 1.6.3
