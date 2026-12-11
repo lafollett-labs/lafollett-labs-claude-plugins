@@ -36,7 +36,7 @@ round = {
 }
 if output_path is null:                          # a Gate 1 round on the branch's PR
   return persist_on_pr(round)
-out = `node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/review-file.js" render --file "{output_path}" --root "{session.review_root}"` < round
+out = `node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/review-file.js" render --file "{output_path}" --root "{session.review_root}" --base "origin/{target_branch}"` < round
     # creates the file or appends "## Review Round {n}"; advisory LOW/INFO are indexed under § Advisory Findings only: every finding keeps its full entry under § In Scope Findings
 if exit != 0:
   ❌ Error — {out.error}

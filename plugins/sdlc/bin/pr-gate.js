@@ -20,7 +20,9 @@
  *   story       (gate2) the story was found, or --no-story
  *   gate1       the newest Gate 1 round (each docs/code-reviews/*-code-review.md the PR changes, merged by round
  *               number with the PR's sdlc:review-round records, which win; with no doc, the records alone) is LOCKED
- *               or OVERRIDDEN, and the code is unchanged since its reviewed SHA (git diff outside docs/code-reviews/)
+ *               or OVERRIDDEN, and the change is the same as at its reviewed SHA: no git diff outside docs/code-reviews/,
+ *               or the same `git patch-id --verbatim` of each one's raw diff from its merge-base with the base
+ *               (a rebase or base merge that left the PR's own change alone)
  *   criteria    every criterion line (pr-body.js format) anywhere in the body is ticked with path:line evidence or
  *               deferred to an issue or story code; a checkbox line in the criteria region that is not one fails
  *   citations   every cited path:line exists at the head
@@ -244,11 +246,14 @@ function gate1Check(ctx) {
     if (!g.sha) return fail(`${s.from}: Gate 1 round ${g.round} names no reviewed SHA`);
     if (!lib.hasCommit(g.sha, ctx.root)) lib.git(['fetch', '--quiet', ctx.remote, g.sha], ctx.root);
     if (!lib.hasCommit(g.sha, ctx.root)) return fail(`${s.from}: the reviewed commit ${short(g.sha)} is not in this clone`);
-    if (!lib.sameCode(g.sha, ctx.head, ctx.root)) {
+    if (lib.sameCode(g.sha, ctx.head, ctx.root)) {
+      details.push(`${s.from}: round ${g.round} ${g.state} at ${short(g.sha)}, no code change since`);
+    } else if (lib.sameChange(g.sha, ctx.head, ctx.baseRef, ctx.root)) {
+      details.push(`${s.from}: round ${g.round} ${g.state} at ${short(g.sha)}, the same change on a newer ${ctx.base}`);
+    } else {
       const files = git(['diff', '--name-only', g.sha, ctx.head, '--', '.', ':!docs/code-reviews/'], ctx.root).split('\n').filter(Boolean);
       return fail(`${s.from}: the code changed since Gate 1 round ${g.round} ${g.state} at ${short(g.sha)}: ${files.slice(0, 5).join(', ')}${files.length > 5 ? ', …' : ''}`);
     }
-    details.push(`${s.from}: round ${g.round} ${g.state} at ${short(g.sha)}, no code change since`);
   }
   return { name, ok: true, detail: details.join('; ') };
 }

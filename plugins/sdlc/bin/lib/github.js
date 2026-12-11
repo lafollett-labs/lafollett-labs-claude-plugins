@@ -232,6 +232,27 @@ function sameCode(a, b, cwd) {
   return git(['diff', '--quiet', a, b, '--', '.', ':!docs/code-reviews/'], cwd).status === 0;
 }
 
+// The patch-id of x's own change: its raw diff (no textconv, full blob ids, binary included) from its merge-base with
+// base, outside docs/code-reviews/, whitespace kept (--verbatim; a git without it fails, which is a difference).
+function patchId(x, base, cwd) {
+  const mb = git(['merge-base', x, base], cwd);
+  if (mb.status !== 0) return null;
+  // Raw bytes end to end: decoding a non-UTF-8 diff would make different edits hash alike.
+  const diff = spawnSync('git', ['diff', '--no-color', '--no-textconv', '--no-ext-diff', '--full-index', '--binary', mb.stdout.trim(), x,
+    '--', '.', ':!docs/code-reviews/'], { cwd, maxBuffer: 64 * 1024 * 1024, timeout: 120000 });
+  if (diff.status !== 0 || !diff.stdout || !diff.stdout.length) return null;
+  const r = spawnSync('git', ['patch-id', '--verbatim'], { cwd, input: diff.stdout, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 120000 });
+  return r.status === 0 ? r.stdout.split(/\s/)[0] || null : null;
+}
+
+// The same change: the same code, or the same patch against base (a rebase or base merge that left the change alone).
+function sameChange(a, b, base, cwd) {
+  if (sameCode(a, b, cwd)) return true;
+  if (!base || !/^[0-9a-f]{7,40}$/i.test(a || '') || !/^[0-9a-f]{7,40}$/i.test(b || '')) return false;
+  const pa = patchId(a, base, cwd);
+  return Boolean(pa) && pa === patchId(b, base, cwd);
+}
+
 // The file at a commit, or null when it is not there.
 function showFile(sha, file, cwd) {
   const r = git(['show', `${sha}:${file}`], cwd);
@@ -245,5 +266,5 @@ const blobId = (ref, file, cwd) => {
 
 module.exports = {
   GhError, TRUSTED, SHA40, gh, ghOk, ghJson, ghList, graphql, prView, me, repoOf, threads, bySdlc, reply, resolve,
-  marker, markers, markerOf, records, git, hasCommit, remoteFor, ensureHead, sameSha, sameCode, showFile, blobId, firstLine,
+  marker, markers, markerOf, records, git, hasCommit, remoteFor, ensureHead, sameSha, sameCode, sameChange, showFile, blobId, firstLine,
 };
