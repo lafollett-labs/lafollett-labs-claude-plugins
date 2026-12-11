@@ -20,8 +20,8 @@
  *        refused. fix_diff (round 2+, "git diff <a>..<b>") makes a fix round: the fix is reviewed in full, elsewhere only
  *        important new findings, and every prior finding still present is re-reported. Every round states the bar:
  *        important = reachable in normal use without contrived input, and breaking it or failing open. rules_files are
- *        repo rules to enforce. max_findings is a positive integer, "all", or "default" (the default: /code-review's
- *        own cap) and is always sent, because /code-review keeps the last choice. target is a branch,
+ *        repo rules to enforce. max_findings is a positive integer or "all" (default) and is always sent, because
+ *        /code-review keeps the last choice. target is a branch,
  *        path or PR number. Prints { args, effort }.
  * prior  Reads the findings ledger's latest round and prints { prior: [{ id: "P<n>", file, title, category,
  *        severity, unverified? }] } for its OPEN code findings, then its fixes no round has verified (RESOLVED with
@@ -113,9 +113,9 @@ function buildArgs(input) {
     if (!EFFORTS.includes(e)) throw new CliError(`effort must be one of ${EFFORTS.join('|')}, got "${input.effort}"`);
     effort = e;
   }
-  const max = input.max_findings ?? 'default';
-  if (!(max === 'all' || max === 'default' || (Number.isInteger(max) && max > 0) || /^[1-9][0-9]*$/.test(String(max)))) {
-    throw new CliError(`max_findings must be a positive integer, "all" or "default", got "${max}"`);
+  const max = input.max_findings ?? 'all';
+  if (!(max === 'all' || (Number.isInteger(max) && max > 0) || /^[1-9][0-9]*$/.test(String(max)))) {
+    throw new CliError(`max_findings must be a positive integer or "all", got "${max}"`);
   }
   let target = input.target ?? null;
   if (Number.isInteger(target) && target > 0) target = String(target);
@@ -135,7 +135,8 @@ function buildArgs(input) {
     input.fix === true ? '' : 'Do not edit files.',
     'For a code defect, important means reachable in normal use and either breaking it (a crash, a wrong result, valid input refused) or failing open'
       + ' (a wrong pass, a skipped check, lost or corrupted data, a security hole). An edge that only leaves today\'s behavior in place is a nit.'
-      + ' Report an important code defect only if it is reachable without contrived input. Never invent one.'
+      + ' Report an important code defect only if it is reachable without contrived input; input from an untrusted party'
+      + ' (a web request, a file or PR someone else wrote, an attacker) is never contrived. Never invent one.'
       + ' A finding a planning-docs, PR-description or repo-rules instruction asks for is not held to this bar.',
   ];
   const acs = numbered(input.acs);

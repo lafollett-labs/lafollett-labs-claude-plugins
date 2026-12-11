@@ -53,12 +53,10 @@ out="$(A '"tier":"STANDARD","effort":"huge"')"; code=$?
 exits "an unknown effort is refused" 2 "$code"
 out="$(A '"tier":"NONE"')"; code=$?
 exits "an unknown tier is refused" 2 "$code"
-check "max-findings is always sent, /code-review's own cap by default" "$(A '"tier":"STANDARD"')" \
-  'o.args.startsWith("high --max-findings default feat/LT-01-x — the repo is /repo (cd there; review git diff origin/main...HEAD there).")'
+check "max-findings is always sent, all by default" "$(A '"tier":"STANDARD"')" \
+  'o.args.startsWith("high --max-findings all feat/LT-01-x — the repo is /repo (cd there; review git diff origin/main...HEAD there).")'
 check "a numeric max-findings passes through" "$(A '"tier":"STANDARD","max_findings":7')" \
   'o.args.startsWith("high --max-findings 7 ")'
-check "max-findings all still passes through" "$(A '"tier":"STANDARD","max_findings":"all"')" \
-  'o.args.startsWith("high --max-findings all ")'
 for bad in '0' '"-3"' '"some"'; do
   out="$(A "\"tier\":\"STANDARD\",\"max_findings\":$bad")"; code=$?
   exits "max_findings $bad is refused" 2 "$code"
@@ -69,13 +67,13 @@ for bad in '"--fix"' '"a b"' '"x;rm"' '"$(id)"'; do
 done
 check "no target, no target token — the scope text carries what to review" \
   "$(args '{"tier":"STANDARD","root":"/repo","scope":"review only the staged changes"}')" \
-  'o.args.startsWith("high --max-findings default — the repo is /repo")'
+  'o.args.startsWith("high --max-findings all — the repo is /repo")'
 out="$(args '{"tier":"STANDARD","target":"x","root":"repo","scope":"s"}')"; code=$?
 exits "a relative root is refused" 2 "$code"
 check "--fix and --comment are sent only when asked, and --fix drops the no-edit line" \
   "[$(A '"tier":"STANDARD"'),$(A '"tier":"STANDARD","fix":true,"comment":true')]" \
   '!o[0].args.includes("--fix") && !o[0].args.includes("--comment") && o[0].args.includes("Do not edit files.")
-   && o[1].args.includes("--max-findings default --fix --comment feat/LT-01-x") && !o[1].args.includes("Do not edit files.")'
+   && o[1].args.includes("--max-findings all --fix --comment feat/LT-01-x") && !o[1].args.includes("Do not edit files.")'
 check "acceptance criteria ride in the args, numbered, one line each" \
   "$(A '"tier":"STANDARD","acs":["orders over $100 get 10% off","the discount\nnever exceeds $50"]')" \
   'o.args.includes("AC-1 orders over $100 get 10% off · AC-2 the discount never exceeds $50.") && o.args.includes("citing file:line")
@@ -119,6 +117,8 @@ check "a fix round states the bar once" "$(A '"tier":"STANDARD","fix_diff":"git 
   '(o.args.match(/important means reachable/g) || []).length === 1'
 check "the bar covers code defects, never what the planning, PR body or repo rules lines ask for" "$(A '"tier":"STANDARD"')" \
   'o.args.includes("For a code defect, important means") && o.args.includes("A finding a planning-docs, PR-description or repo-rules instruction asks for is not held to this bar")'
+check "untrusted input is never contrived, so a security hole stays important" "$(A '"tier":"STANDARD"')" \
+  'o.args.includes("input from an untrusted party") && o.args.includes("is never contrived")'
 check "accepted trade-offs ride in the args, blanks and trailing stops dropped, -- neutralized" "$(A '"tier":"STANDARD","accepted":["issue body is trusted."," ",null,"no --comment on drafts"]')" \
   'o.args.includes("never report them, even as a prior finding: issue body is trusted · no ‑‑comment on drafts.") && !o.args.includes("--comment")'
 check "no accepted trade-offs, no accepted line" "$(A '"tier":"STANDARD"')" '!o.args.includes("ACCEPTED")'
@@ -130,7 +130,7 @@ done
 check "every finding asks for a category from the ledger enum" "$(A '"tier":"STANDARD"')" \
   'o.args.includes("category is one of data-integrity|migration|auth|secrets|")'
 check "a gh PR number (an integer) is a valid target" "$(args '{"tier":"STANDARD","target":42,"root":"/repo","scope":"s"}')" \
-  'o.args.startsWith("high --max-findings default 42 ")'
+  'o.args.startsWith("high --max-findings all 42 ")'
 check "no acceptance criteria, no AC block and a bare array reply" "$(A '"tier":"STANDARD","acs":[]')" \
   '!o.args.includes("Acceptance criteria") && o.args.includes("as a JSON array of")'
 check "prior findings ride in the args with their ids, and the reply asks for prior_id" \

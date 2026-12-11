@@ -9,7 +9,7 @@ value(flag) = the token after flag in tokens, else null
 session.engine = value("--engine") or session.settings.review.engine or "native"     # native | pe; anything else: ❌ Error naming the flag and its values; STOP
 session.native = {
   effort:       value("--effort") or session.settings.review.effort,               # null → the tier picks it
-  max_findings: value("--max-findings") or session.settings.review.maxFindings or "default",
+  max_findings: value("--max-findings") or session.settings.review.maxFindings or "all",
   fix:          "--fix" in tokens,
   comment:      "--comment" in tokens,
   accepted:     the value after each "--accept" in tokens,                          # trade-offs the author chose; never re-raised

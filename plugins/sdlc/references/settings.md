@@ -14,7 +14,7 @@ Every sdlc skill reads one merged settings object, bound once per session by `lo
 {
   "pullRequest": { "reviewers": [], "draft": false },
   "slack": { "enabled": false, "channel": "" },
-  "review": { "engine": "native", "effort": "", "maxFindings": "default", "rulesFiles": [], "searchRoots": [], "modelByTier": true, "maxParallelPes": 2, "advisoryThreads": "resolve", "maxRounds": 8 },
+  "review": { "engine": "native", "effort": "", "maxFindings": "all", "rulesFiles": [], "searchRoots": [], "modelByTier": true, "maxParallelPes": 2, "advisoryThreads": "resolve", "maxRounds": 8 },
   "merge": { "extraChecks": [] }
 }
 ```
@@ -27,7 +27,7 @@ Every sdlc skill reads one merged settings object, bound once per session by `lo
 | `slack.channel` | string | the channel name (`#eng`) every Slack post goes to |
 | `review.engine` | string | `native` runs the built-in `/code-review`; `pe` (deprecated) dispatches the stack PEs (`--engine` overrides) |
 | `review.effort` | string | native `/code-review` level, `low` to `max`; empty → the review tier picks `medium`, `high` or `xhigh`, and `xhigh` when only epics, stories or ADRs changed (`--effort` overrides) |
-| `review.maxFindings` | string | native findings cap: `"default"` (/code-review's own), `"all"`, or a count as a string (`"10"`); `--max-findings` overrides |
+| `review.maxFindings` | string | native findings cap: `"all"` or a count as a string (`"10"`); `--max-findings` overrides |
 | `review.rulesFiles` | string[] | repo paths of rules the native review enforces (an ADR rules table, a domain guide), relative to `repo_root` |
 | `review.searchRoots` | string[] | sibling repo paths, relative to `repo_root`, that PEs may read below DEEP |
 | `review.modelByTier` | bool | run each PE on the model its review tier warrants |
