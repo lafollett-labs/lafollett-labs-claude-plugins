@@ -9,6 +9,16 @@ from the `changelog.d/` fragments: the heading is the marketplace version, and
 **Plugins** lists the plugin versions it bumped. Unreleased work lives in
 `changelog.d/`; never edit this file by hand.
 
+## [1.35.24] — 2026-12-11
+
+**Plugins:** sdlc 1.5.3
+
+### Changed
+- **sdlc** review's planning rubric is a closed checklist for the changed hunks of planning docs: contradictions with an epic rule, sibling story or accepted ADR; references to stories, files or decisions that do not exist; acceptance criteria that cannot be tested as written; and, for an ADR, a decision that does not follow from its problem or lacks alternatives or consequences (`sdlc`).
+
+### Fixed
+- **sdlc** review no longer treats a code PR as a planning PR because it ticked its story's checklist: a planning doc whose diff only ticks items or adds evidence notes gets no planning checklist, and the native engine raises effort to xhigh only when nothing but planning docs changed (`sdlc`).
+
 ## [1.35.23] — 2026-12-10
 
 **Plugins:** live-stock 0.5.0
