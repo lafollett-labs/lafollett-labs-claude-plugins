@@ -116,10 +116,12 @@ check "a deleted story is not a planning file" "$(classify "$R")" 'o.planning_fi
 R="$TMP/no-planning"; new_repo "$R"; put "$R" src/a.js 2; commit "$R"
 check "a code-only change has no planning_files" "$(classify "$R")" 'Array.isArray(o.planning_files) && o.planning_files.length === 0'
 check "a code-only change is not planning_only" "$(classify "$R")" 'o.planning_only === false'
-R="$TMP/docs-only"; new_repo "$R"; put "$R" docs/guide.md 3; put "$R" docs/epics/EP-01/LT-01.md 3; put "$R" notes.txt 2; commit "$R"
+R="$TMP/docs-only"; new_repo "$R"; put "$R" docs/guide.md 3; put "$R" docs/epics/EP-01/LT-01.md 3; put "$R" notes.rst 2; commit "$R"
 check "docs routed to the generic PE plus planning docs are docs_only" "$(classify "$R")" 'o.docs_only === true && o.planning_only === false'
 R="$TMP/docs-code"; new_repo "$R"; put "$R" docs/guide.md 3; put "$R" src/a.py 3; commit "$R"
 check "a doc beside code is not docs_only" "$(classify "$R")" 'o.docs_only === false'
+R="$TMP/docs-txt"; new_repo "$R"; put "$R" requirements.txt 2; commit "$R"
+check "a .txt manifest is not docs_only" "$(classify "$R")" 'o.docs_only === false'
 R="$TMP/docs-gov"; new_repo "$R"; put "$R" plugins/x/skills/y/SKILL.md 3; commit "$R"
 check "a governance doc a stack PE reviews is not docs_only" "$(classify "$R")" 'o.docs_only === false'
 R="$TMP/plan-state"; new_repo "$R"; put "$R" docs/epics/007-x/epic.md 3; put "$R" docs/epics/007-x/LT-01.md 3

@@ -18,7 +18,7 @@
  *   less those whose diff only ticks or unticks checklist items or appends or drops a trailing note on one
  *   ("- [x] item — evidence"; the note starts with a dash, colon, arrow, bracket, parenthesis or check mark).
  *   planning_only is true when every reviewed file is one of those paths or an epics/ .github-state.json.
- *   docs_only is true when every reviewed file is one of those, or a doc (.md, .mdx, .markdown, .rst, .adoc, .txt)
+ *   docs_only is true when every reviewed file is one of those, or a doc (.md, .markdown, .rst, .adoc)
  *   routed to pe-general-purpose: no stack PE reviews any of it.
  *   domain_pes is { pe: { kind: "domain", files } } for each domain PE whose globs match a changed file;
  *   those files keep their routing entry, and matched_pes holds both kinds.
@@ -78,7 +78,7 @@ const isNonCodeArtifact = anyOf(['*.postman_collection.json', '*.postman_environ
 // The native engine checks their changed hunks against a closed checklist; xhigh when nothing else changed.
 const PLANNING = [/(^|\/)(epics|architecture|adrs?|decisions)\/(.+\/)?[^/]+\.md$/i, /(^|\/)adr-[^/]*\.md$/i];
 const isPlanning = (f) => PLANNING.some((re) => re.test(f));
-const isDoc = anyOf(['*.md', '*.mdx', '*.markdown', '*.rst', '*.adoc', '*.txt']);
+const isDoc = anyOf(['*.md', '*.markdown', '*.rst', '*.adoc']);
 const isPlanningState = (f) => /(^|\/)epics\/(.+\/)?\.github-state\.json$/i.test(f); // sdlc:plan's issue map, committed beside the epic
 const CHECKLIST = /^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\](.*?)\s*$/;
 const NOTE = /^\s*(?:—|–|-{1,2}\s|->|→|:|\(|\[|✅|✔)/;

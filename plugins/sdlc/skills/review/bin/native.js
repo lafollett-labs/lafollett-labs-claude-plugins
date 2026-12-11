@@ -11,8 +11,9 @@
  * args   stdin: { tier, effort?, max_findings?, target?, root, scope, fix?, comment?, acs?: [string],
  *        prior?: [{ id, file, title }], planning_files?: [string], planning_only?: boolean, fix_diff?: string,
  *        rules_files?: [string], accepted?: [string], pr_body?: N }. accepted are trade-offs the author chose, never re-raised.
- *        pr_body (a docs-only change with open PR #N) has /code-review check each claim in that PR's description against
- *        the head, reporting each wrong one at file "PR body § <section>".
+ *        pr_body (a docs-only change with open, non-draft PR #N) has /code-review check each claim in that PR's
+ *        description against the head every round, fix rounds included, reporting each wrong one as important at
+ *        file "PR body § <section>".
  *        effort (low|medium|high|xhigh|max) wins over the tier map TRIVIAL→medium, STANDARD→high, DEEP→xhigh;
  *        planning_files (epics, stories, ADRs) add the closed planning checklist for their changed hunks, and raise
  *        the mapped level to xhigh only with planning_only (nothing but planning docs changed); ultra is
@@ -149,7 +150,8 @@ function buildArgs(input) {
     if (!/^[1-9][0-9]*$/.test(n)) throw new CliError(`pr_body must be a PR number, got "${input.pr_body}"`);
     parts.push(`PR BODY: this change is docs only. Read PR #${n}'s description (\`gh pr view ${n} --json body --jq .body\`) and check`
       + ' each claim in it against the head: path:line citations, summary and conflict claims, lists of defaults, and'
-      + ' acceptance-criteria evidence lines. Report each wrong claim as a finding with file "PR body § <its section heading>" and line 0.');
+      + ' acceptance-criteria evidence lines. This holds in full every round, fix rounds included. Report each wrong claim as an'
+      + ' important finding with file "PR body § <its section heading>" and line 0.');
   }
   const rules = (Array.isArray(input.rules_files) ? input.rules_files : []).map(oneLine).filter(Boolean);
   if (rules.length) {
