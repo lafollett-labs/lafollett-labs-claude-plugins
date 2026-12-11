@@ -546,6 +546,8 @@ g checkout -q -b merged "$HEAD" && g merge -q --no-edit "$NEWBASE" 2>/dev/null
 MERGED="$(g rev-parse HEAD)"
 g checkout -q -b changed "$REBASED" && printf 'a\nb\nc\nd\ne\nf\ng\nh\ni\n' > "$REPO/src/app.js" && g commit -qam "fix: one more line"
 CHANGED="$(g rev-parse HEAD)"
+g checkout -q -b spaced "$HEAD" && printf 'a\nb\nc\nd\ne\n  f\ng\nh\n' > "$REPO/src/app.js" && g commit -qam "style: indent"
+SPACED="$(g rev-parse HEAD)"
 g checkout -q feat/42-lock
 at_head() { view '.headRefOid = "'"$1"'"'; jq -n --arg h "$1" '{headRefOid: $h, url: "https://github.com/o/r/pull/7"}' > "$CASE/view-head.json"; }
 newcase; at_head "$REBASED"
@@ -558,6 +560,17 @@ check "gate1 keeps a lock across a merge of the newer base" 1 'c("gate1").ok && 
 newcase; at_head "$CHANGED"
 run gate2 --pr 7 --phase ready
 check "gate1 fails a rebase that also changed the PR's own code" 1 '!c("gate1").ok && /code changed since Gate 1 round 2/.test(c("gate1").detail)'
+newcase; at_head "$SPACED"
+run gate2 --pr 7 --phase ready
+check "gate1 fails a whitespace-only change to the PR's own code" 1 '!c("gate1").ok && /code changed since Gate 1 round 2/.test(c("gate1").detail)'
+run same-change --a "$REVIEWED" --b "$REBASED" --base refs/remotes/origin/main
+check "same-change: a rebased PR is the same change" 0 'o.same === true && o.how === "same change"'
+run same-change --a "$REVIEWED" --b "$HEAD" --base refs/remotes/origin/main
+check "same-change: a review-doc commit is the same code" 0 'o.same === true && o.how === "same code"'
+run same-change --a "$REVIEWED" --b "$CHANGED" --base refs/remotes/origin/main
+check "same-change: a changed patch is changed, exit 1" 1 'o.same === false && o.how === "changed"'
+run same-change --a "$REVIEWED" --b HEAD --base refs/remotes/origin/main
+check "same-change: a non-SHA is refused" 2 '/must be commit SHAs/.test(o.error)'
 g push -q -f origin "$BASE:main" 2>/dev/null
 
 echo

@@ -232,13 +232,14 @@ function sameCode(a, b, cwd) {
   return git(['diff', '--quiet', a, b, '--', '.', ':!docs/code-reviews/'], cwd).status === 0;
 }
 
-// The stable patch-id of x's own change: its diff from its merge-base with base, outside docs/code-reviews/.
+// The patch-id of x's own change: its raw diff (no textconv, full blob ids, binary included) from its merge-base with
+// base, outside docs/code-reviews/, whitespace kept (--verbatim; a git without it fails, which is a difference).
 function patchId(x, base, cwd) {
   const mb = git(['merge-base', x, base], cwd);
   if (mb.status !== 0) return null;
-  const diff = git(['diff', mb.stdout.trim(), x, '--', '.', ':!docs/code-reviews/'], cwd);
+  const diff = git(['diff', '--no-textconv', '--no-ext-diff', '--full-index', '--binary', mb.stdout.trim(), x, '--', '.', ':!docs/code-reviews/'], cwd);
   if (diff.status !== 0 || !diff.stdout) return null;
-  const r = spawnSync('git', ['patch-id', '--stable'], { cwd, input: diff.stdout, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 120000 });
+  const r = spawnSync('git', ['patch-id', '--verbatim'], { cwd, input: diff.stdout, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 120000 });
   return r.status === 0 ? r.stdout.split(/\s/)[0] || null : null;
 }
 

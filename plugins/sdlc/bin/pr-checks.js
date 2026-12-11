@@ -5,6 +5,9 @@
  * Usage (run inside a checkout of the repository, so gh resolves it):
  *   node pr-checks.js check --pr <N> --head <sha> [--settle <seconds>]
  *   node pr-checks.js gate2-context | gate2 | ready | merge-ready …      (Gate 2 and merge readiness: pr-gate.js)
+ *   node pr-checks.js same-change --a <sha> --b <sha> --base <ref>
+ *     Prints { same, how: "same code" | "same change" | "changed" } (lib.sameChange: no diff outside docs/code-reviews/,
+ *     or the same patch against <ref>); exit 0 when same, 1 when changed.
  *
  * Confirms --head is the PR's head (gh pr view <N> --json headRefOid), then reads the head's checks
  * (gh pr checks <N> --json name,workflow,state,bucket,link) and classifies them by gh's bucket:
@@ -228,7 +231,32 @@ function fromRuns(result, opts) {
   return none ? { ...result, reason: `${result.reason}; a workflow exists, and no run on the head failed or is waiting` } : result;
 }
 
+function sameChange(argv) {
+  const lib = require('./lib/github');
+  const opts = {};
+  for (let i = 0; i < argv.length; i += 2) {
+    if (!['--a', '--b', '--base'].includes(argv[i]) || argv[i + 1] === undefined) throw new ChecksError(`bad option "${argv[i]}"`);
+    opts[argv[i].slice(2)] = argv[i + 1];
+  }
+  if (!/^[0-9a-f]{7,40}$/i.test(opts.a || '') || !/^[0-9a-f]{7,40}$/i.test(opts.b || '')) throw new ChecksError('--a and --b must be commit SHAs');
+  if (!opts.base || opts.base.startsWith('-')) throw new ChecksError('--base must name a ref');
+  const how = lib.sameCode(opts.a, opts.b, process.cwd()) ? 'same code'
+    : lib.sameChange(opts.a, opts.b, opts.base, process.cwd()) ? 'same change' : 'changed';
+  return { same: how !== 'changed', how };
+}
+
 async function main() {
+  if (process.argv[2] === 'same-change') {
+    try {
+      const out = sameChange(process.argv.slice(3));
+      process.stdout.write(`${JSON.stringify(out)}\n`);
+      process.exit(out.same ? 0 : 1);
+    } catch (e) {
+      const message = e instanceof ChecksError ? e.message : `unexpected failure: ${e.message}`;
+      process.stdout.write(`${JSON.stringify({ error: message })}\n`);
+      process.exit(2);
+    }
+  }
   const gate = require('./pr-gate');
   if (gate.COMMANDS.includes(process.argv[2])) return gate.main(process.argv[2], process.argv.slice(3));
   try {

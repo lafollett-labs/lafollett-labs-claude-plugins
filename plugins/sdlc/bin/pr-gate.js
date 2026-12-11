@@ -20,8 +20,8 @@
  *   gate1       the newest Gate 1 round (each docs/code-reviews/*-code-review.md the PR changes, merged by round
  *               number with the PR's sdlc:review-round records, which win; with no doc, the records alone) is LOCKED
  *               or OVERRIDDEN, and the change is the same as at its reviewed SHA: no git diff outside docs/code-reviews/,
- *               or the same `git patch-id --stable` of each one's diff from its merge-base with the base (a rebase or
- *               base merge that left the PR's own change alone)
+ *               or the same `git patch-id --verbatim` of each one's raw diff from its merge-base with the base
+ *               (a rebase or base merge that left the PR's own change alone)
  *   criteria    every criterion line (pr-body.js format) anywhere in the body is ticked with path:line evidence or
  *               deferred to an issue or story code; a checkbox line in the criteria region that is not one fails
  *   citations   every cited path:line exists at the head
