@@ -237,8 +237,10 @@ function sameCode(a, b, cwd) {
 function patchId(x, base, cwd) {
   const mb = git(['merge-base', x, base], cwd);
   if (mb.status !== 0) return null;
-  const diff = git(['diff', '--no-textconv', '--no-ext-diff', '--full-index', '--binary', mb.stdout.trim(), x, '--', '.', ':!docs/code-reviews/'], cwd);
-  if (diff.status !== 0 || !diff.stdout) return null;
+  // Raw bytes end to end: decoding a non-UTF-8 diff would make different edits hash alike.
+  const diff = spawnSync('git', ['diff', '--no-color', '--no-textconv', '--no-ext-diff', '--full-index', '--binary', mb.stdout.trim(), x,
+    '--', '.', ':!docs/code-reviews/'], { cwd, maxBuffer: 64 * 1024 * 1024, timeout: 120000 });
+  if (diff.status !== 0 || !diff.stdout || !diff.stdout.length) return null;
   const r = spawnSync('git', ['patch-id', '--verbatim'], { cwd, input: diff.stdout, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 120000 });
   return r.status === 0 ? r.stdout.split(/\s/)[0] || null : null;
 }

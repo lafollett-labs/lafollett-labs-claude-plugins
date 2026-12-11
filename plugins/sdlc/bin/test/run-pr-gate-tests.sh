@@ -571,6 +571,13 @@ run same-change --a "$REVIEWED" --b "$CHANGED" --base refs/remotes/origin/main
 check "same-change: a changed patch is changed, exit 1" 1 'o.same === false && o.how === "changed"'
 run same-change --a "$REVIEWED" --b HEAD --base refs/remotes/origin/main
 check "same-change: a non-SHA is refused" 2 '/must be commit SHAs/.test(o.error)'
+run same-change --a "$REVIEWED" --b "$REBASED" --base refs/remotes/origin/nope
+check "same-change: a base that does not resolve is an error, not a change" 2 '/does not resolve/.test(o.error)'
+g checkout -q -b latin "$REVIEWED" && printf 'caf\351\n' > "$REPO/src/l1.txt" && g add -A && g commit -qm "feat: l1" && L1="$(g rev-parse HEAD)"
+g checkout -q -b latin2 "$REVIEWED" && printf 'caf\350\n' > "$REPO/src/l1.txt" && g add -A && g commit -qm "feat: l1" && L2="$(g rev-parse HEAD)"
+g checkout -q feat/42-lock
+run same-change --a "$L1" --b "$L2" --base refs/remotes/origin/main
+check "same-change: two different non-UTF-8 edits are a change" 1 'o.same === false'
 g push -q -f origin "$BASE:main" 2>/dev/null
 
 echo

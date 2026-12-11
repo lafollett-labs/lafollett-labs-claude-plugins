@@ -7,7 +7,8 @@
  *   node pr-checks.js gate2-context | gate2 | ready | merge-ready …      (Gate 2 and merge readiness: pr-gate.js)
  *   node pr-checks.js same-change --a <sha> --b <sha> --base <ref>
  *     Prints { same, how: "same code" | "same change" | "changed" } (lib.sameChange: no diff outside docs/code-reviews/,
- *     or the same patch against <ref>); exit 0 when same, 1 when changed.
+ *     or the same patch against <ref>), run from the repository's top level; exit 0 when same, 1 when changed, 2 when a
+ *     SHA or the ref does not resolve or git has no `patch-id --verbatim` (2.39+).
  *
  * Confirms --head is the PR's head (gh pr view <N> --json headRefOid), then reads the head's checks
  * (gh pr checks <N> --json name,workflow,state,bucket,link) and classifies them by gh's bucket:
@@ -240,8 +241,14 @@ function sameChange(argv) {
   }
   if (!/^[0-9a-f]{7,40}$/i.test(opts.a || '') || !/^[0-9a-f]{7,40}$/i.test(opts.b || '')) throw new ChecksError('--a and --b must be commit SHAs');
   if (!opts.base || opts.base.startsWith('-')) throw new ChecksError('--base must name a ref');
-  const how = lib.sameCode(opts.a, opts.b, process.cwd()) ? 'same code'
-    : lib.sameChange(opts.a, opts.b, opts.base, process.cwd()) ? 'same change' : 'changed';
+  const top = lib.git(['rev-parse', '--show-toplevel'], process.cwd());
+  if (top.status !== 0) throw new ChecksError('not inside a git repository');
+  const cwd = top.stdout.trim();
+  for (const ref of [opts.a, opts.b, opts.base]) {
+    if (lib.git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], cwd).status !== 0) throw new ChecksError(`${ref} does not resolve to a commit here`);
+  }
+  if (spawnSync('git', ['patch-id', '--verbatim'], { cwd, input: '' }).status !== 0) throw new ChecksError('git has no patch-id --verbatim (needs 2.39+)');
+  const how = lib.sameCode(opts.a, opts.b, cwd) ? 'same code' : lib.sameChange(opts.a, opts.b, opts.base, cwd) ? 'same change' : 'changed';
   return { same: how !== 'changed', how };
 }
 
