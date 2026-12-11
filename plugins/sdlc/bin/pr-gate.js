@@ -45,10 +45,13 @@
  *   verified: [key] }. key reuses a finding gate2-context listed under prior (the newest gate2 record's judgment
  *   findings, plus gate2's open judgment threads); verified names prior keys the judge confirmed fixed. A prior key
  *   neither re-reported nor verified is carried forward as a finding. Posts ONE COMMENT review at the head: a PASS/FAIL
- *   table ending in <!-- sdlc:gate2 {v, run, phase, result, head, tree, body_sha, story, judged, checks, findings} -->,
+ *   table ending in <!-- sdlc:gate2 {v, run, phase, result, head, tree, body_sha, body_lines, story, judged, checks, findings} -->,
  *   and a thread per finding on a diff line (pr-threads.js syncThreads, source gate2; script findings resolve once
  *   absent, judgment findings only when verified). PASS = every check ok and no judgment finding.
  * A PASS binds to (tree, body_sha): the head's tree SHA and the sha256 of the PR body. A change to either makes it stale.
+ * gate2-context scope: "full" on a first run, or when the head's tree differs from the newest judged record's; else
+ *   "changes": the judge reads only prior and body_changes ("n: text", each non-blank body line added or changed since
+ *   that run, matched against the record's body_lines: a 12-hex sha256 per non-blank line, kept up to 1000 lines).
  * ready: gh pr ready, only when the newest gate2 record is a judged PASS bound to the current tree and body.
  * Exit codes: 0 PASS / ready; 1 FAIL / not ready (JSON as usual); 2 error, { error } on stdout.
  * merge-ready: OPEN, not a draft, mergeStateStatus CLEAN, the newest gate2 record a judged PASS bound to the current
@@ -78,6 +81,7 @@ const REVIEW_DOC = /^docs\/code-reviews\/[^/]+-code-review\.md$/;
 const NO_CHECKS = /no (required )?checks reported/i;
 const VIEW = 'number,url,state,isDraft,headRefOid,headRefName,baseRefName,mergeStateStatus,title,body';
 const CONTEXT_LINES = 3;
+const BODY_LINES_CAP = 1000;
 const oneLine = (s) => String(s ?? '').replace(/\s*\r?\n\s*/g, ' ').trim();
 const short = (sha) => String(sha || '').slice(0, 8);
 const digest = (s) => crypto.createHash('sha256').update(s).digest('hex');
@@ -462,6 +466,28 @@ function storyCheck(s) {
   return { name: 'story', ok: false, detail: s.error, findings: [{ key: 'script:story', title: 'No story to judge the PR against', detail: s.error }] };
 }
 
+// The PR body's non-blank lines as [n, text], trailing whitespace dropped; a gate2 record keeps a hash of each text.
+const bodyLines = (body) => String(body || '').split('\n').map((l, i) => [i + 1, l.trimEnd()]).filter(([, l]) => l.trim());
+const lineKey = (l) => digest(l).slice(0, 12);
+const lineKeys = (body) => {
+  const lines = bodyLines(body);
+  return lines.length <= BODY_LINES_CAP ? lines.map(([, l]) => lineKey(l)) : null;
+};
+
+// Full on a first run or a changed tree; else only the body lines added or changed since the newest judged run.
+function judgeScope(ctx) {
+  const last = lib.records(ctx.pr, 'gate2', { cwd: ctx.root }).filter((r) => r && r.judged === true).at(-1);
+  if (!last || last.tree !== ctx.tree || !Array.isArray(last.body_lines)) return { scope: 'full', since_run: null, body_changes: null };
+  const pool = new Map();
+  for (const k of last.body_lines) pool.set(k, (pool.get(k) || 0) + 1);
+  const body_changes = bodyLines(ctx.body).filter(([, l]) => {
+    const n = pool.get(lineKey(l)) || 0;
+    if (n) pool.set(lineKey(l), n - 1);
+    return !n;
+  }).map(([n, l]) => `${n}: ${l}`);
+  return { scope: 'changes', since_run: last.run ?? null, body_changes };
+}
+
 function context(opts) {
   const ctx = load(opts.pr);
   const s = story(ctx, opts);
@@ -482,7 +508,7 @@ function context(opts) {
     pr: ctx.pr, url: ctx.view.url, title: ctx.view.title, head: ctx.head, tree: ctx.tree, body_sha: digest(ctx.body), base: ctx.base, base_ref: ctx.baseRef,
     story: s.story, story_error: s.error, story_skipped: Boolean(s.skipped), body: ctx.body, criteria, cited,
     files: ctx.changed, commits: git(['log', '--no-merges', '--format=%s', `${ctx.baseRef}..${ctx.head}`], ctx.root).split('\n').filter(Boolean),
-    prior: priorJudgment(ctx),
+    prior: priorJudgment(ctx), ...judgeScope(ctx),
   };
 }
 
@@ -530,7 +556,7 @@ function gate2(opts, stdin) {
     ...out.checks.map((c) => `| ${c.name} | ${MARK(c.ok)} | ${oneLine(c.detail).replace(/\|/g, '\\|')} |`),
     `| judgment | ${MARK(!found.length)} | ${found.length ? `${found.length} finding(s)` : 'evidence, story and claims agree'} |`];
   const heading = [`### sdlc Gate 2 (${opts.phase}): ${result === 'PASS' ? '✅ PASS' : '❌ FAIL'}`, '', `**Head:** \`${ctx.head}\``, '', ...table].join('\n');
-  const record = { v: 1, run, phase: opts.phase, result, head: ctx.head, tree: ctx.tree, body_sha: digest(ctx.body),
+  const record = { v: 1, run, phase: opts.phase, result, head: ctx.head, tree: ctx.tree, body_sha: digest(ctx.body), body_lines: lineKeys(ctx.body),
     story: s.skipped ? 'none' : s.story ? s.story.source : null, judged: true, checks: out.checks,
     findings: out.findings.map((f) => ({ ...f, thread_run: threadRun.get(f.key) ?? run })) };   // the run of the thread carrying it
   const threads = syncThreads({ pr: ctx.pr, head: ctx.head, advisory: 'open' },

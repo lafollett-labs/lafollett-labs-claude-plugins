@@ -18,9 +18,12 @@ run_gate2(pr, phase):
   if ec != 0: ❌ Error — Gate 2 context: {ctx.error}; return "error"
   if ctx.story is null and not ctx.story_skipped:
     ❌ Error — {ctx.story_error}; re-run /sdlc:pull-request gate2 {pr} --issue N | --story PATH | --no-story; return "error"
-  reply = Agent(subagent_type "general-purpose", description "Gate 2 judgment", prompt = JUDGE with {ctx as JSON})
-  judgment = the last ```json block of reply
-  if it is missing or not JSON: ❌ Error — the Gate 2 judgment pass returned no JSON; return "error"
+  if ctx.scope == "changes" and not ctx.body_changes and not ctx.prior:
+    judgment = {"findings": [], "verified": []}           # nothing changed since a clean judged run: script checks only
+  else:
+    reply = Agent(subagent_type "general-purpose", description "Gate 2 judgment", prompt = JUDGE with {ctx as JSON})
+    judgment = the last ```json block of reply
+    if it is missing or not JSON: ❌ Error — the Gate 2 judgment pass returned no JSON; return "error"
   (g, ec) = GATE gate2 --pr {pr} --phase {phase} --post --tree {ctx.tree} --body-sha {ctx.body_sha} {story_flag} <<'JUDGMENT'
   {judgment}
   JUDGMENT
@@ -39,6 +42,7 @@ The JSON below holds: story (the FULL issue or story file: criteria, scope, out 
 description), criteria and cited (each criterion's evidence lines at the head), files, commits, and prior (Gate 2 findings
 still open). story is null under --no-story: judge the body against the diff only. You may run
 `git diff {ctx.base_ref}...{ctx.head}` and `git show {ctx.head}:<path>`.
+SCOPE: {"full: judge the whole PR" if ctx.scope == "full" else "changes: the code is unchanged since Gate 2 run {ctx.since_run}; judge ONLY the prior findings and the body lines in body_changes (line: text), and report nothing else"}.
 Report only:
   evidence  a criterion's cited lines do not prove it
   drift     a requirement dropped, narrowed or reinterpreted; a deferral that quietly drops required behaviour; scope beyond the story;

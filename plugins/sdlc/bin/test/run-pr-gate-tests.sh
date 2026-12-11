@@ -432,6 +432,36 @@ printf '# LT-02 Lock\n\n## Scope\n- lock\n' > "$CASE/story.md"
 run gate2-context --pr 7 --story "../case$N/story.md"
 check "gate2-context reads a story file from the checkout with --story" 0 '/## Scope/.test(o.story.body) && o.story_error === null'
 
+# --- gate2-context scope: a re-run on the same code judges only what changed --------------------------------------
+keys() { node -e 'const c = require("crypto"); process.stdout.write(JSON.stringify(require(process.argv[1]).body.split("\n").map((l) => l.trimEnd()).filter((l) => l.trim()).map((l) => c.createHash("sha256").update(l).digest("hex").slice(0, 12))))' "$CASE/view.json"; }
+judged() { # judged <tree> <body_lines json|null> — a judged gate2 record
+  rec 9 gate2 "{\"v\":1,\"run\":1,\"phase\":\"ready\",\"result\":\"PASS\",\"judged\":true,\"head\":\"$HEAD\",\"tree\":\"$1\",\"body_sha\":\"$(bodysha)\",\"body_lines\":$2}"
+}
+newcase
+run gate2-context --pr 7
+check "a first run is judged in full" 0 'o.scope === "full" && o.body_changes === null && o.since_run === null'
+newcase
+printf '[%s,%s]' "$(locked)" "$(judged "$(g rev-parse "$HEAD^{tree}")" "$(keys)")" > "$CASE/reviews.json"
+run gate2-context --pr 7
+check "the same tree and body: scope changes with nothing to judge" 0 'o.scope === "changes" && o.since_run === 1 && Array.isArray(o.body_changes) && !o.body_changes.length'
+with_body "$(good_body | sed 's/^- Lock the account after five failed attempts/- Lock the account after three failed attempts/')
+- Adds a lockout banner"
+run gate2-context --pr 7
+check "the same tree, an edited body: only the added or changed lines, numbered" 0 \
+  'o.scope === "changes" && o.body_changes.length === 2 && /^\d+: - Lock the account after three failed attempts$/.test(o.body_changes[0]) && /: - Adds a lockout banner$/.test(o.body_changes[1])'
+newcase
+printf '[%s,%s]' "$(locked)" "$(judged "$(g rev-parse "$BASE^{tree}")" "$(keys)")" > "$CASE/reviews.json"
+run gate2-context --pr 7
+check "a changed tree is judged in full" 0 'o.scope === "full" && o.body_changes === null'
+newcase
+printf '[%s,%s]' "$(locked)" "$(judged "$(g rev-parse "$HEAD^{tree}")" null)" > "$CASE/reviews.json"
+run gate2-context --pr 7
+check "a record without body_lines (an older sdlc) is judged in full" 0 'o.scope === "full"'
+newcase
+post <<< '{"findings": [], "verified": []}'
+posted "the gate2 record keeps a hash of each non-blank body line" \
+  'JSON.parse(/<!-- sdlc:gate2 (\{[\s\S]*?\}) -->/.exec(p.body)[1]).body_lines.join() === '"'$(keys | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0, "utf8")).join())')'"
+
 # --- ready ------------------------------------------------------------------------------------------------------
 pass_rec() { # pass_rec [result] [head] — bound to that head's tree and the case's current body
   local h="${2:-$HEAD}" bs
