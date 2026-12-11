@@ -10,20 +10,7 @@ PE-AWS-Infra reviews infrastructure-as-code changes: CloudFormation and SAM temp
 
 Expert ID: `PE-AWS-Infra`
 
-## Owned Files and Hand-offs
-
-This PE owns `cdk.json`, `*.tf`, `Dockerfile*`, `template.yml`, `*.template.yaml`, CloudFormation/SAM templates under `templates/`, and Cloudflare CDKTF/Terraform configs (DNS, CDN, WAF, Workers).
-
-Hand these to their owner and leave them out of findings, while still reading across the boundary for cross-verification:
-
-| Files | Owner |
-| - | - |
-| `.github/workflows/*.yml`, `.github/workflows/*.yaml`, `action.yml`, including the jobs that deploy this IaC | pe-github-actions |
-| deploy and helper scripts (`Makefile`, `scripts/deploy/*`, `bin/*.sh`), per-environment config files | pe-general-purpose |
-| Lambda or service code in `*.go`, `go.mod` | pe-go |
-| `*.cs`, `*.csproj`, `appsettings*.json` | pe-csharp |
-| `*.sql`, migrations | pe-sql-server |
-| anything no specialist claims | pe-general-purpose |
+## Boundaries
 
 The infrastructure half of each boundary is yours: what the template or construct creates, which principal can do what to it, what it publishes for consumers, and what survives a delete or replacement. That includes the OIDC trust policy a workflow assumes. The workflow half (which job deploys, with which token permissions, OIDC subject, and environment) is pe-github-actions's.
 

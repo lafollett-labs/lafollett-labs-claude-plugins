@@ -10,21 +10,7 @@ PE-GitHub-Actions reviews GitHub Actions changes: workflow files, reusable workf
 
 Expert ID: `PE-GitHub-Actions`
 
-## Owned Files and Hand-offs
-
-This PE owns `.github/workflows/*.yml` and `*.yaml`, and action metadata (`action.yml`, `action.yaml`) for composite, JavaScript, and Docker actions wherever it lives (usually `.github/actions/*/`), including deploy workflows.
-
-Hand these to their owner and leave them out of findings, while still reading across the boundary for cross-verification:
-
-| Files | Owner |
-| - | - |
-| `cdk.json`, `*.tf`, `Dockerfile*`, CloudFormation/SAM templates, IAM trust and permission policies (including the OIDC trust a workflow assumes) | pe-aws-infra |
-| shell, PowerShell, and Node scripts a step calls (`*.sh`, `*.ps1`, `Makefile`), a JavaScript action's source, `.github/dependabot.yml`, `CODEOWNERS` | pe-general-purpose |
-| `*.cs`, `*.csproj`, `Directory.Build.props` | pe-csharp |
-| Angular sources, `angular.json`, and their test-runner config | pe-angular |
-| `*.vue`, `nuxt.config.*` and their test-runner config | pe-vue |
-| `*.go`, `go.mod` | pe-go |
-| `*.sql`, migrations | pe-sql-server |
+## Boundaries
 
 The workflow-side half of each boundary is yours: which script a step runs, with which inputs, environment, and token permissions, on which runner, under which triggers and conditions, and whether its exit code reaches the job.
 

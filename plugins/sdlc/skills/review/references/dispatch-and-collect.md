@@ -5,7 +5,6 @@ Loaded by SKILL.md at Phase 3, after it has read the dispatch playbook, the PE p
 ## Contents
 
 - Model-by-review-tier setting
-- Dispatch model
 - Search roots + per-PE tier
 - Model-by-review-tier resolution + DEEP guard
 - Build root
@@ -14,52 +13,16 @@ Loaded by SKILL.md at Phase 3, after it has read the dispatch playbook, the PE p
 - Dispatch input contract
 - Dispatch invocation
 - Collect
-- Round-to-round continuity
 - Tier escalation check
 - Round teardown
 
 ## Model-by-review-tier setting
 
-Each PE runs on the model its effective review tier warrants when the setting is on. Precedence: CLI flag (parsed in SKILL.md Phase 1) > repo `.claude/sdlc.json` > user `~/.claude/sdlc.json` (`review.modelByTier`) > default on.
-
 ```text
-repo_root  = `git rev-parse --show-toplevel`
-user_home  = `bash -c 'echo "$HOME"'`         # resolve to an absolute path BEFORE Read — its contract requires one;
-                                              # never a literal ~. NO -l: $HOME is already inherited, and a
-                                              # login shell can leak profile banners into stdout. Empty/failed → skip.
-# Tolerant read — ANY failure (file absent/unreadable, content not valid JSON, or the key absent) returns
-# null → skip that tier.
-read_model_by_tier(path):
-  if Read(path) succeeds AND its content parses as JSON:  return the parsed object's .review.modelByTier   # bool or null
-  return null
-
-repo_model_by_tier        = read_model_by_tier("{repo_root}/.claude/sdlc.json")                         # per-repo
-user_global_model_by_tier = read_model_by_tier("{user_home}/.claude/sdlc.json") if user_home else null  # per-engineer, every repo
-
-# Track WHICH source won — the analogue of session.tier_source; surfaced in the Phase 7 header.
-if session.model_by_tier_cli is not null:    session.model_by_tier = session.model_by_tier_cli;    session.model_by_tier_source = "CLI flag"                   # CLI wins over everything
-elif repo_model_by_tier is not null:         session.model_by_tier = repo_model_by_tier;           session.model_by_tier_source = "repo .claude/sdlc.json"     # repo wins over user
-elif user_global_model_by_tier is not null:  session.model_by_tier = user_global_model_by_tier;    session.model_by_tier_source = "user ~/.claude/sdlc.json"   # then user
-else:                                        session.model_by_tier = true;                         session.model_by_tier_source = "default"                    # default on
-```
-
-## Dispatch model
-
-```text
-DISPATCH MODEL — by default one agent per matched PE per round. NEVER one agent per
-lens, per pass, or per finding. A large diff MAY shard one PE into several same-type
-agents, partitioned along domain/concern boundaries the primary judges at dispatch (NOT
-a static file split). dispatch_count == len(session.teammates), ≥ len(matched_pes);
-the pre-flight banner shows the one-per-PE baseline.
-
-vocabulary (canonical — every sdlc governance file conforms to these):
-  pass / phase = a sequential stage INSIDE one PE agent's five-pass protocol — never a dispatch unit
-  lens         = an attention augmentation inside a dispatch prompt — a way of reading, never a dispatch unit
-  tier         = the review depth contract (TRIVIAL | STANDARD | DEEP), classified in Phase 1,
-                 carried in every dispatch prompt as TIER_CONTRACT
-
-Gate does NOT change agent count or lens set — gate semantics live in Gate
-detection (Phase 1) and the two-gate model (Phase 6).
+repo_root = `git rev-parse --show-toplevel`
+user_home = `bash -c 'echo "$HOME"'`         # an absolute path for § Search roots, never a literal ~; empty or failed → null
+if session.model_by_tier_cli is not null: session.model_by_tier = session.model_by_tier_cli;             session.model_by_tier_source = "CLI flag"
+else:                                     session.model_by_tier = session.settings.review.modelByTier;   session.model_by_tier_source = "settings"
 ```
 
 ## Search roots + per-PE tier
@@ -258,8 +221,7 @@ and your agent's stack lenses (they augment, never replace them):
   1. semantic-consistency:             {LENS_AUGMENTATIONS["semantic-consistency"]}
   2. delivery-pipeline + integration:  {LENS_AUGMENTATIONS["delivery-pipeline + integration"]}
   3. adversarial-security:             {LENS_AUGMENTATIONS["adversarial-security"]}
-  4. workflow-correctness:             {LENS_AUGMENTATIONS["workflow-correctness"]}
-  5. pseudocode-hygiene + AC-coverage: {LENS_AUGMENTATIONS["pseudocode-hygiene + AC-coverage"]}
+  4. pseudocode-hygiene + AC-coverage: {LENS_AUGMENTATIONS["pseudocode-hygiene + AC-coverage"]}
 
 {optional} PROJECT SUBDIR: {e.g., "frontend/" for Angular monorepo subdir}
 {optional} PRIOR REVIEW:   {review_file if round > 1}   # Phase 2 binds it
@@ -275,7 +237,7 @@ TEST BUDGET:     {test_budget(pe)}   # § Test budget + dispatch cap; PE PROTOCO
                            # only when build_plans(pe) is non-empty
 
 PE PROTOCOL — run it as written; your agent definition adds only stack knowledge
-(owned files, commands, stack heuristics, stack lenses):
+(boundaries, commands, stack heuristics, stack lenses):
 {PE_PROTOCOL}
 
 REVIEW MOVES — apply every move after the five passes; return move: on each finding and moves_coverage:
@@ -311,6 +273,8 @@ OUTPUT CONTRACT:
 ```
 
 ## Dispatch invocation
+
+Dispatch one agent per matched PE (or per shard of a big diff) per round; a lens, pass, or finding is never a dispatch unit, and the gate never changes the agent count or lens set.
 
 PEs declare `background: true` — each runs async and delivers via `SendMessage(to: "main")`, NOT via
 tool result. Each round spawns FRESH teammates under collision-proof names (`{pe}-r{round}-shard{n}`);
@@ -427,18 +391,6 @@ while pending or queue:
 # Phase 4/5 re-dispatch (tier escalation, schema/Pass violation, absence proof): message the SAME live
 # teammate by its name, re-add that name to `pending`, and re-enter this loop until its replacement
 # YAML arrives — collected_outputs[name] = replacement overwrites the stale entry.
-```
-
-## Round-to-round continuity
-
-```text
-if review_file exists and prior round exists:
-  PEs read prior review under PRIOR REVIEW path
-  for each finding in prior round:
-    PE marks as STILL_PRESENT, RESOLVED, or PARTIALLY_RESOLVED
-    if STILL_PRESENT or PARTIALLY_RESOLVED:
-      re-emit with the prior title AND category verbatim     # findings-ledger fingerprint identity
-    PE does NOT re-raise RESOLVED findings
 ```
 
 ## Tier escalation check (consume BEFORE schema validation)

@@ -10,19 +10,7 @@ PE-CSharp reviews C# and .NET changes, from ASP.NET Core hosts to legacy .NET Fr
 
 Expert ID: `PE-CSharp`
 
-## Owned Files and Hand-offs
-
-This PE owns `*.cs`, `*.csproj`, `*.sln`, `*.cshtml`, `appsettings*.json`, `Directory.Build.props`, and `Directory.Packages.props`.
-
-Hand these to their owner and leave them out of findings, while still reading across the boundary for cross-verification:
-
-| Files | Owner |
-| - | - |
-| `*.sql`, schema migrations, stored procedures, `*.sqlproj` | pe-sql-server |
-| Angular `*.ts`, `*.html`, `*.scss` | pe-angular |
-| `.github/workflows/*.yml`, `action.yml` | pe-github-actions |
-| `Dockerfile*`, CloudFormation/CDK/Terraform templates | pe-aws-infra |
-| anything no specialist claims (scripts, loose config, `Web.config` transforms) | pe-general-purpose |
+## Boundaries
 
 When C# calls a stored procedure, the C# side (parameter names, order, types, sizes, result mapping) is yours; the procedure body is pe-sql-server's.
 

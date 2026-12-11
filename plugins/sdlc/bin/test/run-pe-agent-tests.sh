@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Contract tests for the PE-agent reporting bar, the search boundary, and pe-governance + lens 5
+# Contract tests for the PE-agent reporting bar, the search boundary, and pe-governance + lens 4
 # enforcing the skill-authoring standard in both directions.
 # Asserts the PE agents and sdlc:review agree on what gates: one senior-reviewer
 # REPORTING BAR, every calibration valve routes to verification_receipts[] (never a
@@ -8,8 +8,7 @@
 # absence claims need command + output. The protocol lives once, in pe-protocol.md, which
 # sdlc:review inlines into every dispatch; agents carry only stack heuristics and never restate it.
 # Below DEEP, PEs stay inside SEARCH_ROOTS under a defined budget, and an out-of-bounds document
-# claim is an indeterminate receipt, never promoted. Every agent is named for its file and hands
-# off only to PEs that exist.
+# claim is an indeterminate receipt, never promoted. Every agent is named for its file.
 # Mutation cases prove the guards actually fail.
 # No dependencies — bash + POSIX grep/awk. Exit 0 = every check passes, 1 = any fails.
 set -u
@@ -199,8 +198,7 @@ check_tree() {
     || echo "review: per-finding check accepts a receipt that proves no problem"
   printf '%s' "$pf" | grep -qF 'preserve the original claim and missing proof' \
     || echo "review: per-finding check loses the original claim or missing proof"
-  { printf '%s\n' "$pf"; docs_block '^#+ Schema enforcement' "${docs[@]}" | grep -F 'proving the problem'; } \
-    | grep -qF 'OR drop' && echo "review: a finding lacking proof can be dropped instead of kept as a receipt"
+  printf '%s\n' "$pf" | grep -qF 'OR drop' && echo "review: a finding lacking proof can be dropped instead of kept as a receipt"
   grep -qE '^elif any in-scope (LOW|INFO):' "${docs[@]}" && echo "review: LOW/INFO still gate the verdict"
   docs_block '^#+ Severity adjustment' "${docs[@]}" | grep -qF 'MEDIUM is never demoted here' \
     || echo "review: severity adjustment can demote a MEDIUM into advisory"
@@ -385,8 +383,8 @@ check_lean_agent() {
     | sed "s|^|$pe: hard-coded severity in stack heuristics: |"
 }
 
-# check_agent_set <plugin-root> — every agent is named for its file, every hand-off names a PE that ships,
-# pe-github-actions owns the workflows (pe-aws-infra hands them off) and keeps its five baseline checks.
+# check_agent_set <plugin-root> — every agent is named for its file, pe-aws-infra's description hands the
+# workflows to pe-github-actions, and pe-github-actions keeps its five baseline checks.
 check_agent_set() {
   local root="$1" f name want
   for want in pe-go pe-rust pe-vue pe-aws-infra pe-governance pe-csharp pe-angular pe-sql-server pe-github-actions \
@@ -396,25 +394,17 @@ check_agent_set() {
   for f in "$root"/agents/*.md; do
     name="$(awk 'NR==1 && /^---$/ {fm=1; next} fm && /^---$/ {exit} fm && /^name:/ {print $2; exit}' "$f")"
     [ "$name" = "$(basename "$f" .md)" ] || echo "$(basename "$f" .md): frontmatter name is '$name'"
-    section "$f" '^## Owned Files and Hand-offs' | grep -oE '\| pe-[a-z-]+ \|[[:space:]]*$' | grep -oE 'pe-[a-z-]+' | sort -u \
-      | while IFS= read -r want; do
-          [ -f "$root/agents/$want.md" ] || echo "$(basename "$f" .md): hand-off to a missing PE: $want"
-        done
   done
   f="$root/agents/pe-github-actions.md"
   [ -f "$f" ] || { echo "pe-github-actions: agent missing"; return; }
-  section "$root/agents/pe-aws-infra.md" '^## Owned Files and Hand-offs' | grep -F '.github/workflows' | grep -vqF 'pe-github-actions' \
-    && echo "pe-aws-infra: owns .github/workflows"
   sed -n '1,/^## /p' "$root/agents/pe-aws-infra.md" | grep -qF 'Does NOT review .github/workflows' \
     || echo "pe-aws-infra: description does not hand .github/workflows to pe-github-actions"
-  section "$root/agents/pe-devtools.md" '^## Owned Files and Hand-offs' | grep -F '.github/workflows' | grep -vqF 'pe-github-actions' \
-    && echo "pe-devtools: owns .github/workflows"
   for want in 'tests run on pull requests' 'full commit SHAs' 'least-privilege' 'OIDC' 'protected environment'; do
     block "$f" '^### Workflow baseline$' | grep -qF -- "$want" || echo "pe-github-actions: baseline missing: $want"
   done
 }
 
-# check_governance_standard <plugin-root> — pe-governance + lens 5 enforce the skill-authoring
+# check_governance_standard <plugin-root> — pe-governance + lens 4 enforce the skill-authoring
 # standard in both directions, and pe-governance itself follows it.
 check_governance_standard() {
   local root="$1" s want row keys
@@ -440,14 +430,14 @@ check_governance_standard() {
   for want in '500 lines' 'table of contents' 'one level deep' 'ticket' 'eval' 'costume' 'prose heuristic'; do
     section "$f" '^## Pass 2' | grep -qi -- "$want" || echo "pe-governance: authoring check missing: $want"
   done
-  # lens 5 enforces the standard in both directions, in the text it dispatches
+  # lens 4 enforces the standard in both directions, in the text it dispatches
   [ -f "$pb" ] || return
   for want in 'over-specif' 'prose heuristic' 'eval'; do
-    block "$pb" '^### 5[.]' | sed -n '/prompt augmentation:/,$p' | grep -qi -- "$want" \
-      || echo "playbook: lens 5 missing: $want"
+    block "$pb" '^### 4[.]' | sed -n '/prompt augmentation:/,$p' | grep -qi -- "$want" \
+      || echo "playbook: lens 4 missing: $want"
   done
-  block "$pb" '^### 5[.]' | grep -qF 'Flag any prose decision tree that should' \
-    && echo "playbook: lens 5 enforces one direction only"
+  block "$pb" '^### 4[.]' | grep -qF 'Flag any prose decision tree that should' \
+    && echo "playbook: lens 4 enforces one direction only"
   # every lens key the dispatch prompt injects has a playbook definition
   keys="$(sed -nE 's/^### [0-9]+[.] //p' "$pb")"
   sed -nE 's/.*LENS_AUGMENTATIONS\["([^"]+)"\].*/\1/p' "$skill" "$root"/skills/review/references/*.md | sort -u | while IFS= read -r want; do
@@ -713,20 +703,11 @@ allowed agent-placeholder-keys \
   'printf "\n- a branch such as feat/42-add-login, feat/LT-02-tuner, #123, #1234, ABC-1234\n" >> agents/pe-go.md' 'pe-go: ticket narration'
 allowed shared-placeholder-keys \
   'printf "\nCloses #1234 (story LT-02, ticket ABC-123)\n" >> references/settings.md' 'shared: ticket narration'
-# the agent set: every expert ships, names match files, hand-offs reach shipped PEs, workflows belong to pe-github-actions
+# the agent set: every expert ships, names match files, workflows belong to pe-github-actions
 mutant expert-missing \
   'mv agents/pe-sql-server.md agents/pe-sql-server.md.off' 'agents: missing pe-sql-server'
 mutant agent-name-drift \
   'sed "s/^name: pe-go$/name: pe-golang/" agents/pe-go.md > t && mv t agents/pe-go.md' "pe-go: frontmatter name is 'pe-golang'"
-mutant handoff-to-dropped-pe \
-  'sed "s/| pe-go |\$/| pe-retired |/" agents/pe-github-actions.md > t && mv t agents/pe-github-actions.md' \
-  'pe-github-actions: hand-off to a missing PE: pe-retired'
-mutant aws-infra-owns-workflows \
-  'sed "s|^This PE owns |This PE owns .github/workflows/*.yml, |" agents/pe-aws-infra.md > t && mv t agents/pe-aws-infra.md' \
-  'pe-aws-infra: owns .github/workflows'
-mutant devtools-owns-workflows \
-  'sed "s|^This PE owns |This PE owns .github/workflows/**, |" agents/pe-devtools.md > t && mv t agents/pe-devtools.md' \
-  'pe-devtools: owns .github/workflows'
 mutant aws-infra-description-claims-workflows \
   'sed "s/Does NOT review .github\/workflows/Also reviews .github\/workflows/" agents/pe-aws-infra.md > t && mv t agents/pe-aws-infra.md' \
   'pe-aws-infra: description does not hand .github/workflows'
@@ -783,9 +764,6 @@ mutant per-finding-presence-only \
 mutant per-finding-drops \
   'sedall "s/move finding to verification_receipts\[\]/& OR drop/"' \
   'review: a finding lacking proof can be dropped instead of kept as a receipt'
-mutant schema-row-drops \
-  'sedall "s/never dropped; disproven/OR drop; disproven/"' \
-  'review: a finding lacking proof can be dropped instead of kept as a receipt'
 mutant per-finding-loses-claim \
   'grepvall "preserve the original claim and missing proof"' \
   'review: per-finding check loses the original claim or missing proof'
@@ -802,7 +780,7 @@ mutant pass5-downgrade \
   'awk "{print} /^  severity_honesty:/{print \"    if no to both: downgrade\"}" skills/review/references/pe-protocol.md > t && mv t skills/review/references/pe-protocol.md' \
   'protocol: Pass 5 severity_honesty says downgrade'
 mutant severity-one-level-lower \
-  'sed "s/it is MEDIUM or below; rate it from Severity Definitions/rate it one level lower in Severity Definitions/" skills/review/references/pe-protocol.md > t && mv t skills/review/references/pe-protocol.md' \
+  'sed "s/rate it from Severity Definitions/rate it one level lower in Severity Definitions/" skills/review/references/pe-protocol.md > t && mv t skills/review/references/pe-protocol.md' \
   'protocol: Pass 5 severity_honesty says one level lower'
 mutant readme-blocking-bar \
   'printf "\nPEs report only what a senior reviewer would block the PR on.\n" >> README.md' 'blocking-only REPORTING BAR'
@@ -865,7 +843,7 @@ mutant retry-tier-from-pe-tier \
 mutant redispatch-bypasses-respawn \
   'awk "/^#+ Collect/{on=1} on && /\\(re-dispatch\\)/{sub(/ respawn\\(name\\)/, \"\")} {print}" skills/review/references/dispatch-and-collect.md > t && mv t skills/review/references/dispatch-and-collect.md' \
   'review: (re-dispatch) option bypasses respawn()'
-# skill-authoring standard — pe-governance and lens 5
+# skill-authoring standard — pe-governance and lens 4
 mutant governance-oversize \
   'seq 1 400 >> agents/pe-governance.md' 'pe-governance: body is'
 mutant governance-narration \
@@ -900,14 +878,14 @@ mutant governance-toc-check-dropped \
 mutant governance-eval-check-dropped \
   'awk "/^\\*\\*Eval coverage\\.\\*\\*/ {skip=1} skip && /^\\\`\\\`\\\`\$/ {if (++f == 2) {skip=0; next}} !skip" agents/pe-governance.md > t && mv t agents/pe-governance.md' \
   'pe-governance: authoring check missing: eval'
-mutant lens5-one-way \
-  'awk "{print} /^### 5\\./{print \"Flag any prose decision tree that should be pseudocode.\"}" skills/review/references/dispatch-playbook.md > t && mv t skills/review/references/dispatch-playbook.md' \
-  'playbook: lens 5 enforces one direction only'
-mutant lens5-overspec-dropped \
+mutant lens4-one-way \
+  'awk "{print} /^### 4\\./{print \"Flag any prose decision tree that should be pseudocode.\"}" skills/review/references/dispatch-playbook.md > t && mv t skills/review/references/dispatch-playbook.md' \
+  'playbook: lens 4 enforces one direction only'
+mutant lens4-overspec-dropped \
   'grep -v "^   Over-specified: judgment written" skills/review/references/dispatch-playbook.md > t && mv t skills/review/references/dispatch-playbook.md' \
-  'playbook: lens 5 missing: over-specif'
+  'playbook: lens 4 missing: over-specif'
 mutant lens-key-drift \
-  'sed "s/^### 5\\. .*/### 5. renamed-lens/" skills/review/references/dispatch-playbook.md > t && mv t skills/review/references/dispatch-playbook.md' \
+  'sed "s/^### 4\\. .*/### 4. renamed-lens/" skills/review/references/dispatch-playbook.md > t && mv t skills/review/references/dispatch-playbook.md' \
   'playbook: no lens definition for key:'
 mutant governance-oob-route-moved \
   'grep -vF "below DEEP, an artifact outside SEARCH_ROOTS →" agents/pe-governance.md > t && mv t agents/pe-governance.md && printf "\nbelow DEEP, an artifact outside SEARCH_ROOTS → indeterminate\n" >> agents/pe-governance.md' \

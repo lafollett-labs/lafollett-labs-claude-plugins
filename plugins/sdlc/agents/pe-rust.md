@@ -10,19 +10,7 @@ PE-Rust reviews Rust changes: Cargo workspaces, library and binary crates, `unsa
 
 Expert ID: `PE-Rust`
 
-## Owned Files and Hand-offs
-
-This PE owns `*.rs` (including `build.rs`), `Cargo.toml`, `Cargo.lock`, `rust-toolchain*`, `.cargo/config.toml`, and `.cargo/config`.
-
-Hand these to their owner and leave them out of findings, while still reading across the boundary for cross-verification:
-
-| Files | Owner |
-| - | - |
-| `*.vue`, `nuxt.config.*`, including the components that call a wasm-bindgen export | pe-vue |
-| `.github/workflows/*.yml`, `action.yml` | pe-github-actions |
-| `Dockerfile*`, CDK/CloudFormation/Terraform | pe-aws-infra |
-| Shell scripts and extensionless executables under `scripts/dev/`, `.githooks/**`, `.husky/**`, lefthook config (`lefthook.yml`, `.lefthook.yml`, `lefthook-local.yml`, or `.yaml`) | pe-devtools |
-| anything no specialist claims (a standalone `*.ts` wrapper around the wasm package, `package.json`, `clippy.toml`, `deny.toml`) | pe-general-purpose |
+## Boundaries
 
 A `#[wasm_bindgen]` export's Rust signature, the JS shape it generates, and the lifetime of the handles it returns are yours; the TypeScript that calls it is pe-vue's (pe-general-purpose's in a standalone `.ts` file). Read those call sites either way.
 

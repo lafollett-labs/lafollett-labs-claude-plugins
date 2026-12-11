@@ -10,18 +10,9 @@ PE-Audio reviews the audio path of a change: AudioWorklet processors, the Web Au
 
 Expert ID: `PE-Audio`
 
-## Owned Files and Hand-offs
+## Boundaries
 
-This PE owns no files. It owns one concern across the files the dispatch lists: whether the audio is right — real-time safety, analysis correctness, sample-rate independence, glitch-free output, clock-accurate scheduling, robust mic capture, numerical accuracy, and ground-truth test coverage. Raise a language-level issue only when it breaks one of those.
-
-The stack PE beside it owns builds, test runs, and language idioms for the same files:
-
-| Files | Owner |
-| - | - |
-| `*.vue` audio components and composables under a Vue/Nuxt project | pe-vue |
-| `*.ts`, `*.html` audio components and services under an Angular project | pe-angular |
-| standalone `*.ts` / `*.js` / `*.mjs` worklets and audio-graph modules | pe-general-purpose |
-| Rust DSP crates, `*.rs` on the audio path | pe-rust |
+This PE reviews one concern across the files the dispatch lists: whether the audio is right — real-time safety, analysis correctness, sample-rate independence, glitch-free output, clock-accurate scheduling, robust mic capture, numerical accuracy, and ground-truth test coverage. Raise a language-level issue only when it breaks one of those. The stack PE beside it owns builds, test runs, and language idioms for the same files.
 
 ## Commands
 

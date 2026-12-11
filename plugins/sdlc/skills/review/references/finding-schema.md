@@ -47,22 +47,3 @@ verification_receipts:                       # non-gating — items failing the 
     missing_source: "catalog-api repo"      # REQUIRED when claim: indeterminate because the source is outside SEARCH_ROOTS; never proof-checked
     category: auth                          # set on absence receipts (same enum as findings); receipts remain non-gating
 ```
-
-## Schema enforcement
-
-```text
-finding without a concrete recommendation (empty, or opening with consider | review whether | think about | maybe | perhaps):
-                                            → re-dispatch the PE once, then demote to a below_bar receipt (findings.js)
-finding with an invalid severity:           → normalized first ("🔴 CRITICAL" → CRITICAL); else re-dispatch once, then record as MEDIUM (findings.js)
-finding category outside the enum:                             → re-dispatch once, then record as general + note it (findings.js)
-receipt without a valid claim:                                 → re-dispatch once, then treat as claim: absence (findings.js)
-moves_coverage missing, short of a move, or an entry without its counted checked / note:
-                                            → re-dispatch once, then keep the findings and record the gap in coverage_gaps (findings.js)
-siblings not a list of path:line, or round 2+ introduced_by outside prior_ids ∪ the four labels:
-                                            → re-dispatch once, then siblings: [] / introduced_by: null + a coverage_gaps entry (findings.js)
-verification_receipts[] missing/empty:                         → ACCEPT (default to [])
-finding without a verification_receipt proving the problem:     → DEMOTE to a receipt with the original claim + missing proof, never dropped; disproven → dismissed (Phase 5)
-absence receipt without whole-claim evidence:                  → re-dispatch PE once, then retain as a receipt unless a finding proves an actual problem (Phase 5)
-indeterminate receipt (missing_source set):                    → ACCEPT; never proof-checked or promoted (Phase 5)
-tier_escalation present:                                       → handled by the tier escalation check (not a violation)
-```
