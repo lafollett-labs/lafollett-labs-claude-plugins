@@ -54,8 +54,8 @@
  * gate2-context scope: "changes" when the newest judged record matches this run's tree, story and inputs (a hash of the
  *   base branch name and the commit subjects) and every judgment finding it holds is still in prior (none dismissed by a
  *   resolved thread); the judge then reads only prior and body_changes ("n: text", each non-blank body line added,
- *   changed or moved to another section since that run, matched against the record's body_lines: a 12-hex sha256 of
- *   each line with its heading path, fenced code skipped for headings, kept up to 1000 lines). Else "full".
+ *   changed or moved since that run, matched against the record's body_lines: a 12-hex sha256 of each line with the
+ *   non-blank lines before and after it, kept up to 1000 lines). Else "full".
  * ready: gh pr ready, only when the newest gate2 record is a judged PASS bound to the current tree and body.
  * Exit codes: 0 PASS / ready; 1 FAIL / not ready (JSON as usual); 2 error, { error } on stdout.
  * merge-ready: OPEN, not a draft, mergeStateStatus CLEAN, the newest gate2 record a judged PASS bound to the current
@@ -470,16 +470,10 @@ function storyCheck(s) {
   return { name: 'story', ok: false, detail: s.error, findings: [{ key: 'script:story', title: 'No story to judge the PR against', detail: s.error }] };
 }
 
-// The PR body's non-blank lines as { n, text, key }: key hashes the text with its heading path, so a moved line is new.
+// The PR body's non-blank lines as { n, text, key }: key hashes the text with its neighbours, so a moved line is new.
 function bodyLines(body) {
-  const path = [];
-  let fence = false;
-  return String(body || '').split('\n').map((l, i) => [i + 1, l.trimEnd()]).filter(([, l]) => l.trim()).map(([n, text]) => {
-    if (/^\s{0,3}(```|~~~)/.test(text)) fence = !fence;
-    const h = !fence && /^\s{0,3}(#{1,6})\s/.exec(text);
-    if (h) path.splice(h[1].length - 1, path.length, text.trim());
-    return { n, text, key: digest(`${path.join('\0')}\0${text}`).slice(0, 12) };
-  });
+  const lines = String(body || '').split('\n').map((l, i) => [i + 1, l.trimEnd()]).filter(([, l]) => l.trim());
+  return lines.map(([n, text], i) => ({ n, text, key: digest(`${lines[i - 1]?.[1] ?? ''}\0${text}\0${lines[i + 1]?.[1] ?? ''}`).slice(0, 12) }));
 }
 const lineKeys = (body) => {
   const lines = bodyLines(body);
