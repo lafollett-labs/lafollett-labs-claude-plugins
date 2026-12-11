@@ -34,8 +34,8 @@
  * decline marks each named finding OPEN in the newest round DECLINED (not reachable in normal use, for reason) and
  *   adds it to the ledger's declined list under that round's target. A finding is named by its file and title (its
  *   category only breaks a tie). A CRITICAL finding, one in a floor category or security, or one not open there is
- *   refused; the rest are declined. A later round on that target that reports a declined fingerprint records it
- *   DECLINED: never gating, never carried, never reopened. status --target lists only that target's declines.
+ *   refused, as is an acceptance-criterion finding; the rest are declined. A later native round on that target that
+ *   reports a declined fingerprint records it DECLINED: never gating, never carried, never reopened. status --target lists only that target's declines.
  *   Prints { round, declined: [{ fingerprint, file, category, title, reason, round, target }], refused: [{ title, error }] }.
  *   (last_round: the ledger's newest round number on any target; the next round on any branch is above it)
  *
@@ -368,7 +368,7 @@ function record(opts, stdin) {
     if (!seen || rank(f.severity) > rank(seen.severity)) current.set(f.fingerprint, f);
   }
 
-  const declined = new Set((ledger.declined ?? []).filter((d) => (d.target ?? ledger.target) === opts.target).map((d) => d.fingerprint));
+  const declined = new Set(opts.engine === 'pe' ? [] : (ledger.declined ?? []).filter((d) => (d.target ?? ledger.target) === opts.target).map((d) => d.fingerprint));
   let roundReopens = 0;
   const findings = [...current.values()].map((f) => {
     const h = history.get(f.fingerprint);
@@ -502,6 +502,7 @@ function decline(opts, stdin) {
     const f = open.length > 1 ? open.find((x) => x.category === id.category) ?? open[0] : open[0];
     if (!f) refused.push({ title: id.summary, error: `not open in round ${latest.round}` });
     else if (f.severity === 'CRITICAL' || UNDECLINABLE.has(f.category)) refused.push({ title: f.title, error: `${f.severity} ${f.category}: fix or override it` });
+    else if (f.file.startsWith('(')) refused.push({ title: f.title, error: 'an acceptance criterion: deliver, defer or override it' });
     else if (!picked.includes(f)) picked.push(f);
   });
   const entries = picked.map((f) => {

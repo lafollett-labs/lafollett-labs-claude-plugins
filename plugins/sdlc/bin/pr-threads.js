@@ -257,7 +257,8 @@ function reviewPayload(round, ledger) {
   if (ledger) {
     const r = (ledger.rounds || []).find((x) => x.round === n);
     for (const f of (r && r.findings) || []) if (f.status === 'RESOLVED' && f.verified === true) verified.add(f.fingerprint);
-    for (const d of Array.isArray(ledger.declined) ? ledger.declined : []) if (d && d.fingerprint) declined.set(d.fingerprint, oneLine(d.reason));
+    const target = (r && r.target) ?? ledger.target;   // a decline on another branch of the ticket never resolves this one's thread
+    for (const d of Array.isArray(ledger.declined) ? ledger.declined : []) if (d && d.fingerprint && (d.target ?? ledger.target) === target) declined.set(d.fingerprint, oneLine(d.reason));
   }
   const counts = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'INFO'].map((s) => `${EMOJI[s]} ${v.counts.in[s]}`).join(' · ');
   const advisory = ids.filter((f) => ADVISORY.has(f.severity))

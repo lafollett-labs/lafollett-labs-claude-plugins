@@ -422,7 +422,7 @@ elif d == "HUMAN_GATE" or session.verdict != "✅ APPROVED":
   match user_response:
     case (a): pass                                         # the engineer remediates and re-invokes
     case (b): run round-state.md § Engineer override       # it returns here at (a) when not confirmed
-    case (d): run round-state.md § Decline with the named findings and reason, then remediate the rest, commit, and re-invoke
+    case (d): run round-state.md § Decline with the named findings and reason   # then as (a): the engineer remediates the rest and re-invokes
     case (c): run § Round teardown, then restore_stash(); exit
   NEVER mark a finding resolved without a real fix, a recorded decline or a recorded override
 run § Round teardown, then Phase 7

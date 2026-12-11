@@ -619,6 +619,13 @@ check "status lists the declined findings" "$(jget "$OUT" 'j.declined.map((d) =>
 OUT="$(node "$CTL" status --ledger "$L" --target feat/42-t-part-2 2>/dev/null)"
 check "another branch of the ticket inherits no declines" "$(jget "$OUT" 'j.declined.length')" "0"
 OUT="$(printf '%s' "[$(f a.js:4 HIGH 'Retry loop on exotic encoding' correctness)]" | node "$CTL" record --ledger "$L" --target feat/42-t-part-2 --round 3 --sha sha3 2>/dev/null)"
+L2="$WORK/decline-ac.json"
+rec "$L2" 1 "[$(f '(acceptance-criteria)' HIGH 'Unmet acceptance criterion #3' correctness), $(f d.js:1 HIGH 'Odd edge' correctness)]"
+dec "$L2" "no reachable failure" '[{"location": "(acceptance-criteria)", "title": "Unmet acceptance criterion #3"}]'
+check "an unmet acceptance criterion is never declined" "$(jget "$OUT" 'j.declined.length + "|" + j.refused.length')" "0|1"
+dec "$L2" "needs a hostile admin" '[{"location": "d.js", "title": "Odd edge"}]'
+OUT="$(printf '%s' "[$(f d.js:1 HIGH 'Odd edge' correctness)]" | node "$CTL" record --ledger "$L2" --target feat/42-t --round 2 --sha sha2 --engine pe 2>/dev/null)"
+check "a PE round ignores declines: the finding gates" "$(jget "$(cat "$L2")" 'j.rounds[1].findings.find((x) => x.file === "d.js").status')" "OPEN"
 check "on another branch a once-declined finding gates again" "$(jget "$(cat "$L")" 'j.rounds[2].findings[0].status')" "OPEN"
 
 echo "=================================="
