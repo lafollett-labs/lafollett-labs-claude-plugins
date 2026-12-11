@@ -9,7 +9,7 @@
  *   node native.js parse [--prior <path>] [--acs <path>] < reply.txt
  *
  * args   stdin: { tier, effort?, max_findings?, target?, root, scope, fix?, comment?, acs?: [string],
- *        prior?: [{ id, file, title }], planning_files?: [string], planning_only?: boolean, fix_diff?: string,
+ *        prior?: [{ id, file, title }], declined?: [{ file, title, reason }], planning_files?: [string], planning_only?: boolean, fix_diff?: string,
  *        rules_files?: [string], accepted?: [string], pr_body?: N }. accepted are trade-offs the author chose, never re-raised.
  *        pr_body (a docs-only change with open, non-draft PR #N) has /code-review check each claim in that PR's
  *        description against the head every round, fix rounds included, reporting each wrong one as important at
@@ -23,8 +23,9 @@
  *        path or PR number. Prints { args, effort }.
  * prior  Reads the findings ledger's latest round and prints { prior: [{ id: "P<n>", file, title, category,
  *        severity, unverified? }] } for its OPEN code findings, then its fixes no round has verified (RESOLVED with
- *        verified: false; acceptance-criteria findings keep a fixed identity);
- *        an absent ledger prints { prior: [] }. --target: only that branch's rounds count, so a ledger an earlier
+ *        verified: false; acceptance-criteria findings keep a fixed identity), and declined: [{ file, title, category,
+ *        reason }] (the ledger's declined list; args sends each as an accepted trade-off, parse drops one raised again);
+ *        an absent ledger prints { prior: [], declined: [] }. --target: only that branch's rounds count, so a ledger an earlier
  *        branch of the same ticket left never hands its findings on.
  * parse  stdin: the /code-review reply — a { findings, acs } object or a findings array, in the last ```json
  *        fence, else the first JSON value in the text, else "file:line — severity — summary" lines; "(none)" or
@@ -41,6 +42,7 @@
  * Exit codes: 0 success · 2 bad input · 3 unreadable reply.
  */
 const fs = require('fs');
+const { identity } = require('./convergence');
 
 class CliError extends Error {}
 class Unreadable extends Error {}
@@ -166,7 +168,9 @@ function buildArgs(input) {
       + ' Outside the fix diff, report a new important finding only if it is reachable without contrived input. Never invent one.');
   }
   // "--" is neutralized so a trade-off's text can never read as a /code-review flag.
-  const accepted = (Array.isArray(input.accepted) ? input.accepted : [])
+  const declined = (Array.isArray(input.declined) ? input.declined : []).filter((d) => d && d.file && d.title)
+    .map((d) => `${d.title} in ${d.file} (declined: ${d.reason})`);
+  const accepted = [...(Array.isArray(input.accepted) ? input.accepted : []), ...declined]
     .map((a) => oneLine(a).replace(/--/g, '‑‑').replace(/[.;\s]+$/, '')).filter(Boolean);
   if (accepted.length) {
     parts.push(`ACCEPTED TRADE-OFFS, chosen by the author; never report them, even as a prior finding: ${accepted.join(' · ')}.`);
@@ -190,7 +194,7 @@ function buildArgs(input) {
 
 function priorFromLedger(opts) {
   if (!opts.ledger) throw new CliError('prior needs --ledger <path>');
-  if (!fs.existsSync(opts.ledger)) return { prior: [] };
+  if (!fs.existsSync(opts.ledger)) return { prior: [], declined: [] };
   const ledger = readFile(opts.ledger, 'ledger');
   const rounds = (Array.isArray(ledger.rounds) ? ledger.rounds : [])
     .filter((r) => opts.target === undefined || (r.target ?? ledger.target) === opts.target); // older rounds carry only the ledger's target
@@ -201,6 +205,8 @@ function priorFromLedger(opts) {
   return {
     prior: [...open, ...unverified].map((f, i) => ({ id: `P${i + 1}`, file: f.file, title: f.title, category: f.category,
       severity: f.severity, ...(f.status === 'RESOLVED' ? { unverified: true } : {}) })),
+    declined: (Array.isArray(ledger.declined) ? ledger.declined : [])
+      .map((d) => ({ file: d.file, title: d.title, category: d.category, reason: d.reason })),
   };
 }
 
@@ -312,7 +318,9 @@ function acFinding(r) {
 }
 
 function parseReply(raw, opts) {
-  const priorList = opts.prior ? readFile(opts.prior, 'prior').prior || [] : [];
+  const priorDoc = opts.prior ? readFile(opts.prior, 'prior') : {};
+  const priorList = priorDoc.prior || [];
+  const declined = new Set((priorDoc.declined || []).map((d, i) => identity({ location: d.file, title: d.title, category: d.category }, `declined ${i}`).fingerprint));
   const prior = new Map(priorList.map((p) => [p.id, p]));
   const acs = opts.acs === undefined ? null : readFile(opts.acs, 'acs');
   if (acs !== null && !Array.isArray(acs)) throw new CliError('--acs must name a JSON array of criteria');
@@ -353,6 +361,10 @@ function parseReply(raw, opts) {
       ...(p ? { prior_id: p.id } : {}),
     });
   });
+  // A declined finding the reply raises again is dropped: the ledger records it DECLINED, never gating.
+  for (let i = findings.length - 1; i >= 0; i--) {
+    if (declined.has(identity(findings[i], `finding ${i}`).fingerprint)) findings.splice(i, 1);
+  }
   // A prior finding is verified fixed only on an explicit "fixed" verdict with a citation, and never when re-reported.
   const reReported = new Set(findings.map((f) => f.prior_id).filter(Boolean));
   const verified = (priorVerdicts || []).filter((v) => isObj(v) && oneLine(v.status).toLowerCase() === 'fixed'

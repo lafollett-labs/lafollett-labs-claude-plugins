@@ -17,6 +17,7 @@
  *   trusted author (OWNER, MEMBER, COLLABORATOR) started:
  *     key still among the round's findings          → kept open, never re-posted
  *     key RESOLVED + verified in --ledger round n    → reply "Fixed in <sha7>." and resolveReviewThread
+ *     key in --ledger's declined list                → reply "Declined: not reachable in normal use (<reason>)." and resolve
  *     otherwise (absent but unverified)              → one reply asking for verification; the thread stays open (once the
  *                                                      round LOCKs, one more asking the author to check it and resolve it)
  *   A finding whose earlier thread was resolved is posted again (LOW/INFO under --advisory resolve are not).
@@ -25,7 +26,7 @@
  *   summary over BODY_LIMIT characters lists its findings without recommendations (the record drops them too), then
  *   lists as many as fit; the record is always posted, or nothing is. A 422 on an inline line re-posts the review with
  *   every finding in the summary; any other failure is reported, never retried (the review may have been stored).
- *   Prints { review_id, url, posted: [key], in_body: [key], kept: [thread], resolved: [thread], unverified: [thread],
+ *   Prints { review_id, url, posted: [key], in_body: [key], kept: [thread], resolved: [thread], declined: [thread], unverified: [thread],
  *            advisory_resolved: [thread], failed: [{ thread, error }] }.
  * records prints { records: [...] }: each review carrying a <kind> marker from an OWNER, MEMBER, COLLABORATOR or the signed-in user,
  *   oldest first, the marker's data plus { review_id, url, commit_id, author, submitted_at }.
@@ -106,7 +107,7 @@ function summaryBody(payload, placed, tally) {
   const off = placed.filter((p) => !p.inline);
   const build = (compact, keep) => {
     const parts = [payload.heading];
-    parts.push(`**Threads:** ${tally.posted} opened · ${tally.resolved} resolved as fixed · ${tally.unverified} awaiting a verified fix · ${tally.kept} still open`);
+    parts.push(`**Threads:** ${tally.posted} opened · ${tally.resolved} resolved as fixed · ${tally.declined ? `${tally.declined} declined · ` : ''}${tally.unverified} awaiting a verified fix · ${tally.kept} still open`);
     if (off.length) {
       const lines = off.slice(0, keep).map((p) => `- ${compact ? p.f.short || p.f.line : p.f.line}`);
       if (keep < off.length) lines.push(`- … and ${off.length - keep} more, each in this round's record`);
@@ -150,7 +151,7 @@ function syncThreads(opts, payload) {
     .filter(({ m }) => m && m.source === source && m.key);
   const before = mine(lib.threads(opts.pr));
   const byKey = new Map(payload.findings.map((f) => [f.key, f]));
-  const out = { review_id: null, url: null, posted: [], in_body: [], kept: [], resolved: [], unverified: [], advisory_resolved: [], failed: [] };
+  const out = { review_id: null, url: null, posted: [], in_body: [], kept: [], resolved: [], declined: [], unverified: [], advisory_resolved: [], failed: [] };
   const act = (thread, fn) => { try { fn(); return true; } catch (e) { out.failed.push({ thread, error: e.message }); return false; } };
 
   const threaded = new Set();
@@ -162,6 +163,11 @@ function syncThreads(opts, payload) {
       continue;
     }
     if (f) { threaded.add(m.key); out.kept.push(t.id); continue; }
+    const why = payload.declined && payload.declined.get(m.key);
+    if (why !== undefined) {
+      if (act(t.id, () => lib.reply(t.id, `Declined: not reachable in normal use (${why}).`)) && act(t.id, () => lib.resolve(t.id))) out.declined.push(t.id);
+      continue;
+    }
     const fixed = payload.verified.has(m.key) || m.resolveOnAbsence === true;
     if (fixed) {
       if (act(t.id, () => lib.reply(t.id, `Fixed in ${short(head)}.`)) && act(t.id, () => lib.resolve(t.id))) out.resolved.push(t.id);
@@ -187,7 +193,7 @@ function syncThreads(opts, payload) {
     return { f, a, inline: onDiff && ++threads <= INLINE_MAX };
   });
   const comments = (list) => list.filter((p) => p.inline).map((p) => ({ path: p.a.path, line: p.a.line, side: 'RIGHT', body: p.f.comment }));
-  const tally = () => ({ posted: placed.filter((p) => p.inline).length, resolved: out.resolved.length,
+  const tally = () => ({ posted: placed.filter((p) => p.inline).length, resolved: out.resolved.length, declined: out.declined.length,
     unverified: out.unverified.length, kept: out.kept.length });
   let posted = postReview(opts.pr, head, summaryBody(payload, placed, tally()), comments(placed));
   if (!posted.ok && posted.unprocessable && !posted.tooLong && placed.some((p) => p.inline)) {   // a line GitHub refuses; any other failure may have posted
@@ -247,9 +253,11 @@ function reviewPayload(round, ledger) {
   const v = reviewFile.verdict(round.findings);
   const ids = reviewFile.numbered(round.findings);
   const verified = new Set();
+  const declined = new Map();
   if (ledger) {
     const r = (ledger.rounds || []).find((x) => x.round === n);
     for (const f of (r && r.findings) || []) if (f.status === 'RESOLVED' && f.verified === true) verified.add(f.fingerprint);
+    for (const d of Array.isArray(ledger.declined) ? ledger.declined : []) if (d && d.fingerprint) declined.set(d.fingerprint, oneLine(d.reason));
   }
   const counts = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'INFO'].map((s) => `${EMOJI[s]} ${v.counts.in[s]}`).join(' · ');
   const advisory = ids.filter((f) => ADVISORY.has(f.severity))
@@ -278,7 +286,7 @@ function reviewPayload(round, ledger) {
         '', lib.marker('finding', { source: 'review', key, round: n })].join('\n'),
     };
   });
-  return { source: 'review', kind: 'review-round', round: n, record: reviewRecord(round, n, v, ids), heading, findings, verified };
+  return { source: 'review', kind: 'review-round', round: n, record: reviewRecord(round, n, v, ids), heading, findings, verified, declined };
 }
 
 // --- override -----------------------------------------------------------------------------

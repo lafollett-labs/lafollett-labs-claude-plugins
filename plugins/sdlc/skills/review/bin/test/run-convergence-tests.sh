@@ -591,6 +591,35 @@ check "a verified entry without a location fails closed (exit 2)" "$CODE" "2"
 rec "$WORK/verify-bad2.json" 1 '{"findings": "nope"}'
 check "an object input without a findings array fails closed (exit 2)" "$CODE" "2"
 
+# --- decline: a finding not reachable in normal use ----------------------------------------------------------
+# dec <ledger> <reason> <json> — sets OUT and CODE.
+dec() {
+  OUT="$(printf '%s' "$3" | node "$CTL" decline --ledger "$1" --reason "$2" 2>/dev/null)"
+  CODE=$?
+}
+L="$WORK/decline.json"
+rec "$L" 1 "[$(f a.js:3 HIGH 'Retry loop on exotic encoding' correctness), $(f b.js:9 HIGH 'Token leaks to log' security), $(f c.js:1 CRITICAL 'Crash on start' correctness)]"
+dec "$L" "needs a non-UTF-8 repo path" '[{"location": "a.js:3", "title": "Retry loop on exotic encoding", "category": "correctness"}]'
+check "decline marks an open finding DECLINED with its reason" \
+  "$CODE|$(jget "$(cat "$L")" 'j.rounds[0].findings.find((x) => x.file === "a.js").status + "|" + j.declined[0].reason')" "0|DECLINED|needs a non-UTF-8 repo path"
+dec "$L" "only a hostile admin" '[{"location": "b.js", "title": "Token leaks to log", "category": "security"}]'
+check "a security finding is never declined (exit 2)" "$CODE" "2"
+dec "$L" "unlikely" '[{"location": "c.js", "title": "Crash on start", "category": "correctness"}]'
+check "a CRITICAL finding is never declined (exit 2)" "$CODE" "2"
+dec "$L" "unlikely" '[{"location": "z.js", "title": "Never reported"}]'
+check "a finding not open in the newest round is refused (exit 2)" "$CODE" "2"
+dec "$L" "  " '[{"location": "a.js", "title": "Retry loop on exotic encoding", "category": "correctness"}]'
+check "a blank reason is refused (exit 2)" "$CODE" "2"
+check "a refused decline leaves the ledger as it was" "$(jget "$(cat "$L")" 'j.declined.length')" "1"
+rec "$L" 2 "[$(f a.js:4 HIGH 'Retry loop on exotic encoding' correctness)]"
+check "a declined finding raised again is recorded DECLINED and never gates" \
+  "$(jget "$(cat "$L")" 'j.rounds[1].clean + "|" + j.rounds[1].findings.find((x) => x.file === "a.js").status + "|" + j.rounds[1].findings.find((x) => x.file === "a.js").reopen_count')" "true|DECLINED|0"
+check "a declined finding absent from a later round is not carried" \
+  "$(jget "$(cat "$L")" 'j.rounds[1].findings.filter((x) => x.file === "a.js").length')" "1"
+check "record keeps the declined list" "$(jget "$(cat "$L")" 'j.declined.length')" "1"
+OUT="$(node "$CTL" status --ledger "$L" 2>/dev/null)"
+check "status lists the declined findings" "$(jget "$OUT" 'j.declined.map((d) => d.title).join()')" "Retry loop on exotic encoding"
+
 echo "=================================="
 echo "$total checks, $fails failed"
 [ "$total" -gt 0 ] && [ "$fails" -eq 0 ]
