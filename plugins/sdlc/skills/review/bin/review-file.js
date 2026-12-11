@@ -4,7 +4,7 @@
  * {name}-code-review.md so the format has exactly one producer, and reads Gate 2 status from the PR's reviews.
  *
  * Usage:
- *   node review-file.js render   --file <path> [--root <dir>]          < round.json
+ *   node review-file.js render   --file <path> [--root <dir> [--base <ref>]]   < round.json
  *   node review-file.js parse    --file <path>
  *   node review-file.js parse    --root <dir> --name <key_slug> [--pr auto|<N>]
  *   node review-file.js parse    --local <owner/repo> --pr <N> --name <key_slug>
@@ -17,7 +17,8 @@
  *          the top-level Verdict line. The verdict is computed here from round.findings. A branch Gate 1 round
  *          whose prior branch round (partial-scope rounds skipped) is a clean Gate 1 round that has not closed
  *          the gate is headed as a confirmation (same code) or an invalidation (code changed); no other round
- *          gets a note. "Same code" is same_code(--root) when --root is given, else the same SHA.
+ *          gets a note. "Same code" is same_code(--root) when --root is given, else the same SHA; with --base also the
+ *          same patch against that base (a rebase or base merge that left the change alone).
  *          Prints { path, round, verdict }.
  * parse    Prints { rounds: [{ n, verdict, gate_status, reviewed_sha, engineer_reviewer, sdlc_version,
  *          counts: { in, out }, in_scope_findings: [{ id, severity, title, location, domains, recommendation? }],
@@ -388,17 +389,19 @@ function beforeFooter(text) {
 }
 
 // The heading note: only a branch Gate 1 round after a clean branch Gate 1 round that has not closed the gate.
-function roundNote(prior, r, root) {
+function roundNote(prior, r, root, base) {
   if (!prior || isGate2(r.gate_status) || isPartial(r.gate_status)) return '';
   if (isGate2(prior.gate_status) || CLOSED_STATUS.test(prior.gate_status || '')) return '';
   if (prior.verdict !== VERDICTS.approved) return '';
-  return sameCode(root, prior.reviewed_sha, r.head_sha) ? NOTE_CONFIRM : NOTE_INVALIDATED;
+  const same = sameCode(root, prior.reviewed_sha, r.head_sha)
+    || Boolean(root && base && require('../../../bin/lib/github').sameChange(prior.reviewed_sha, r.head_sha, base, root));
+  return same ? NOTE_CONFIRM : NOTE_INVALIDATED;
 }
 
 // Appends round n to an LF review file's text and syncs the top Verdict line.
-function appendRound(text, r, v, n, root) {
+function appendRound(text, r, v, n, root, base) {
   const prior = parseText(text).rounds.filter((x) => !isPartial(x.gate_status)).at(-1);
-  const block = renderRound(r, v, n, roundNote(prior, r, root));
+  const block = renderRound(r, v, n, roundNote(prior, r, root, base));
   const synced = beforeFooter(text).replace(/^\*\*Verdict:\*\* .*$/m, `**Verdict:** ${v}`);
   const next = `${synced}\n${block}${FOOTER_BLOCK}`;
   // Fail closed: the appended round must be what a later parse sees as latest.
@@ -424,7 +427,7 @@ function render(opts, stdin) {
   const latest = parseText(text).latest.n;
   if (want !== null && want <= latest) throw new CliError(`round.n ${want} is not after the file's latest round ${latest}; file left unchanged`);
   const n = want ?? latest + 1;
-  fs.writeFileSync(opts.file, appendRound(text, r, v, n, opts.root));
+  fs.writeFileSync(opts.file, appendRound(text, r, v, n, opts.root, opts.base));
   return { path: opts.file, round: n, verdict: v };
 }
 

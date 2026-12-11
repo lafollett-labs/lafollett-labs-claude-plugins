@@ -165,6 +165,18 @@ fi
 clean "$A" | node "$CLI" render --file "$TMP/note-changed.md" >/dev/null
 clean "$C" | node "$CLI" render --file "$TMP/note-changed.md" --root "$G" >/dev/null
 if heading "$TMP/note-changed.md" | grep -qF '🚫 PRIOR ROUND INVALIDATED'; then pass "a round after a code change invalidates the prior approval"; else fail "code change not marked invalidated"; fi
+# rebased: a change F on main, then F' — the same change on a newer main
+RB="$TMP/rebase"; git -C "$TMP" init -q -b main rebase
+echo base > "$RB/a.txt"; git -C "$RB" add -A; git -C "$RB" commit -qm base
+git -C "$RB" checkout -qb feat; echo change >> "$RB/a.txt"; git -C "$RB" commit -qam change; F="$(git -C "$RB" rev-parse HEAD)"
+git -C "$RB" checkout -q main; echo other > "$RB/b.txt"; git -C "$RB" add -A; git -C "$RB" commit -qm newer
+git -C "$RB" checkout -qb rebased; git -C "$RB" cherry-pick "$F" >/dev/null; F2="$(git -C "$RB" rev-parse HEAD)"
+clean "$F" | node "$CLI" render --file "$TMP/note-rebase.md" >/dev/null
+clean "$F2" | node "$CLI" render --file "$TMP/note-rebase.md" --root "$RB" --base main >/dev/null
+if heading "$TMP/note-rebase.md" | grep -qF 'CONFIRMATION ROUND'; then pass "with --base, the same change rebased onto a newer base is a confirmation"; else fail "rebased same change not a confirmation: $(heading "$TMP/note-rebase.md")"; fi
+clean "$F" | node "$CLI" render --file "$TMP/note-rebase-nobase.md" >/dev/null
+clean "$F2" | node "$CLI" render --file "$TMP/note-rebase-nobase.md" --root "$RB" >/dev/null
+if heading "$TMP/note-rebase-nobase.md" | grep -qF 'INVALIDATED'; then pass "without --base, a rebase is a change"; else fail "rebase without --base not marked invalidated"; fi
 clean "${A:0:7}" | node "$CLI" render --file "$TMP/note-sha.md" >/dev/null
 clean "$A" | node "$CLI" render --file "$TMP/note-sha.md" >/dev/null
 if heading "$TMP/note-sha.md" | grep -qF 'CONFIRMATION ROUND'; then pass "without --root, a full SHA matching the prior short SHA is a confirmation"; else fail "full vs short SHA mislabelled"; fi

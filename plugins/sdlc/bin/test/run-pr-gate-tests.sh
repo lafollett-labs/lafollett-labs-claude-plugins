@@ -537,6 +537,29 @@ git -C "$W/fork" remote add origin git@github.com:me/r.git && git -C "$W/fork" r
 out="$(node -e 'const lib = require(process.argv[1]); process.stdout.write(lib.remoteFor("o/r", process.argv[2]) + ":" + lib.remoteFor("x/y", process.argv[2]))' "$HERE/../lib/github.js" "$W/fork")"
 if [ "$out" = upstream:origin ]; then pass "remoteFor picks the remote whose URL is the PR's repository, else origin"; else fail "remoteFor: $out"; fi
 
+# --- gate1: a rebase or base merge that leaves the PR's own change alone keeps the lock ---------------------------
+g checkout -q main && printf 'readme\n' > "$REPO/README.md" && g add -A && g commit -qm "chore: newer base" && g push -q origin main 2>/dev/null
+NEWBASE="$(g rev-parse HEAD)"
+g checkout -q -b rebased "$NEWBASE" && g cherry-pick "$REVIEWED" "$HEAD" >/dev/null
+REBASED="$(g rev-parse HEAD)"
+g checkout -q -b merged "$HEAD" && g merge -q --no-edit "$NEWBASE" 2>/dev/null
+MERGED="$(g rev-parse HEAD)"
+g checkout -q -b changed "$REBASED" && printf 'a\nb\nc\nd\ne\nf\ng\nh\ni\n' > "$REPO/src/app.js" && g commit -qam "fix: one more line"
+CHANGED="$(g rev-parse HEAD)"
+g checkout -q feat/42-lock
+at_head() { view '.headRefOid = "'"$1"'"'; jq -n --arg h "$1" '{headRefOid: $h, url: "https://github.com/o/r/pull/7"}' > "$CASE/view-head.json"; }
+newcase; at_head "$REBASED"
+run gate2 --pr 7 --phase ready
+check "gate1 keeps a lock across a rebase onto a newer base that leaves the change alone" 1 \
+  'c("gate1").ok && /round 2 locked at '"${REVIEWED:0:8}"', the same change on a newer main/.test(c("gate1").detail)'
+newcase; at_head "$MERGED"
+run gate2 --pr 7 --phase ready
+check "gate1 keeps a lock across a merge of the newer base" 1 'c("gate1").ok && /the same change on a newer main/.test(c("gate1").detail)'
+newcase; at_head "$CHANGED"
+run gate2 --pr 7 --phase ready
+check "gate1 fails a rebase that also changed the PR's own code" 1 '!c("gate1").ok && /code changed since Gate 1 round 2/.test(c("gate1").detail)'
+g push -q -f origin "$BASE:main" 2>/dev/null
+
 echo
 echo "pr-gate: $((total - fails))/$total passed"
 [ "$fails" -eq 0 ]
