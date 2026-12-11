@@ -153,6 +153,22 @@ rec "$L" 8 "[$(f c8.js:1 MEDIUM 'churn defect 8'),$(f c8.js:2 LOW 'nit')]"
 check "AC4 cap + open MEDIUM → HUMAN_GATE" "$(jget "$OUT" 'j.decision')" "HUMAN_GATE"
 check_match "AC4 HUMAN_GATE reason counts gating findings only" "$(jget "$OUT" 'j.gate_status')" '^HUMAN_GATE — round cap 8 reached with 1 open MEDIUM\+ finding\(s\)'
 
+# --- review.maxRounds: --round-cap overrides the default cap ---
+L="$WORK/cap2.json"
+OUT="$(printf '%s' "[$(f a.js:1 MEDIUM 'defect one')]" | node "$CTL" record --ledger "$L" --target feat/42-t --round 1 --sha sha1 --round-cap 2 2>/dev/null)"
+check "round-cap 2: round 1 with an open MEDIUM → CONTINUE" "$(jget "$OUT" 'j.decision')" "CONTINUE"
+OUT="$(printf '%s' "[$(f b.js:1 MEDIUM 'defect two')]" | node "$CTL" record --ledger "$L" --target feat/42-t --round 2 --sha sha2 --round-cap 2 2>/dev/null)"
+check_match "round-cap 2: round 2 with an open MEDIUM → HUMAN_GATE at cap 2" "$(jget "$OUT" 'j.gate_status')" '^HUMAN_GATE — round cap 2 reached'
+L="$WORK/cap2-clean.json"
+printf '%s' "[$(f a.js:1 MEDIUM 'defect one')]" | node "$CTL" record --ledger "$L" --target feat/42-t --round 1 --sha sha1 --engine native --round-cap 2 >/dev/null 2>&1
+OUT="$(printf '%s' '[]' | node "$CTL" record --ledger "$L" --target feat/42-t --round 2 --sha sha2 --engine native --round-cap 2 2>/dev/null)"
+check "round-cap 2: a clean round at the cap still locks" "$(jget "$OUT" 'j.decision')" "LOCKED"
+L="$WORK/cap-bad.json"
+for bad in 0 -1 2.5 x; do
+  OUT="$(printf '%s' '[]' | node "$CTL" record --ledger "$L" --target feat/42-t --round 1 --sha sha1 --round-cap "$bad" 2>/dev/null)"; CODE=$?
+  check "round-cap $bad is refused, fail closed" "$CODE $(jget "$OUT" 'j.decision') $([ -f "$L" ] && echo written || echo untouched)" "2 HUMAN_GATE untouched"
+done
+
 L="$WORK/ac5-low.json"
 for r in 1 2 3 4 5 6 7; do rec "$L" "$r" "[$(f "m$r.js:1" MEDIUM "defect $r")]"; done
 rec "$L" 8 "[$(f z.js:1 LOW 'nit one'),$(f z.js:2 INFO 'fyi')]"

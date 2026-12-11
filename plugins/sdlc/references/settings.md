@@ -14,7 +14,7 @@ Every sdlc skill reads one merged settings object, bound once per session by `lo
 {
   "pullRequest": { "reviewers": [], "draft": false },
   "slack": { "enabled": false, "channel": "" },
-  "review": { "engine": "native", "effort": "", "maxFindings": "all", "rulesFiles": [], "searchRoots": [], "modelByTier": true, "maxParallelPes": 2, "advisoryThreads": "resolve" },
+  "review": { "engine": "native", "effort": "", "maxFindings": "all", "rulesFiles": [], "searchRoots": [], "modelByTier": true, "maxParallelPes": 2, "advisoryThreads": "resolve", "maxRounds": 8 },
   "merge": { "extraChecks": [] }
 }
 ```
@@ -32,6 +32,7 @@ Every sdlc skill reads one merged settings object, bound once per session by `lo
 | `review.searchRoots` | string[] | sibling repo paths, relative to `repo_root`, that PEs may read below DEEP |
 | `review.modelByTier` | bool | run each PE on the model its review tier warrants |
 | `review.maxParallelPes` | positive integer | suite-running PEs dispatched at once (default 2); pe-governance and domain PEs are never capped |
+| `review.maxRounds` | positive integer | Gate 1 rounds per cycle before open MEDIUM+ findings stop at HUMAN_GATE (default 8); a clean round still locks |
 | `review.advisoryThreads` | string | a LOW/INFO finding's PR thread: `resolve` replies with the advisory note and resolves it (advisories never gate); `open` leaves it for the author, so Gate 2's 0-unresolved rule makes every advisory a decision |
 | `merge.extraChecks` | list of objects | a project's own Gate 2 / merge-ready checks: `{name, command?, expect?, paths?, when?, timeoutSeconds?}` (`bin/pr-gate.js` header). `pr-checks.js` reads it from the user layer and the repo layer **at `origin/<base>`**, never the PR's copy |
 
