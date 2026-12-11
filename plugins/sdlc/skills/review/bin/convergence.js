@@ -10,7 +10,7 @@
  * Usage:
  *   node convergence.js record --ledger <path> --target <branch> --round <n> --sha <sha> [--gate "Gate 1"|"Gate 2"] [--skip <n,n>] [--engine native|pe] [--round-cap <n>]  < findings.json
  *   node convergence.js status --ledger <path> [--target <branch>] [--round <n>] [--skip <n,n>]
- *   node convergence.js decline --ledger <path> --reason <text>  < [{ location, title, category? }, ...]
+ *   node convergence.js decline --ledger <path>  < { reason, findings: [{ location, title, category? }, ...] }
  *     --target: only that branch's rounds count toward locked / streak
  *     --round:  the round about to run — a round missing before it (errored, never recorded) breaks the lock
  *     --skip:   review-file round numbers that are not branch rounds (Staged / Files / Folder / Ad-hoc); missing from
@@ -31,10 +31,12 @@
  * record prints { decision, gate_status, round, counters, reasons } where
  *   decision ∈ LOCKED | HUMAN_GATE | CONTINUE — the controller never waives a finding
  * status prints { rounds, locked, consecutive_clean_rounds, last_clean: {round, sha} | null, last_round, declined }
- * decline marks each named finding OPEN in the newest round DECLINED (not reachable in normal use, for --reason) and
- *   adds it to the ledger's declined list. A CRITICAL finding, or one in a floor category or security, is refused. A
- *   later round that reports a declined fingerprint records it DECLINED: never gating, never carried, never reopened.
- *   Prints { round, declined: [{ fingerprint, file, category, title, reason, round }] }.
+ * decline marks each named finding OPEN in the newest round DECLINED (not reachable in normal use, for reason) and
+ *   adds it to the ledger's declined list under that round's target. A finding is named by its file and title (its
+ *   category only breaks a tie). A CRITICAL finding, one in a floor category or security, or one not open there is
+ *   refused; the rest are declined. A later round on that target that reports a declined fingerprint records it
+ *   DECLINED: never gating, never carried, never reopened. status --target lists only that target's declines.
+ *   Prints { round, declined: [{ fingerprint, file, category, title, reason, round, target }], refused: [{ title, error }] }.
  *   (last_round: the ledger's newest round number on any target; the next round on any branch is above it)
  *
  * Exit codes:
@@ -86,7 +88,7 @@ function fingerprint(file, category, summary) {
 const COMMAND_OPTS = {
   record: new Set(['ledger', 'target', 'round', 'sha', 'gate', 'skip', 'engine', 'round-cap']),
   status: new Set(['ledger', 'target', 'round', 'skip']),
-  decline: new Set(['ledger', 'reason']),
+  decline: new Set(['ledger']),
 };
 
 function parseArgs(argv) {
@@ -366,7 +368,7 @@ function record(opts, stdin) {
     if (!seen || rank(f.severity) > rank(seen.severity)) current.set(f.fingerprint, f);
   }
 
-  const declined = new Set((ledger.declined ?? []).map((d) => d.fingerprint));
+  const declined = new Set((ledger.declined ?? []).filter((d) => (d.target ?? ledger.target) === opts.target).map((d) => d.fingerprint));
   let roundReopens = 0;
   const findings = [...current.values()].map((f) => {
     const h = history.get(f.fingerprint);
@@ -472,42 +474,46 @@ function status(opts) {
     last_clean: lastClean ? { round: lastClean.round, sha: lastClean.sha } : null,
     // Every target's: rounds are one sequence across branches (record replaces by number; a target change restarts the streak).
     last_round: all.reduce((m, r) => (Number.isInteger(r.round) && r.round > m ? r.round : m), 0),
-    declined: ledger?.declined ?? [],
+    declined: (ledger?.declined ?? []).filter((d) => opts.target === undefined || (d.target ?? ledger.target) === opts.target),
   };
 }
 
 function decline(opts, stdin) {
-  requireOpts(opts, ['ledger', 'reason']);
-  const reason = String(opts.reason).replace(/\s+/g, ' ').trim();
-  if (!reason) throw new ControllerError('--reason must say why the finding is not reachable in normal use');
-  const ledger = loadLedger(opts.ledger);
-  const latest = ledger?.rounds[ledger.rounds.length - 1];
-  if (!latest) throw new ControllerError(`ledger ${opts.ledger} has no round to decline from`);
-  let asked;
+  requireOpts(opts, ['ledger']);
+  let input;
   try {
-    asked = JSON.parse(stdin);
+    input = JSON.parse(stdin);
   } catch (e) {
     throw new ControllerError(`decline input is not valid JSON (${e.message})`);
   }
-  if (!Array.isArray(asked) || !asked.length) throw new ControllerError('decline input must be a non-empty array of findings');
-  const added = asked.map((a, i) => {
+  const reason = String(input?.reason ?? '').replace(/\s+/g, ' ').trim();
+  if (!reason) throw new ControllerError('reason must say why the finding is not reachable in normal use');
+  if (!Array.isArray(input.findings) || !input.findings.length) throw new ControllerError('findings must be a non-empty array');
+  const ledger = loadLedger(opts.ledger);
+  const latest = ledger?.rounds[ledger.rounds.length - 1];
+  if (!latest) throw new ControllerError(`ledger ${opts.ledger} has no round to decline from`);
+  const target = latest.target ?? ledger.target;
+  const refused = [];
+  const picked = [];
+  input.findings.forEach((a, i) => {
     if (a === null || typeof a !== 'object' || Array.isArray(a)) throw new ControllerError(`finding ${i} is not an object`);
-    const { fingerprint } = identity(a, `finding ${i}`);
-    const f = latest.findings.find((x) => x.fingerprint === fingerprint && x.status === 'OPEN');
-    if (!f) throw new ControllerError(`finding ${i} is not open in round ${latest.round}`);
-    if (f.severity === 'CRITICAL' || UNDECLINABLE.has(f.category)) {
-      throw new ControllerError(`finding ${i} is ${f.severity} ${f.category}: a person fixes or overrides it, never a decline`);
-    }
-    return f;
+    const id = identity(a, `finding ${i}`);
+    const open = latest.findings.filter((x) => x.status === 'OPEN' && x.file === id.file && x.summary_normalized === id.summaryNormalized);
+    const f = open.length > 1 ? open.find((x) => x.category === id.category) ?? open[0] : open[0];
+    if (!f) refused.push({ title: id.summary, error: `not open in round ${latest.round}` });
+    else if (f.severity === 'CRITICAL' || UNDECLINABLE.has(f.category)) refused.push({ title: f.title, error: `${f.severity} ${f.category}: fix or override it` });
+    else if (!picked.includes(f)) picked.push(f);
   });
-  const entries = added.map((f) => {
+  const entries = picked.map((f) => {
     f.status = 'DECLINED';
     f.declined_reason = reason;
-    return { fingerprint: f.fingerprint, file: f.file, category: f.category, title: f.title, reason, round: latest.round };
+    return { fingerprint: f.fingerprint, file: f.file, category: f.category, title: f.title, reason, round: latest.round, target };
   });
-  const declined = [...(ledger.declined ?? []).filter((d) => !entries.some((e) => e.fingerprint === d.fingerprint)), ...entries];
-  writeLedger(opts.ledger, { ...ledger, declined });
-  return { round: latest.round, declined: entries };
+  if (entries.length) {
+    const kept = (ledger.declined ?? []).filter((d) => !entries.some((e) => e.fingerprint === d.fingerprint && e.target === (d.target ?? ledger.target)));
+    writeLedger(opts.ledger, { ...ledger, declined: [...kept, ...entries] });
+  }
+  return { round: latest.round, declined: entries, refused };
 }
 
 function main() {

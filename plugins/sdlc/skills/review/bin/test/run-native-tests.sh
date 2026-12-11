@@ -154,15 +154,16 @@ check "a branch with no rounds in the ledger inherits no prior findings" "$(node
 DL="$TMP/declined-ledger.json"
 printf '%s' '[{"location":"a.js:3","severity":"HIGH","title":"Retry loop on exotic encoding","category":"correctness"},{"location":"b.js:1","severity":"HIGH","title":"Real bug","category":"correctness"}]' \
   | node "$CONVERGENCE" record --ledger "$DL" --target feat/x --round 1 --sha aaaaaaa >/dev/null
-printf '%s' '[{"location":"a.js","title":"Retry loop on exotic encoding","category":"correctness"}]' | node "$CONVERGENCE" decline --ledger "$DL" --reason "needs a non-UTF-8 path" >/dev/null
+printf '%s' '{"reason":"needs a non-UTF-8 path","findings":[{"location":"a.js","title":"Retry loop on exotic encoding"}]}' | node "$CONVERGENCE" decline --ledger "$DL" >/dev/null
 out="$(node "$CLI" prior --ledger "$DL")"
+check "another branch's prior carries no declines" "$(node "$CLI" prior --ledger "$DL" --target feat/y)" 'o.declined.length === 0'
 check "prior lists the ledger's declined findings apart from its open ones" "$out" \
   'o.prior.length === 1 && o.prior[0].title === "Real bug" && o.declined.length === 1 && o.declined[0].reason === "needs a non-UTF-8 path" && o.declined[0].file === "a.js"'
 printf '%s' "$out" > "$TMP/declined-prior.json"
 check "a declined finding rides in the args as an accepted trade-off" "$(A '"tier":"STANDARD","declined":[{"file":"a.js","title":"Retry loop on exotic encoding","reason":"needs a non-UTF-8 path"}]')" \
   'o.args.includes("ACCEPTED TRADE-OFFS") && o.args.includes("Retry loop on exotic encoding in a.js (declined: needs a non-UTF-8 path)")'
-check "a declined finding raised again is dropped; others stay" "$(parse '```json
-[{"file":"a.js","line":7,"summary":"Retry loop on exotic encoding. It spins.","failure_scenario":"x","severity":"important","category":"correctness"},{"file":"c.js","line":2,"summary":"New bug","failure_scenario":"y","severity":"important","category":"correctness"}]
+check "a declined finding raised again, under any category, is dropped; others stay" "$(parse '```json
+[{"file":"a.js","line":7,"summary":"Retry loop on exotic encoding. It spins.","failure_scenario":"x","severity":"important","category":"performance"},{"file":"c.js","line":2,"summary":"New bug","failure_scenario":"y","severity":"important","category":"correctness"}]
 ```' --prior "$TMP/declined-prior.json")" 'o.findings.length === 1 && o.findings[0].location === "c.js:2"'
 
 # --- parse ------------------------------------------------------------------------

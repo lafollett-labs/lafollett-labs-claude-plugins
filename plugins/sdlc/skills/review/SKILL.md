@@ -417,12 +417,12 @@ elif d == "HUMAN_GATE" or session.verdict != "✅ APPROVED":
   AskUserQuestion → "Round {session.round_n}: {q}. How to proceed?"; options:
     (a) "remediate + re-review (recommended) — a clean round locks Gate 1 (two in a row with --engine pe)"
     if session.ledger: (b) "engineer override — proceed with findings open"   # a Staged / Files / Folder / Ad-hoc round is never part of Gate 1
-    if session.ledger: (d) "decline — a finding is not reachable in normal use; say which and why"
+    if session.ledger and session.engine == "native": (d) "decline — a finding is not reachable in normal use; say which and why"
     (c) "abort — the round is persisted; the gate stays OPEN"
   match user_response:
     case (a): pass                                         # the engineer remediates and re-invokes
     case (b): run round-state.md § Engineer override       # it returns here at (a) when not confirmed
-    case (d): run round-state.md § Decline with the named findings and reason, then remediate the rest and re-invoke
+    case (d): run round-state.md § Decline with the named findings and reason, then remediate the rest, commit, and re-invoke
     case (c): run § Round teardown, then restore_stash(); exit
   NEVER mark a finding resolved without a real fix, a recorded decline or a recorded override
 run § Round teardown, then Phase 7

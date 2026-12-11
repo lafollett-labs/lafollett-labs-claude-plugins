@@ -126,10 +126,14 @@ if session.gate == "Gate 2":
 A gating finding is declined, not fixed or overridden, when its failure needs contrived input: not reachable in normal use.
 
 ```text
-decline(findings, reason, ledger_path):          # findings: [{location, title, category}] copied from the round's in-scope list
-  (o, ec) = `node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/convergence.js" decline --ledger "{ledger_path}" --reason '{reason}'` < findings as JSON
-  if ec != 0: the finding stays gating; fix or override it ({o.error})   # CRITICAL, data-integrity, migration, auth, secrets and security are never declined
-  else: commit {ledger_path} with the remaining fixes   # the next round sends it to /code-review as an accepted trade-off and resolves its PR thread
+decline(findings, reason, ledger_path):          # findings: [{location, title}] copied from the round's in-scope list
+  if the review runs --engine pe: every finding stays gating; fix or override it      # only a native round reads declines
+  o = node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/convergence.js" decline --ledger "{ledger_path}" <<'DECLINE'
+{"reason": {reason as a JSON string}, "findings": {findings as JSON}}
+DECLINE
+  if exit != 0: ❌ Error — {o.error}; every finding stays gating
+  for r in o.refused: r stays gating; fix or override it   # CRITICAL, data-integrity, migration, auth, secrets, security, or not open
+  `git add -- "{ledger_path}"`                    # committed with the round's fixes; the next round sends each decline to /code-review as an accepted trade-off and resolves its PR thread
 ```
 
 ## Engineer override

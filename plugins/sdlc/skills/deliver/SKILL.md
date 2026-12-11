@@ -351,7 +351,7 @@ loop:
     gate_prefix = "🛑 {gate_status} — " if gate_status starts with "HUMAN_GATE" else ""   # the controller's reason stays visible after a handback
     AskUserQuestion → "{gate_prefix}{total} in-scope findings ({counts.CRITICAL} C · {counts.HIGH} H · {counts.MEDIUM} M; +{advisory} advisory, not remediated) — how to proceed?"; options:
       (yes)      "Remediate ALL findings + re-review (recommended)"
-      (decline)  "Decline the findings not reachable in normal use (say which and why), remediate the rest + re-review"
+      (decline)  "Decline the findings not reachable in normal use (say which and why), remediate the rest + re-review (native engine)"
       (override) "Proceed with findings open — I push back first"
       (stop)     "Halt; open findings remain in the review file"
     user_response = reply
@@ -363,7 +363,7 @@ loop:
       goto Engineer Override
     case decline:
       run review's round-state.md § Decline (named findings, reason, ledger "docs/code-reviews/{session.name}-findings-ledger.json")
-      gating = the findings it did not decline; continue as case yes with them
+      gating = the findings it did not decline; continue as case yes with them   # the staged ledger commits even when gating is now empty
     case yes:                                         # default; auto always lands here
       # remediate EVERY in-scope finding — directly, or via a spawned developer subagent for disjoint
       # areas. NEVER re-invoke sdlc:implement (it re-reads the issue, re-plans, and re-gates).

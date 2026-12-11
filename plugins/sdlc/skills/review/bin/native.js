@@ -24,7 +24,8 @@
  * prior  Reads the findings ledger's latest round and prints { prior: [{ id: "P<n>", file, title, category,
  *        severity, unverified? }] } for its OPEN code findings, then its fixes no round has verified (RESOLVED with
  *        verified: false; acceptance-criteria findings keep a fixed identity), and declined: [{ file, title, category,
- *        reason }] (the ledger's declined list; args sends each as an accepted trade-off, parse drops one raised again);
+ *        reason }] (the ledger's declined list, --target's only; args sends each as an accepted trade-off, parse drops
+ *        one raised again);
  *        an absent ledger prints { prior: [], declined: [] }. --target: only that branch's rounds count, so a ledger an earlier
  *        branch of the same ticket left never hands its findings on.
  * parse  stdin: the /code-review reply — a { findings, acs } object or a findings array, in the last ```json
@@ -206,6 +207,7 @@ function priorFromLedger(opts) {
     prior: [...open, ...unverified].map((f, i) => ({ id: `P${i + 1}`, file: f.file, title: f.title, category: f.category,
       severity: f.severity, ...(f.status === 'RESOLVED' ? { unverified: true } : {}) })),
     declined: (Array.isArray(ledger.declined) ? ledger.declined : [])
+      .filter((d) => opts.target === undefined || (d.target ?? ledger.target) === opts.target)
       .map((d) => ({ file: d.file, title: d.title, category: d.category, reason: d.reason })),
   };
 }
@@ -320,7 +322,8 @@ function acFinding(r) {
 function parseReply(raw, opts) {
   const priorDoc = opts.prior ? readFile(opts.prior, 'prior') : {};
   const priorList = priorDoc.prior || [];
-  const declined = new Set((priorDoc.declined || []).map((d, i) => identity({ location: d.file, title: d.title, category: d.category }, `declined ${i}`).fingerprint));
+  const sameFinding = (id) => `${id.file}\0${id.summaryNormalized}`;   // file + title: a re-raise may pick another category
+  const declined = new Set((priorDoc.declined || []).map((d, i) => sameFinding(identity({ location: d.file, title: d.title }, `declined ${i}`))));
   const prior = new Map(priorList.map((p) => [p.id, p]));
   const acs = opts.acs === undefined ? null : readFile(opts.acs, 'acs');
   if (acs !== null && !Array.isArray(acs)) throw new CliError('--acs must name a JSON array of criteria');
@@ -363,7 +366,7 @@ function parseReply(raw, opts) {
   });
   // A declined finding the reply raises again is dropped: the ledger records it DECLINED, never gating.
   for (let i = findings.length - 1; i >= 0; i--) {
-    if (declined.has(identity(findings[i], `finding ${i}`).fingerprint)) findings.splice(i, 1);
+    if (declined.has(sameFinding(identity(findings[i], `finding ${i}`)))) findings.splice(i, 1);
   }
   // A prior finding is verified fixed only on an explicit "fixed" verdict with a citation, and never when re-reported.
   const reReported = new Set(findings.map((f) => f.prior_id).filter(Boolean));
