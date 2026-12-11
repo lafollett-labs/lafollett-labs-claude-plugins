@@ -38,13 +38,17 @@ if session.stashed_changes_ref exists:
       (a) "Commit the uncommitted changes — engineer reviews + commits"
       (b) "Discard them — git checkout -- . + git clean -fd"
       (c) "Leave them; skip the stash pop — engineer reconciles later; stash stays as session.stashed_changes_ref"
-    do NOT pop on top of dirty state — guaranteed conflict + entanglement
+    do NOT pop on top of dirty state
+    match user_response:
+      case (a): wait for the engineer's commit, then pop below
+      case (b): discard them, then pop below
+      case (c): skip the pop; print session.stashed_changes_ref; return to End
 ```
 
 Resolve stash message → revision (NEVER pass the message string to `git stash pop`):
 
 ```text
-if session.stashed_changes_ref exists AND dirty check above resolved cleanly:
+if session.stashed_changes_ref exists AND the dirty check above did not skip the pop:
   stash_rev = $(git stash list --format='%gd %s' \
                 | grep -F " {session.stashed_changes_ref}" \
                 | head -1 | awk '{print $1}')

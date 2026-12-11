@@ -29,57 +29,21 @@ if any check fails (excluding flake — see below):
 Applies to build and lint.
 
 ```text
-new_warnings        = warnings on touched files at HEAD but NOT at session.branch_cut
-                      (i.e., introduced by THIS branch's diff since branch creation)
+new_warnings         = warnings on touched files at HEAD but NOT at session.branch_cut
 preexisting_warnings = warnings on touched files at session.branch_cut
-                      (i.e., already present before this branch's diff)
 
-session.waived_warnings carries BOTH the disposition and the specific warning
-records it covers, so subsequent commits know what to suppress and what to
-re-prompt on:
-
-  session.waived_warnings = {
-    disposition:     "fix-in-scope" | "waive-for-branch" | "waive-and-ticket",
-    warnings:        [ (file, line, code), ... ],   # warning identifiers as tuples
-    followup_ticket: "#<N>" or null                  # populated only when
-                                                     # disposition == "waive-and-ticket"
-  }
-
-gate on the FIRST commit of the branch:
-  new_warnings must be ZERO before any commit lands
-
-  if preexisting_warnings is not empty:
+before every commit:
+  new_warnings must be ZERO
+  if any (file, line, code) in preexisting_warnings is not in session.waived_warnings.warnings (unset before the first prompt):
     report the list ONCE in the question context, then:
     AskUserQuestion → "Pre-existing warnings on touched files — how to handle?"; options:
       (a) "fix-in-scope — expand plan to fix them"
       (b) "waive-for-branch — accept for this branch"
       (c) "waive-and-ticket — open a follow-up issue (sdlc:plan create-standalone), then accept"
-    match user_response:
-      case (a):                   # fix-in-scope → expand plan (go through the Scope expansion gate, loaded with this file)
-        session.waived_warnings = {
-          disposition:     "fix-in-scope",
-          warnings:        preexisting_warnings,
-          followup_ticket: null
-        }
-      case (b):
-        session.waived_warnings = {
-          disposition:     "waive-for-branch",
-          warnings:        preexisting_warnings,
-          followup_ticket: null
-        }
-      case (c):                   # open the follow-up issue first
-        session.waived_warnings = {
-          disposition:     "waive-and-ticket",
-          warnings:        preexisting_warnings,
-          followup_ticket: "#<new issue number>"
-        }
-
-on every subsequent commit:
-  new_warnings must still be ZERO
-  any warning whose (file, line, code) is in session.waived_warnings.warnings:
-    do NOT re-prompt
-  any warning NOT in session.waived_warnings.warnings:
-    re-trigger the lifecycle above (treat as a fresh preexisting set)
+    if (a): expand the plan through the Scope expansion gate (loaded with this file)
+    if (c): open the follow-up issue first
+    session.waived_warnings = {disposition: the chosen option's name, warnings: preexisting_warnings,
+                               followup_ticket: "#<new issue number>" if (c) else null}
 ```
 
 ## Flake handling
@@ -89,10 +53,10 @@ Within the test axis.
 ```text
 if test outcome on initial run is fail OR error (assertion failure, crash, or timeout):
   re-run the test 3 times in isolation
-  match outcome_set across 4 runs:
-    case [fail, fail, fail, fail]:  real failure — fix the bug, do NOT treat as flake
-    case [pass, pass, pass, pass]:  initial run was a one-off — log and proceed
-    case anything mixed (≥1 pass AND ≥1 fail across the 4 runs):  flake
+  match the 3 re-runs' outcomes:
+    case all fail:  real failure — fix the bug, do NOT treat as flake
+    case all pass:  initial run was a one-off — log and proceed
+    case mixed:     flake
       🟡 Waiting on you — flaky test detected: {test_name}
       AskUserQuestion → "Flaky test {test_name} — how to proceed?"; options:
         (a) "Fix the flake before committing (recommended)"

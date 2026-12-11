@@ -71,12 +71,7 @@ if scout.areas is empty:
 
   match user_response:
     case (a):
-      session.scope_scout_retries = (session.scope_scout_retries or 0) + 1
-      if session.scope_scout_retries > 3:
-        🛑 Hard stop — empty-scope re-scout limit reached after 3 attempts
-        ask user to choose (b) confirm-docs-only or (c) wrong-repo; do NOT loop further
-      else:
-        re-run Step 1 (Scope Scout) with refined prompt
+      re-run Step 1 (Scope Scout) with refined prompt
     case (b):
       session.plan_size = "XS"
       goto Step 5 with a one-line plan        # item 6 says "confirmed docs-only / config-only"; Step 6 still gates it
@@ -111,12 +106,7 @@ Handle response:
 ```text
 match user_response:
   case (a):
-    session.scope_scout_retries = (session.scope_scout_retries or 0) + 1
-    if session.scope_scout_retries > 3:
-      🛑 Hard stop — Multi-Area Gate reached after 3 re-scout attempts
-      ask user to choose (b) provide-description or (c) confirm-out-of-scope; do NOT loop further
-    else:
-      re-run Step 1 (Scope Scout) with new path(s) available
+    re-run Step 1 (Scope Scout) with new path(s) available
   case (b):
     architects design from the pasted description and MUST NOT infer beyond it; Step 5 item 6 lists it
     goto Step 2
@@ -130,11 +120,11 @@ match user_response:
 
 Size is determined by what the scout found, not by the ticket text.
 
-| Size  | Scout signal                                                                  | Planning approach                                        |
-| -     | -                                                                             | -                                                        |
-| XS/S  | 1–3 files, localized, no cross-cutting concerns                               | No additional explorers; 1 architect agent.              |
-| M     | A few related files, minor shared concerns                                    | 1 additional explorer + 1 architect agent.               |
-| L/XL  | Many files, shared infrastructure, uncertain architecture, risky patterns     | 2 additional explorers + 2–3 architect agents.           |
+| Size | Scout signal |
+| - | - |
+| XS/S | 1–3 files, localized, no cross-cutting concerns |
+| M | A few related files, minor shared concerns |
+| L/XL | Many files, shared infrastructure, uncertain architecture, risky patterns |
 
 ```text
 session.plan_size = chosen size from the table above
@@ -249,67 +239,24 @@ Present this to the user:
                                that will implement it; engineers reference these
                                indices in Phase 4 commit-message footers
                                (e.g., commit body "AC: 1, 3")
-8. PE-domain hint            — see PE_DOMAIN_HINT below
-
-session.matched_pes = result of PE_DOMAIN_HINT pseudocode below
-                      (carried into End block's completion summary)
+8. PE hint                   — the PEs `--engine pe` would dispatch (the default native engine dispatches none)
 ```
 
-`PE_DOMAIN_HINT` (informational only — actual PE dispatch happens in the `review` skill):
-
 ```text
-matched_pes = []; domain_pes = []
-
-for file in plan.key_files:          # a preview; skills/review/bin/scope.js holds the authoritative globs
-  match file:
-    case "*.cs" | "*.csproj" | "*.sln"                  → matched_pes += ["sdlc:pe-csharp"]
-    case "*.ts" | "*.html" under Angular project        → matched_pes += ["sdlc:pe-angular"]
-    case "*.sql" | "migrations/*"                       → matched_pes += ["sdlc:pe-sql-server"]
-    case ".github/workflows/*.yml" | ".github/workflows/*.yaml"
-       | "action.yml" | "action.yaml"                   → matched_pes += ["sdlc:pe-github-actions"]
-    case "*.go" | "go.mod" | "go.sum"                   → matched_pes += ["sdlc:pe-go"]
-    case "*.rs" | "Cargo.toml" | "Cargo.lock"
-       | "rust-toolchain*" | ".cargo/config.toml" | ".cargo/config" → matched_pes += ["sdlc:pe-rust"]
-    case "*.vue" | "nuxt.config.*" | "tailwind.config.*"
-       | "vite.config.*" | "*.webmanifest" under a package.json depending on vue → matched_pes += ["sdlc:pe-vue"]
-    case "cdk.json" | "*.tf" | "Dockerfile*"
-       | "template.yml" | "*.template.yaml"             → matched_pes += ["sdlc:pe-aws-infra"]
-    case "scripts/dev/**" shell or extensionless | ".githooks/**" | ".husky/**" | "lefthook*.yml" | ".lefthook.yml"
-       | "scripts/**/*.sh" with a "# pe: devtools" header → matched_pes += ["sdlc:pe-devtools"]
-    case "**/SKILL.md" | "**/agents/*.md" | "**/commands/*.md"
-       | "**/CLAUDE.md" | "**/CLAUDE.*.md" | "**/*.code.md" | "**/*.ceo.md"
-       | ".claude/rules/**"
-       | governance references/*.md, model-consumed assets/*.md, plugin/skill READMEs
-                                                        → matched_pes += ["sdlc:pe-governance"]
-  if (file ends in .rs | .vue | .js | .ts | .mjs | .cjs | .mts | .cts | .jsx | .tsx
-      and a directory word is audio, dsp, or pitch)
-     or (file ends in .js | .ts | .mjs | .cjs | .mts | .cts | .jsx | .tsx and its name contains worklet):
-    domain_pes += ["sdlc:pe-audio"]                     # beside the file's stack PE, never instead
-    if no case above matched: matched_pes += ["sdlc:pe-general-purpose"]
-
-session.matched_pes = unique(matched_pes + domain_pes)
-
-if session.matched_pes is not empty:
-  print "Review will dispatch: " + join(session.matched_pes, ", ")
-else:
-  print "Review will route to sdlc:pe-general-purpose (no PE domain match)"
+existing = the key files that exist in the working tree, comma-joined
+p = node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/scope.js" classify --root "$(git rev-parse --show-toplevel)" --mode files --targets '{existing}'
+session.matched_pes = ["sdlc:" + pe for pe in p.matched_pes] if existing and exit == 0 else []   # carried into End's summary
+print "With --engine pe, review would dispatch: " + join(session.matched_pes, ", ") if session.matched_pes
 ```
 
 ## Step 6 — HARD STOP
 
-Under `session.incident`, SKILL.md Phase 3 answers this gate with the plan reviewer instead; run this step only
-when Phase 3 hands the gate back on escalate, with the reviewer's concern leading the question.
-
-Apply the **🟡 Waiting on you** convention (see SKILL.md → User-Facing Output Conventions).
-
-This gate is ALWAYS interactive — in `--auto` it is the single retained human stop (a concrete plan is
-the strongest consent). Auto NEVER auto-approves the plan. When `session.auto`, include the reminder in
-the question context so the approval is informed consent.
-
-Present the plan above, then invoke the gate:
-
 ```text
-AskUserQuestion → "Approve this plan? (--auto: approving runs implementation unattended; any halt hands control back)"; options:
+if session.incident and Phase 3 has not handed the gate back on escalate: skip this step   # the plan reviewer answers it
+present the plan above
+q = "Approve this plan?" + (" (--auto: approving runs implementation unattended; any halt hands control back)" if session.auto else "")
+q = d.concern + " — " + q if Phase 3 handed the gate back on escalate
+AskUserQuestion → "{q}"; options:
   (a) "Approve & implement (recommended) — proceed to Phase 4"
   (b) "Revise — I'll describe changes (use the prompt's free-text / Other reply)"
 ```

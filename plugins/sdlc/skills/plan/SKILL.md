@@ -11,12 +11,10 @@ Initial input: `$ARGUMENTS`
 
 ## Operating Principles
 
-```text
-track every command's phases with TaskCreate / TaskUpdate: in_progress on start, completed on finish
-never discard / stash / commit / overwrite uncommitted user work without explicit approval
-intent over implementation: every issue file follows references/bdd-conventions.md
-post-write stop: after a command's GitHub writes, STOP — no branches, no implementation, no status moves beyond status:todo
-```
+- Track every command's phases with TaskCreate / TaskUpdate: in_progress on start, completed on finish.
+- Never discard, stash, commit or overwrite uncommitted user work without explicit approval.
+- Intent over implementation: every issue file follows references/bdd-conventions.md.
+- After a command's GitHub writes, STOP: no branches, no implementation, no status moves beyond status:todo.
 
 The Markdown file is the issue: its first H1 is the title and everything after it is the body. Change an issue by editing its file and running `update`; `update` overwrites the body on GitHub, so pull edits made on GitHub down with `import` first.
 

@@ -1,7 +1,7 @@
 ---
 name: deliver
 description: >-
-  Thin SDLC orchestrator that chains sdlc:implement -> sdlc:review -> sdlc:pull-request for one ticket, a GitHub issue (#42) or a local story code (LT-02). On invocation it detects prior progress and offers an explicit resume menu, runs an automated fix loop that drives sdlc:review's Gate 1 to a locked state (a clean round, or 2 consecutive with --engine pe; bounded by review's deterministic round cap) by remediating every in-scope MEDIUM+ finding (LOW/INFO are advisory and carried to the PR) — an engineer override requires mandatory agent pushback — enforces a human verification gate before any PR, and short-circuits cleanly on spike outcomes. Owns only cross-skill orchestration — delegates all real work to the three peer skills and never dispatches PE agents itself. This skill should be used when the engineer says "Deliver this issue", "Take #42 end-to-end", "Deliver LT-02", or invokes "/sdlc:deliver".
+  Chains sdlc:implement -> sdlc:review -> sdlc:pull-request for one ticket, a GitHub issue (#42) or a local story code (LT-02): offers a resume menu for prior progress, runs a fix loop that remediates every in-scope MEDIUM+ finding until review's Gate 1 locks (an override needs agent pushback), and stops at a human verification gate before the PR. Use when the engineer says "Deliver this issue", "Take #42 end-to-end", "Deliver LT-02", or invokes "/sdlc:deliver".
 argument-hint: "[#ISSUE | STORY-CODE] [--auto] [--incident] [--no-slack] [--model-by-review-tier | --no-model-by-review-tier] [--builds worktree|checkout|off] [--accept \"<trade-off>\"]..."
 ---
 
@@ -17,7 +17,7 @@ phases:
   0.5 — Auto consent banner     --auto ONLY, fresh entry: disclose the unattended chain (no reply) (deliver-owned)
   1   — Implement               invoke sdlc:implement (commits code OR writes a spike doc); --auto keeps its plan gate; --incident: a reviewer answers it
   S   — Spike short-circuit     spike outcome → skip review + PR, summarize (deliver-owned)
-  2   — Review                  invoke sdlc:review (records the round in docs/code-reviews/)
+  2   — Review                  invoke sdlc:review (records the round on the PR, else docs/code-reviews/)
   3   — Fix loop                drive review's Gate 1 to LOCKED (1 clean round; 2 with --engine pe); HUMAN_GATE hands back (deliver-owned); --auto: remediate, halts on the conditions below
   6.5 — Verification gate       HARD STOP — human approves before any PR (deliver-owned); --auto: auto-approved + recorded
   7   — Pull request            invoke sdlc:pull-request (push, PR, Copilot, status:in-review, optional Slack)
@@ -26,9 +26,13 @@ phases:
 
 ## Operating Principles
 
-```text
-track every phase with TaskCreate / TaskUpdate: in_progress when starting; completed when done
+- Track every phase with TaskCreate / TaskUpdate: in_progress when starting, completed when done.
+- Delegate, never duplicate: every sub-skill owns its own gates (implement's planning HARD STOP; review's scope banner, multi-round loop and review-file commit; pull-request's base, reviewer, title, intent, label and Slack gates). Never re-ask anything a sub-skill already asked.
+- Never dispatch PE agents: deliver only invokes sdlc:review and reads the review file.
+- Sub-skills communicate via side effects, not return values: after each returns, re-probe git and files (branch, commits ahead, spike doc, review file and verdict).
+- Invoke sub-skills fully qualified (sdlc:implement, sdlc:review, sdlc:pull-request), never by bare name.
 
+```text
 deliver owns EXACTLY three control points — add no others:
   Phase 0   — resume menu (entry routing)
   Phase 3   — fix-loop round prompt
@@ -38,32 +42,19 @@ auto mode (--auto, opt-in, per-invocation):
   human stops = sdlc:implement's PLAN gate (under --incident only on escalate) + copilot-review's confirm when a Copilot thread needs a decision.
     deliver passes --auto down; each sub-skill auto-resolves its happy-path gates. deliver auto-resolves
     Phase 3 (remediate) + 6.5 (approve), RECORDED in session.auto_decisions. Phase 0.5 discloses the unattended PR up front.
-  HALTS + hands back on: spike, unresolvable / no-progress finding, override, loop-guard, review HUMAN_GATE.
-
-delegate, never duplicate:
-  every sub-skill owns its own gates (implement's planning HARD STOP; review's scope banner
-  + multi-round loop (ledger-driven, round cap) + review-file commit; pull-request's base/reviewer/title/intent/label/Slack gates)
-  do not re-ask anything a sub-skill already asks — the engineer already answered it there
-
-never dispatch PE agents: PE review lives in sdlc:review; deliver only invokes it and reads the review file
-
-sub-skills communicate via SIDE EFFECTS, not return values:
-  after each sub-skill returns, re-probe git + files to learn the outcome
-  (branch, commits-ahead, spike doc, review file + verdict)
-
-invoke sub-skills fully qualified (sdlc:implement, sdlc:review, sdlc:pull-request) — never the bare names
+  HALTS + hands back on: spike, unresolvable / no-progress finding, override, review HUMAN_GATE.
 ```
 
 ## User-Facing Output Conventions
 
-```text
-🟡 Waiting on you — paused at an input gate (Phase 0 resume menu, Phase 3 round prompt)
-🛑 Hard stop       — Phase 6.5 verification gate; Phase 3 engineer-override pushback
-🤖 Auto-resolved   — --auto took a deliver-owned gate decision unattended (recorded for audit)
-❌ Error           — required step failed (no ticket key; a sub-skill aborted mid-flow)
-⚠️  Warning        — advisory; not a pause (implement produced no commits; issue read failed)
-✅ Done            — final completion summary (exactly one firing per session)
-```
+| Marker | Meaning |
+| - | - |
+| 🟡 Waiting on you | paused at an input gate (Phase 0 resume menu, Phase 3 round prompt) |
+| 🛑 Hard stop | Phase 6.5 verification gate; Phase 3 engineer-override pushback |
+| 🤖 Auto-resolved | `--auto` took a deliver-owned gate decision unattended (recorded for audit) |
+| ❌ Error | required step failed (no ticket key; a sub-skill aborted mid-flow) |
+| ⚠️ Warning | advisory; not a pause (implement produced no commits; issue read failed) |
+| ✅ Done | final completion summary (exactly one firing per session) |
 
 Gate rendering — every input gate is presented by INVOKING the AskUserQuestion tool, never as prose:
 
@@ -208,11 +199,11 @@ print (no reply — the plan approval below is your one decision now):
 > AUTO MODE — {session.ticket_key} {title} ({type})
 > Scope: {1–3 line AC summary, or "ACs unavailable — proceeding on ticket key only"}
 > Your stop now is the upcoming PLAN approval{" (--incident: a plan reviewer answers it; you decide only on escalate)" if session.incident}. Approving it runs the rest unattended:
->   TDD implementation → sdlc:review to a LOCKED Gate 1 (auto-remediating every finding)
->   → PR opened → one Copilot confirm, only if a MEDIUM+ Copilot thread needs a decision
+>   TDD implementation (a draft PR opens after the first commit) → sdlc:review to a LOCKED Gate 1
+>   (remediating or declining every MEDIUM+ finding) → PR marked ready → one Copilot confirm, only if a MEDIUM+ Copilot thread needs a decision
 >   → issue labelled status:in-review{" → PR announced in Slack" if session.settings.slack.enabled and not session.no_slack}.
 > I will HALT and hand back if: it's a spike, a finding can't be resolved or stops making progress,
->   an override is needed, the fix loop trips its guard, or review's convergence controller escalates (HUMAN_GATE).
+>   an override is needed, or review's convergence controller escalates (HUMAN_GATE).
 
 session.auto_decisions.append("Phase 0.5 — auto run consented for {session.ticket_key} by @{session.engineer}")
 goto Phase 1
@@ -335,18 +326,15 @@ loop:
       session.auto_decisions.append("Phase 3 Round {session.fix_round} — auto HALTED: no progress (identical findings)")
       session.auto = false
       🛑 Hard stop — handing back to interactive fix loop; open findings in {session.review_file}
-    elif session.fix_round > 8:                       # deliver auto-only guard; review's per-cycle round cap bounds every mode
-      🤖 Auto-resolved — HALT: auto loop guard tripped at round {session.fix_round} (cap 8)
-      session.auto_decisions.append("Phase 3 Round {session.fix_round} — auto HALTED: loop guard (cap 8)")
-      session.auto = false
-      🛑 Hard stop — handing back to interactive fix loop; open findings in {session.review_file}
     else:
       session.last_finding_sig = finding_sig
       🤖 Auto-resolved — fix loop Round {session.fix_round}: remediate ALL ({total} in-scope)
       session.auto_decisions.append("Phase 3 Round {session.fix_round} — auto-remediated {total} in-scope finding(s)")
       user_response = "yes"                           # auto picks the default; override/stop are human-only
 
-  if not session.auto:                                # interactive — incl. a run just handed back by a halt above
+  if not session.auto and review's Phase 6 prompt asked about this round:   # never re-ask; an override there closed the gate above
+    user_response = its answer: remediate → yes · decline → yes, with gating = the findings it did not decline · abort → stop
+  elif not session.auto:                              # a run handed back by a halt above, or a resume straight into the loop
     🟡 Waiting on you — fix loop, Round {session.fix_round}
     gate_prefix = "🛑 {gate_status} — " if gate_status starts with "HUMAN_GATE" else ""   # the controller's reason stays visible after a handback
     AskUserQuestion → "{gate_prefix}{total} in-scope findings ({counts.CRITICAL} C · {counts.HIGH} H · {counts.MEDIUM} M; +{advisory} advisory, not remediated) — how to proceed?"; options:

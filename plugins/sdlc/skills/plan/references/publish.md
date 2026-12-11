@@ -24,16 +24,3 @@ The file's H1 (minus an `Epic:|Story:|Task:|Bug:` label) is the title; the lines
 | `⚠️ #N: the stored body differs from <file> at body line L — sent "…", stored "…"` | GitHub holds something else; fix the file, then `update` |
 | `⚠️ #N: readback check skipped (…)` | the readback failed; compare the issue with the file by hand |
 | `; K readback finding(s) — fix the file, then run update` | suffix on the summary line |
-
-## gh calls
-
-| Step | Call |
-| - | - |
-| repo | `gh repo view --json nameWithOwner,url` |
-| labels | `gh label list --json name --limit 1000`; missing → `gh label create <l> --color <hex> --description <d>` |
-| create | `gh issue create --title <t> --label <type> [--label status:todo] --body-file -` |
-| update | `gh issue edit <N> --title <t> --body-file -` |
-| readback | `gh issue view <N> --json body` |
-| link | `gh api repos/{o}/{r}/issues/<N>` → `.id`; `gh api -X POST repos/{o}/{r}/issues/<epic>/sub_issues -F sub_issue_id=<id>` |
-| list children | `gh api 'repos/{o}/{r}/issues/<epic>/sub_issues?per_page=100' --paginate --slurp`; items whose `repository_url` is another repository are ignored |
-| parent | `gh api repos/{o}/{r}/issues/<N>/parent` (404 "No parent issue found" = none) |
