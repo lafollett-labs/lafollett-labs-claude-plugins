@@ -53,7 +53,7 @@
  * A PASS binds to (tree, body_sha): the head's tree SHA and the sha256 of the PR body. A change to either makes it stale.
  * gate2-context scope: "changes" when the newest judged record matches this run's tree, story and inputs (a hash of the
  *   base branch name and the commit subjects) and every judgment finding it holds is still in prior (none dismissed by a
- *   resolved thread); the judge then reads only prior and body_changes ("n: text", each non-blank body line added,
+ *   resolved thread); the judge then judges only prior and each body section holding a line of body_changes ("n: text", each non-blank body line added,
  *   changed or moved since that run, matched against the record's body_lines: a 12-hex sha256 of each line with the
  *   non-blank lines before and after it, kept up to 1000 lines). Else "full".
  * ready: gh pr ready, only when the newest gate2 record is a judged PASS bound to the current tree and body.
@@ -484,7 +484,7 @@ const commitSubjects = (ctx) => git(['log', '--no-merges', '--format=%s', `${ctx
 const inputsOf = (ctx, commits) => hash(`${ctx.base}\0${commits.join('\n')}`);
 
 // Full unless the newest judged run saw the same tree, story, base and commits and none of its judgment findings was
-// dismissed since; then only the prior findings and the body lines added, changed or moved since that run.
+// dismissed since; then the body lines added, changed or moved since that run, whose sections the judge re-reads.
 function judgeScope(ctx, s, prior, commits) {
   const full = { scope: 'full', since_run: null, body_changes: null };
   const last = lib.records(ctx.pr, 'gate2', { cwd: ctx.root }).filter((r) => r && r.judged === true).at(-1);
