@@ -36,14 +36,7 @@ reparent(args):
   run_gi("reparent", "--key " + shq(args.key) + [" --parent " + shq(args.parent)])
 ```
 
-gh-issues.js checks before any write that the issue exists and that the new parent carries the `epic` label. It then looks up the current parent, removes the issue from it, and adds it under the new one. A parent in another repository is never the same as `--parent`; it is removed through its own repository:
-
-| Step | Call |
-| - | - |
-| id | `gh api repos/{o}/{r}/issues/<N>` → `.id` |
-| current parent | `gh api repos/{o}/{r}/issues/<N>/parent` (404 = none) |
-| remove | `gh api -X DELETE repos/<old parent's owner/repo>/issues/<old>/sub_issue -F sub_issue_id=<id>` |
-| add | `gh api -X POST repos/{o}/{r}/issues/<new>/sub_issues -F sub_issue_id=<id>` |
+gh-issues.js checks before any write that the issue exists and that the new parent carries the `epic` label. It then looks up the current parent, removes the issue from it, and adds it under the new one.
 
 An add that fails after the remove leaves the issue standalone and says so; re-running `reparent` finishes the move.
 

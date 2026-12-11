@@ -1,7 +1,7 @@
 ---
 name: pull-request
 description: >-
-  Takes a branch with committed code through review-verdict consumption, branch/commit validation, reviewer resolution (settings, then CODEOWNERS, then ask), push, gh pr create (assignee and reviewers set at create time) or, with --draft, a draft PR with open criteria (sdlc:implement opens one after its first commit) that a later run finalizes with gh pr ready, the head's CI checks, a Copilot code review evaluated locally, the issue's status:in-review label and progress comment, and an optional Slack announcement (when slack.enabled; skippable with --no-slack). Standalone — does not require deliver and never invokes PE agents (the review verdict is read through review-file.js parse). Also nudges an idle PR: a Slack thread reply when Slack is enabled, else a PR comment. This skill should be used when the engineer says "Open the PR", "Create the pull request", "Ship this branch", "/sdlc:pull-request", or "Nudge PR #N", or when invoked by sdlc:deliver.
+  Takes a branch with committed code to a GitHub pull request: validates the branch and commits, reads the review verdict, pushes, opens a draft PR or finalizes one (gh pr ready, then reviewers), runs a Copilot review, labels the issue status:in-review and optionally announces it in Slack. Also nudges an idle PR. Use when the engineer says "Open the PR", "Create the pull request", "Ship this branch", "/sdlc:pull-request", or "Nudge PR #N", or when invoked by sdlc:deliver.
 argument-hint: "[PR#|URL to nudge | --auto for the unattended author path] [--draft] [--no-slack] [--no-copilot]"
 ---
 
@@ -13,7 +13,7 @@ Takes a committed branch to a pushed branch, a GitHub pull request, a Copilot re
 
 ```text
 phases:
-  1 — Pre-flight                 gh auth + repo + labels; settings; Slack MCP; author login
+  1 — Pre-flight                 gh auth + repo + labels; settings; author login
   2 — Branch + commit validation  branch pattern, base branch, Conventional Commits
   3 — Review verdict             read the review via review-file.js parse (no PE dispatch)
   4 — Reviewers                  settings → CODEOWNERS → ask
@@ -32,20 +32,8 @@ gate2 (separate top-level):     script checks + one judgment pass on the PR; PAS
 
 ## Operating Principles
 
-```text
-use TaskCreate / TaskUpdate to track every phase:
-  mark in_progress when starting; completed when done
-
-blocking gates: Phase 2 (dirty tree, branch name, base branch, commit format), Phase 3 (Gate 1 lock,
-  SHA drift), Phase 4 (reviewers), Phase 5 (title/description), Phase 6 (intent; per-step confirms in
-  manual mode; CI validation)
-
-review verdict consumption is read-only — never dispatch PE agents
-
-protect user work:
-  never push, create the PR, label the issue, comment, or post to Slack without approval
-  (one approval in auto mode, per-step in manual)
-```
+- Track every phase with TaskCreate / TaskUpdate: in_progress when starting, completed when done.
+- Never push, create the PR, label the issue, comment, or post to Slack without approval (one approval in auto mode, per-step in manual).
 
 Each phase that lives in a reference reads and writes the same `session.*` state as the body; when the phase starts, read every file in its row (all under `${CLAUDE_PLUGIN_ROOT}`).
 
@@ -67,7 +55,7 @@ Each phase that lives in a reference reads and writes the same `session.*` state
 | 🟡 Waiting on you | paused at an input gate |
 | 🤖 Auto-resolved | `--auto` resolved a happy-path gate unattended |
 | ⚠️ Warning | advisory, not a pause (commit format, reviewer fallback, no issue to label, field-population mismatch, unvalidated PR head, nudge against recent activity) |
-| 🛑 Hard stop | needs out-of-band action (on main, nudge target not `OPEN`, unsafe PR number) |
+| 🛑 Hard stop | needs out-of-band action (on main, nudge target not `OPEN`) |
 | ❌ Error | a required step failed (gh missing or unauthenticated, push rejected, `gh pr create` failed) |
 | ✅ Done | final summary — exactly one per session (author path OR nudge path) |
 
@@ -161,10 +149,11 @@ conventions = node "${CLAUDE_PLUGIN_ROOT}/bin/git-conventions.js"   # JSON on st
 session.branch   = `git branch --show-current`
 session.head_sha = `git rev-parse HEAD`
 
-(v, ec) = `gh pr view --json number,state,isDraft,url`   # the current branch's PR, if any
+(v, ec) = `gh pr view --json number,state,isDraft,url,title`   # the current branch's PR, if any
 session.existing_pr    = v.number if ec == 0 and v.state == "OPEN" else null
 session.existing_draft = session.existing_pr is not null and v.isDraft
 session.existing_url   = v.url if session.existing_pr else null
+session.existing_title = v.title if session.existing_pr else null
 (r, ec) = {conventions} base + (" --pr {session.existing_pr}" if session.existing_pr else "")
 session.default_base = r.base if ec == 0 else "main"   # PR base > branch.<b>.sdlc-base > origin/HEAD > main
 session.base_source  = r.source if ec == 0 else "fallback"

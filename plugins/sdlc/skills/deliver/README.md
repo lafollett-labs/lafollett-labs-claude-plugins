@@ -36,7 +36,7 @@ Re-running `Deliver #42` later resumes where you left off.
 
 ## Options
 
-- **`--auto`**: collapses the happy path to one human interaction (the plan approval), plus one Copilot confirm at the end when a Copilot thread needs a decision. It halts and hands back on anything a pre-approval can't answer (spike, unresolvable finding, override, fix-loop guard, dirty tree, version collision) and logs every auto-resolved gate.
+- **`--auto`**: collapses the happy path to one human interaction (the plan approval), plus one Copilot confirm at the end when a Copilot thread needs a decision. It halts and hands back on anything a pre-approval can't answer (spike, unresolvable finding, override, review's round cap, dirty tree, version collision) and logs every auto-resolved gate.
 - **`--incident`**: passed to `sdlc:implement`, whose plan gate is then answered by the `plan-reviewer` agent; anything a person must decide is escalated back to you.
 - **`--no-slack`**: passed to `sdlc:pull-request`, which then skips only the Slack announcement.
 - **`--model-by-review-tier` / `--no-model-by-review-tier`**, **`--builds worktree|checkout|off`**: passed to every `sdlc:review` run.
