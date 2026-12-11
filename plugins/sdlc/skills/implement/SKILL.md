@@ -1,7 +1,7 @@
 ---
 name: implement
 description: >-
-  Takes one ticket, a GitHub issue (#42) or a local story code (LT-02) from docs/epics, from read to tested, committed code on a conventionally named branch: reads the ticket (gh issue view, or the story file), cuts the branch, labels the issue status:in-progress and writes its progress comment, plans with a scope scout and architect agents behind a hard-stop approval gate, then implements test-first with conventional commits, opening a draft PR through sdlc:pull-request --draft after the first commit. For a spike it writes, commits and pushes a findings doc instead of code, with no PR. Stops at committed code; review, finalizing the PR, and Slack belong to sdlc:review, sdlc:pull-request, and sdlc:deliver. This skill should be used when the engineer says "Implement #42", "Start work on #42", "Implement LT-02", "Pick up this issue and build it", invokes "/sdlc:implement", or when invoked by sdlc:deliver.
+  Takes one ticket, a GitHub issue (#42) or a local story code (LT-02), from read to tested, committed code on a conventionally named branch: plans behind a hard-stop approval gate, implements test-first with conventional commits, and opens a draft PR after the first commit; a spike gets a findings doc instead. Use when the engineer says "Implement #42", "Start work on #42", "Implement LT-02", "Pick up this issue and build it", invokes "/sdlc:implement", or when invoked by sdlc:deliver.
 argument-hint: "[#ISSUE | STORY-CODE] [--auto] [--incident] [--resume | --start-over]"
 ---
 
@@ -11,10 +11,11 @@ Initial input: `$ARGUMENTS`
 
 ## Operating Principles
 
-```text
-use TaskCreate / TaskUpdate to track every phase:
-  mark in_progress when starting; completed when done
+- Track every phase with TaskCreate / TaskUpdate: in_progress when starting, completed when done.
+- Never discard, stash, commit, switch or overwrite uncommitted changes without explicit user approval.
+- Never silently expand scope: when Phase 4 work exceeds the approved plan, STOP and surface it to the user.
 
+```text
 phases 1, 2, 3 have blocking gates:
   Phase 1 — ticket confirmation
   Phase 2 — base branch + dirty tree check
@@ -27,37 +28,29 @@ spike == true:
   Phase 4 writes docs/spikes/<key_slug>-<slug>.md
   skip code implementation
 
-protect user work:
-  never discard / stash / commit / switch / overwrite uncommitted changes
-  without explicit user approval
-
-never silently expand scope:
-  if Phase 4 work exceeds the approved plan → STOP, surface to user
-
 auto mode (--auto, opt-in, per-invocation):
   auto-resolve the low-judgment happy-path gates (ticket confirm, spike confirm, existing branch → resume, base → ticket target or the default branch), each 🤖-logged.
   the Phase 3 PLAN gate STAYS interactive — the single retained human stop (--incident: see incident mode).
   every EXCEPTION gate HALTS (flip auto off, present the normal gate): closed issue, dirty tree, several ticket branches,
     multi-area gap, scope expansion, flake, AC-coverage gap, warnings, stash-pop conflict.
   --start-over STOPs: a branch is never renamed or deleted unattended.
-  WITHOUT --auto: byte-for-byte unchanged.
 
 incident mode (--incident, opt-in, per-invocation; combines with --auto, never implies it):
-  sdlc:plan-reviewer answers the Phase 3 PLAN gate; escalate returns it to a person. WITHOUT --incident: byte-for-byte unchanged.
+  sdlc:plan-reviewer answers the Phase 3 PLAN gate; escalate returns it to a person.
 
 user-input gates are visually marked (see User-Facing Output Conventions below)
 ```
 
 ## User-Facing Output Conventions
 
-```text
-🟡 Waiting on you — paused at an input gate (existing branch, base branch, dirty tree, plan approval, flake, AC gap, spike deviation)
-🤖 Auto-resolved   — --auto resolved a happy-path gate unattended (never the plan gate; exceptions HALT)
-⚠️  Warning        — advisory gate; needs a choice but not necessarily a pause (multi-area gap, user-provided spec)
-🛑 Hard stop       — cannot proceed without out-of-band action (empty scope scout, scope expansion, retry limits)
-❌ Error           — required step failed (gh unauthenticated, pull --ff-only, invalid base / work_type, stash pop)
-✅ Done            — the completion summary (exactly one per session; spike OR standard, never both)
-```
+| Marker | Meaning |
+| - | - |
+| 🟡 Waiting on you | paused at an input gate (existing branch, base branch, dirty tree, plan approval, flake, AC gap, spike deviation) |
+| 🤖 Auto-resolved | `--auto` resolved a happy-path gate unattended (never the plan gate; exceptions HALT) |
+| ⚠️ Warning | advisory gate; needs a choice but not necessarily a pause (multi-area gap, user-provided spec) |
+| 🛑 Hard stop | cannot proceed without out-of-band action (empty scope scout, scope expansion) |
+| ❌ Error | required step failed (gh unauthenticated, pull --ff-only, invalid base / work_type, stash pop) |
+| ✅ Done | the completion summary (exactly one per session; spike OR standard, never both) |
 
 Gate rendering — every input gate is presented by INVOKING the AskUserQuestion tool, never as prose:
 
@@ -96,7 +89,6 @@ session.resume     = ("--resume" in tokenize($ARGUMENTS))       # Phase 2: conti
 session.start_over = ("--start-over" in tokenize($ARGUMENTS))   # Phase 2: set that branch aside
 if session.resume and session.start_over: ❌ Error — --resume and --start-over exclude each other; STOP
 arg = $ARGUMENTS without those four flags, trimmed
-if arg matches /^\d+$/: arg = "#" + arg                      # a bare issue number
 
 if arg is empty:
   ask user for the ticket (#42, or a story code such as LT-02)
@@ -210,13 +202,6 @@ match ticket.type:
       anything else / mixed                     → prompt_for_work_type()
 
 prompt_for_work_type(context = ""):
-  session.work_type_prompts = (session.work_type_prompts or 0) + 1
-
-  if session.work_type_prompts > 3:
-    🛑 Hard stop — work_type prompt reached after 3 attempts
-    ask user to either pick a valid value or abort /implement
-    do NOT loop further
-
   🟡 Waiting on you — work type
   AskUserQuestion → "{context} — pick the work type"; options:
     (feat) "new consumer-facing functionality"
@@ -324,9 +309,7 @@ if `git pull --ff-only` fails:
   STOP — do NOT force-reset; ask user how to proceed
 ```
 
-Create the branch — the script derives the slug and maps a spike to `chore/` (GitHub has no `spike/`
-prefix); `session.spike` stays true for Phase 4. The ticket title reaches it on stdin through a quoted
-heredoc, never as a shell argument:
+Create the branch — the script derives the slug and maps a spike to `chore/`; `session.spike` stays true for Phase 4:
 
 ```text
 b = node "${CLAUDE_PLUGIN_ROOT}/bin/git-conventions.js" new --type '{"spike" if session.spike else session.work_type}' --key '{session.ticket_key}' <<'TICKET_TITLE'
@@ -350,7 +333,7 @@ session.branch_cut = `git merge-base 'origin/{session.base_branch}' HEAD`
 
 ## Phase 2.5 — Issue Status + Progress Comment
 
-Goal: the issue shows active work before the engineer hits the planning gate. `sdlc:pull-request` moves it to `status:in-review`.
+Goal: the issue shows active work before the engineer hits the planning gate.
 
 ```text
 if session.issue_number is null:
@@ -369,15 +352,13 @@ read ${CLAUDE_PLUGIN_ROOT}/references/issue-progress-comment.md and run
 neither call blocks (each warns on its own failure); continue to Phase 3
 ```
 
-The section is edited in place on a re-run, so a resumed ticket never gets a second comment.
-
 ---
 
 ## Phase 3 — Plan (HARD STOP)
 
 Goal: an approved implementation plan.
 
-Load **`references/planning-playbook.md`** for the full procedure: scope scout, multi-area verification gate, size classification, explorer/architect dispatch, consolidation format, approval gate.
+Load **`references/planning-playbook.md`** and run it.
 
 ```text
 hard rule:
@@ -389,8 +370,6 @@ hard rule:
                    auto = session.auto, issue_number = session.issue_number)   # issue-progress-comment.md
     d.decision approve → Phase 4 on the adjusted plan; escalate → Step 6 as written, its question led by d.concern
 ```
-
-Plan output must end with the PE-domain hint per `planning-playbook.md` Step 5 — informational only, actual PE dispatch happens in `sdlc:review`.
 
 ---
 
@@ -409,8 +388,7 @@ subjects and footers, scope expansion) and `references/verification-gate.md` (pr
 AC progress tracking) before the first test.
 
 Implement sequentially in the primary session, regardless of `session.plan_size`: one ticket, one branch,
-one primary agent. Parallel writers on one working tree race on files, build artifacts, and
-`.git/index.lock`. Genuinely parallel work is one implement run per story, each in its own worktree;
+one primary agent. Parallel work is one implement run per story, each in its own worktree;
 forming an Agent Team for a single story is the engineer's call, never automatic.
 
 ---
@@ -462,7 +440,7 @@ else:
     - Commits:     {session.commit_count}
     - Type:        {session.work_type}
     - Files:       {session.file_stats}
-    - PE-domains:  {session.matched_pes_display}
+    - PEs (--engine pe): {session.matched_pes_display}
 
   next steps:
     - Run sdlc:review on this branch to verify

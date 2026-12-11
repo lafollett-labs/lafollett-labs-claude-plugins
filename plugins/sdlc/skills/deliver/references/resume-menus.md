@@ -27,7 +27,8 @@ Menu B — code committed, not yet reviewed
     (start-over) "Start over → Phase 1"                                            [start-over]
 
 Menu C — code committed AND reviewed (preamble also shows the latest Gate 1 round's verdict + round + gate status)
-  closed = read_review().gate1.state in ("locked", "overridden")
+  g = read_review().gate1
+  closed = g.state in ("locked", "overridden") and `git diff --quiet '{g.sha}' HEAD -- . ':!docs/code-reviews/'` exits 0
   recommended = (verify) if closed else (re-review)                                # compute before the prompt
   AskUserQuestion → "Resume {ticket_key} — code committed + reviewed. What next?"; options (append "(recommended)" to {recommended}'s label):
     (re-review) "Re-review — fresh sdlc:review round → Phase 2"

@@ -22,7 +22,7 @@ Every sdlc skill reads one merged settings object, bound once per session by `lo
 | Key | Type | Meaning |
 | - | - | - |
 | `pullRequest.reviewers` | string[] | GitHub logins or `org/team` slugs requested on a new PR; empty → CODEOWNERS, then ask |
-| `pullRequest.draft` | bool | open new PRs as drafts |
+| `pullRequest.draft` | bool | keep a newly created PR a draft: its reviewers are requested at create, and the run stops before Gate 2 and `gh pr ready` |
 | `slack.enabled` | bool | false → every Slack step is a no-op |
 | `slack.channel` | string | the channel name (`#eng`) every Slack post goes to |
 | `review.engine` | string | `native` runs the built-in `/code-review`; `pe` (deprecated) dispatches the stack PEs (`--engine` overrides) |

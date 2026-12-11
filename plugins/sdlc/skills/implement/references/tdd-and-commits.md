@@ -19,8 +19,7 @@ for each behavior in plan:
   blue:   refactor for clarity without changing behavior
   verify: run test suite after each red/green cycle
 
-NEVER batch tests and implementation in one pass — that defeats the design
-  pressure of test-first.
+NEVER batch tests and implementation in one pass
 ```
 
 ## Test quality contract
@@ -89,11 +88,7 @@ commit message body (when the commit implements one or more ticket ACs):
   add a footer line listing the AC indices implemented by this commit:
     "AC: 1, 3"
   bare numbers: "#1" in a commit message links issue #1 on GitHub
-  AC indices match those in the Phase 3 AC → behavior map; downstream AC
-  coverage tracking parses these footers.
-
-PR title composition is owned by `sdlc:pull-request` — /implement does NOT
-  constrain the first commit's wording.
+  AC indices match those in the Phase 3 AC → behavior map
 
 after each commit:
   if session.draft_pr is unset:
@@ -104,15 +99,14 @@ after each commit:
       session.draft_pr = the draft PR number it reports, else "declined"   # a declined push is never re-asked this run
       continue
   if session.draft_pr != "declined" and `git push` exits non-zero:   # its own Bash call, never chained
-    ⚠️ Warning — could not push {session.branch}: {first stderr line}; the commit is local only
+    ⚠️ Warning — could not push {session.branch_name}: {first stderr line}; the commit is local only
 ```
 
 ## Scope expansion
 
 ```text
 expansion check compares CURRENT work against session.ticket_acs (the original
-ticket ACs from Phase 1), NOT just the approved plan — silent growth across
-plan revisions is caught here.
+ticket ACs from Phase 1), NOT just the approved plan
 
 if implementation requires work outside the ticket ACs:
   🛑 Hard stop — scope expansion detected

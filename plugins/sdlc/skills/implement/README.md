@@ -1,6 +1,6 @@
 # sdlc:implement
 
-Takes a ticket from "read" to working, tested, committed code on a properly named branch. The ticket is a GitHub issue (`#42`) or a local story code (`LT-02`, a `**Code:** LT-02` line in a `docs/epics/` story file). `implement` reads the ticket, cuts the branch, plans behind a gate you must approve, and implements test-first with conventional commits, then stops. It does not review, open the PR, or post to Slack.
+Takes a ticket from "read" to working, tested, committed code on a properly named branch. The ticket is a GitHub issue (`#42`) or a local story code (`LT-02`, a `**Code:** LT-02` line in a `docs/epics/` story file). `implement` reads the ticket, cuts the branch, plans behind a gate you must approve, and implements test-first with conventional commits. It opens a draft PR after the first commit; it does not review, finalize the PR, or post to Slack.
 
 > This README is the human usage guide. The model-facing contract lives in [`SKILL.md`](./SKILL.md).
 
