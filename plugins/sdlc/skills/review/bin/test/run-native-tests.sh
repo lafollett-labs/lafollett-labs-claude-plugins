@@ -98,6 +98,13 @@ check "no planning files, no rubric and the tier's effort" "$(A '"tier":"TRIVIAL
 check "a long planning list is capped at 10 paths" \
   "$(A '"tier":"STANDARD","planning_files":["e/1.md","e/2.md","e/3.md","e/4.md","e/5.md","e/6.md","e/7.md","e/8.md","e/9.md","e/10.md","e/11.md","e/12.md"]')" \
   'o.args.includes("e/10.md and 2 more in the diff") && !o.args.includes("e/11.md")'
+check "a docs-only change with an open PR has the PR body checked, reported at its section" \
+  "$(A '"tier":"STANDARD","pr_body":12')" \
+  'o.args.includes("PR BODY: this change is docs only. Read PR #12'"'"'s description (`gh pr view 12 --json body --jq .body`)")
+   && o.args.includes("path:line citations") && o.args.includes("file \"PR body § <its section heading>\" and line 0")'
+check "no pr_body, no PR body check" "$(A '"tier":"STANDARD"')" '!o.args.includes("PR BODY")'
+printf '{"tier":"STANDARD","root":"/r","scope":"s","pr_body":"12; rm -rf /"}' | node "$CLI" args >/dev/null 2>&1
+if [ $? -eq 2 ]; then pass "a pr_body that is not a PR number is refused"; else fail "a pr_body that is not a PR number was accepted"; fi
 check "rules files ride in the args" "$(A '"tier":"STANDARD","rules_files":["docs/adr/0004-audio-thread.md"]')" \
   'o.args.includes("REPO RULES: read docs/adr/0004-audio-thread.md and report each rule the change breaks")'
 check "a fix round keeps the tier effort, reviews its fix diff in full and keeps prior findings at any severity" \
