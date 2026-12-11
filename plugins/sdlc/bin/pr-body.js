@@ -29,7 +29,7 @@
  *            Prints { url, number, draft, reviewers_failed: [{ login, error }] }.
  *   update   reads the live body (gh pr view <N> --json number,url,headRefOid,body), rewrites the regions whose vars
  *            key is present (summary; criteria; review + advisory; test_plan; issue → closes, which also reads the
- *            criteria), and re-pins this repository's blob links: a link at another commit moves to the PR head when
+ *            criteria and code; a call without code reads a deferral to the story code as a deferral elsewhere), and re-pins this repository's blob links: a link at another commit moves to the PR head when
  *            the file's blob is identical there (git rev-parse <old>:<path> == <head>:<path>); the rest stay for Gate 2
  *            to fail. Writes the body back with gh pr edit <N> --body-file - only when it changed.
  *            A region with no markers: an owned heading's section is replaced by the marked region (heading kept); a
@@ -39,7 +39,8 @@
  *
  * Closes #<issue> is written only when every criterion is ticked with evidence or deferred; with no criteria, only when
  * vars.no_criteria is true (the ticket states none). A criterion deferred to the PR's own issue or story code (vars.code)
- * writes Refs #<issue> instead: the story continues in a later PR. A section the template owns by heading runs to the next heading of
+ * writes Refs #<issue> instead: the story continues in a later PR. Gate 1 never settles such a deferral, so it reaches this
+ * script only from criteria a caller builds itself or a live body it wrote. A section the template owns by heading runs to the next heading of
  * any level, so its sub-sections stay; a lone "Closes #N" or "Closes #<issue>" placeholder line is the closes region.
  * gh is $SDLC_GH or `gh`. Exit codes: 0 success; 2 any error, { error } on stdout.
  */

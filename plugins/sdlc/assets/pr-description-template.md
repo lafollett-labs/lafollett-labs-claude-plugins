@@ -63,7 +63,7 @@ The input to `pr-body.js render | create | update`. `update` rewrites only the r
 | `notes` | design decisions, trade-offs, migration steps | — (own template only) |
 | `test_plan` | the ticket's `## Test Plan` verbatim (`extract-test-plan.js`), else null for the generic bullet | test-plan |
 | `issue` | the ticket's issue number, else null | closes |
-| `code` | the ticket's story code (`LT-02`), else null; a criterion deferred to it or to `issue` writes `Refs` for `Closes` | closes |
+| `code` | the ticket's story code (`LT-02`), else null; pass it with every `issue`. A criterion deferred to it or to `issue` writes `Refs` for `Closes` (Gate 1 never settles such a criterion: only caller-built criteria or a live body carry one) | closes |
 
 `status`: `satisfied` (needs a `path:line` in `evidence`) · `deferred` (needs `deferred_to`: `#<issue>` or a story code) · `not-satisfied` · `not-verifiable` · `open`.
 
