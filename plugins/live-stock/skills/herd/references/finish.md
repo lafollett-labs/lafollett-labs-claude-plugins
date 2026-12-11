@@ -12,7 +12,6 @@
 - Plan finish
 - Carries
 - Usage
-- Default without a plan finish
 
 ## Order
 
@@ -41,7 +40,7 @@ else:
   record usage (Usage); State finished; then close the lane (SKILL.md Merge: Close the lane)
 ```
 
-A parked row with only stand-in items open counts as settled for Done-when. When the stand-in reports the items done, tick them, run steps 3 to 5, record usage (Usage), then State finished and close the lane (SKILL.md Merge: Close the lane).
+When the stand-in reports the items done, tick them, run steps 3 to 5, record usage (Usage), then State finished and close the lane (SKILL.md Merge: Close the lane).
 
 ## Story file ticks
 
@@ -69,11 +68,11 @@ if not (result ends with its "✅ Done" line and reports no readback findings):
   the step stopped (Order, failure exit) with sdlc:plan's last line, or "no result", as its reason
 ```
 
-The story file comes from the base branch (after the merge), so it matches what shipped.
+The story file comes from the base branch (after the merge).
 
 ## Issue close
 
-Skip this step, logging it done, when the row has no issue. A merged PR that says `Closes #<n>` may already have closed it.
+Skip this step, logging it done, when the row has no issue.
 
 ```text
 i = gh issue view <n> -R <repo> --json state,stateReason,labels
@@ -90,22 +89,15 @@ if not (state CLOSED, stateReason COMPLETED and labels hold status:done and no o
   the step stopped (Order, failure exit) with what the readback shows
 ```
 
-Closing as not planned means declined; it never finishes a story.
-
 ## Done line
 
 Post through the plan's `post_progress`, one line: `✅ Done <KEY> — <what it delivered>`.
 
-```text
-claims = every factual statement in the line (merged, released version, base CI green)
-for claim in claims:
-  if no evidence from this run: remove the claim or prove it first
-post
-```
-
 Keep a posted message's timestamp or URL in Decisions. With no `post_progress` in the plan, skip the post.
 
 ## Plan finish
+
+Skip this step, logging it done, when the plan has no `finish(row)`.
 
 Run the plan's `finish(row)` as written: set the row's status, move interface and milestone rows whose stories are all done, and commit the plan update in the form the plan states.
 
@@ -122,7 +114,3 @@ when a lane opens a PR in that project:
 ## Usage
 
 Run `node <skill-dir>/bin/herd-usage.js` with a `--session` for every session id in the lane's Session cell, and write its numbers to the run file's Usage table beside the rungs the lane ran (`R2`, or `R2→R3` or `R2→opus/xhigh` after a restart at another model). Tokens only, no prices. An error (a transcript missing) goes in the row as the error text; it never stops the finish.
-
-## Default without a plan finish
-
-With no plan `finish(row)`, run Order with step 5 skipped and log "default | - | used for finish" in Decisions.
