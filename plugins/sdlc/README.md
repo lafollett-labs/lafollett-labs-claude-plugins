@@ -39,7 +39,7 @@ node "$PLUGIN/bin/pr-checks.js" merge-ready --pr 7   # exit 0 prints the guarded
 | - | - |
 | Draft | `implement` opens a draft PR after its first commit, criteria open |
 | Gate 1 | each `review` round is one COMMENT review on the PR: a thread per finding, and a round record. A thread resolves only when a later round verifies the fix |
-| Gate 2 | `pull-request` checks the PR, not the code: Gate 1 locked on this change (a rebase or base merge that leaves it alone keeps the lock), criteria ticked with evidence or deferred, citations and blob links at the head, no stray closing keyword, 0 unresolved threads, the project's extra checks, and one judgment pass against the full story. A PASS, bound to the head's tree and the PR body, marks the draft ready |
+| Gate 2 | `pull-request` checks the PR, not the code: Gate 1 locked on this change (a rebase or base merge that leaves it alone keeps the lock), criteria ticked with evidence or deferred, citations and blob links at the head, no stray closing keyword, 0 unresolved threads, the project's extra checks, and one judgment pass against the full story (a re-run on the same code judges only open findings and the body sections that changed). A PASS, bound to the head's tree and the PR body, marks the draft ready |
 | Merge | `pr-checks.js merge-ready` adds CLEAN, required checks passing (SUCCESS, SKIPPED or NEUTRAL) and the merge-phase extra checks; it needs no checkout of the PR |
 
 The PR body's generated parts sit between `<!-- sdlc:NAME -->` markers; a project PR template is filled, never replaced, and updates rewrite only those regions.
