@@ -1,0 +1,2 @@
+### Changed
+- **sdlc** `pe-governance` and review lens 4 judge an instruction file by the least instruction that works: plain intent is enough where a capable model can judge the case, and exact form is still required for commands, data contracts and ordering that must hold. They now also report a no-exceptions rule that only prose backs, and stale references to skills, commands and files. Permission and authority checks are unchanged (`sdlc`).
