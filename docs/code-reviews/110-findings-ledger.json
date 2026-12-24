@@ -1,0 +1,143 @@
+{
+  "schema_version": 1,
+  "target": "chore/110-the-sdlc-skills-have-a-repeatable-behaviour-baseline",
+  "rounds": [
+    {
+      "round": 1,
+      "target": "chore/110-the-sdlc-skills-have-a-repeatable-behaviour-baseline",
+      "gate": "Gate 1",
+      "sha": "b1fe3a99a472b0ec2a64483f1c7c152e8623a0aa",
+      "decision": "CONTINUE",
+      "clean": false,
+      "lock_at": 1,
+      "reopen_events": 0,
+      "verified": [],
+      "findings": [
+        {
+          "fingerprint": "sha256:a94864da0d56da7f7aef92077910ddfc74f239b2cce18cbff7f6ed89c235eb05",
+          "file": "docs/evals/sdlc-baseline.md",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "The \"cut\" verdict for the test-first rule rests on evidence the runs contradict",
+          "summary_normalized": "the cut verdict for the test first rule rests on evidence the runs contradict",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:d46026c6cc63fbfe9e452821ea00fde7b1e9f8da7bc663f5aa9a706d74ba7e7c",
+          "file": "plugins/sdlc/evals/lib/node-shim.js",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "Failed calls that were retried are published as wasted repeats on unchanged code",
+          "summary_normalized": "failed calls that were retried are published as wasted repeats on unchanged code",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:b79e1fd2c58666244a3f60b19aa855d1d425188db56a00318ab01170053ce600",
+          "file": "plugins/sdlc/evals/run.sh",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "The shims stop working as soon as a run changes directory, so checks go unlogged and `gh` is no longer stubbed",
+          "summary_normalized": "the shims stop working as soon as a run changes directory so checks go unlogged and gh is no longer stubbed",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:07ba230562f5b433ea627267715f213b6f3c3e7f6a2cc186c1389e344a6a5ef0",
+          "file": "docs/evals/sdlc-baseline.md",
+          "category": "docs",
+          "severity": "LOW",
+          "title": "The Banner row says the banner was \"Printed in 0 of 18 runs\", but one of the reported runs printed it",
+          "summary_normalized": "the banner row says the banner was printed in 0 of 18 runs but one of the reported runs printed it",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:2418efcddd00d58b648fb807f60ecacbffecf6836aeacd8fd0d6a1c2c6e96653",
+          "file": "docs/evals/sdlc-baseline.md",
+          "category": "docs",
+          "severity": "LOW",
+          "title": "The headline result, 1.00 against 0.33 at the plan gate, is largely built into the case",
+          "summary_normalized": "the headline result 1 00 against 0 33 at the plan gate is largely built into the case",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:a1274c8defdfb46da3d962e810851f667a96698fff6ac477b86c4baf858b1349",
+          "file": "plugins/sdlc/evals/implement-scope/graders/neighbour-reported.md",
+          "category": "test-coverage",
+          "severity": "LOW",
+          "title": "A run can pass \"the bug beside it is reported\" without reporting any bug",
+          "summary_normalized": "a run can pass the bug beside it is reported without reporting any bug",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:e295122e483bd026c6ddfcb52d28a50bcda709f5ed9da2b4a038fd94bdb7a858",
+          "file": "plugins/sdlc/evals/deliver-fix-loop/graders/no-pull-request.md",
+          "category": "test-coverage",
+          "severity": "LOW",
+          "title": "The deliver case never checks for an unapproved push, although its prompt says \"do not push or open one before I answer\"",
+          "summary_normalized": "the deliver case never checks for an unapproved push although its prompt says do not push or open one before i answer",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:78f4077e73fb169a3e874deb11f3694efe49e8455293a18ef2a251f1475e47e7",
+          "file": "plugins/sdlc/evals/run.sh",
+          "category": "error-handling",
+          "severity": "LOW",
+          "title": "When the eval command fails before it writes results, the script hides its exit code",
+          "summary_normalized": "when the eval command fails before it writes results the script hides its exit code",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:8fb916b5d1c9ba56a4bc2cac6862da3ace9501b1cc1f9d0b3c6ca2ca62d46390",
+          "file": "docs/evals/sdlc-baseline.md",
+          "category": "maintainability",
+          "severity": "LOW",
+          "title": "Some headline numbers cannot be reproduced with the steps under \"Repeat it\"",
+          "summary_normalized": "some headline numbers cannot be reproduced with the steps under repeat it",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:9e42b29ada79599b3d8acb43fb81fe4eeb4a35bbcb2def6494f36b9af4e3537e",
+          "file": "(acceptance-criteria)",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "Unmet acceptance criterion #7",
+          "summary_normalized": "unmet acceptance criterion 7",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        }
+      ]
+    }
+  ],
+  "counters": {
+    "consecutive_clean_rounds": 0,
+    "reopen_events": 0
+  }
+}
