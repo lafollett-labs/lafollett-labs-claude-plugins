@@ -50,31 +50,7 @@ Each phase that lives in a reference reads and writes the same `session.*` state
 
 ## User-Facing Output Conventions
 
-| Marker | Meaning |
-| - | - |
-| 🟡 Waiting on you | paused at an input gate |
-| 🤖 Auto-resolved | `--auto` resolved a happy-path gate unattended |
-| ⚠️ Warning | advisory, not a pause (commit format, reviewer fallback, no issue to label, field-population mismatch, unvalidated PR head, nudge against recent activity) |
-| 🛑 Hard stop | needs out-of-band action (on main, nudge target not `OPEN`) |
-| ❌ Error | a required step failed (gh missing or unauthenticated, push rejected, `gh pr create` failed) |
-| ✅ Done | final summary — exactly one per session (author path OR nudge path) |
-
-Gate rendering — every input gate is presented by INVOKING the AskUserQuestion tool, never as prose:
-
-```text
-for each 🟡 / yes-no / choice gate:
-  question = gate name + one-line context (branch, PR url, what just happened)
-  header   = ≤12-char gate label
-  options  = the gate's enumerated choices, each → { label: terse choice, description: trailing clause }
-             a stated default/preferred choice is listed FIRST with "(recommended)" appended to its label
-  free-text answer (base branch, custom value) → the user's "Other" free-text reply
-  the returned selection feeds the existing `match user_response` dispatch UNCHANGED
-
-  if session.auto and the gate is an auto-resolvable happy-path gate:
-    skip the tool; resolve per the auto contract; record 🤖
-```
-
-Invoke AskUserQuestion only when the user must act, one call per decision; the canonical shape is `AskUserQuestion → "{q}"; options:` then one `({tag}) "label"` per line.
+Gate rendering — every input gate is presented by INVOKING the AskUserQuestion tool, never as prose: a stated default/preferred choice is listed FIRST with "(recommended)" appended to its label, and a free-text answer is the user's "Other" free-text reply. If `session.auto` and the gate is an auto-resolvable happy-path gate, skip the tool; resolve per the auto contract; record 🤖.
 
 ---
 
@@ -387,24 +363,11 @@ Run Phase 9 of `references/announce-and-transition.md`.
 
 ## End — Author-path Summary
 
-```text
-✅ Done — PR opened
-  - Issue:     {session.ticket_key or "—"} → {"status:in-review" if session.status_move.changed else "status unchanged (see the warning above)"}
-  - Branch:    {session.branch} → {session.base_branch}
-  - PR:        #{session.pr_number} {session.pr_url}
-  - Assignee:  @{session.author}
-  - Reviewers: {csv of session.reviewers, or "none"}
-  - Gate 2:    {session.gate2.result} ({session.gate2.phase}) {session.gate2.url}  OR "not run (left a draft)"
-  - CI:        {session.ci_validation}
-  - Copilot:   {session.copilot_line}
-  - Slack:     posted to #{channel.name} (ts={session.slack_message_ts})
-               OR "copy-paste block printed" OR "skipped (manual intent)"
-               OR "skipped (--no-slack)" OR "off (slack.enabled is false)"
+Print one short ✅ Done summary: the PR's number and URL, branch → base, `session.status_move` (or that the status is unchanged), reviewers, Gate 2's result and URL (or "not run (left a draft)"), `{session.ci_validation}`, `{session.copilot_line}`, and whether the Slack announcement was posted, skipped or off. Then:
 
-next steps:
-  - Wait for reviewer activity
-  - Nudge with `/sdlc:pull-request #{session.pr_number}` if idle > 2-3 days
-  - Reviewers review on GitHub; after pushing fixes, re-run `sdlc:copilot-review` for Copilot's review of the new head
+```text
   - Before merging: a pushed code change needs a Gate 1 round (`sdlc:review`) and `/sdlc:pull-request gate2`; then
     `node "${CLAUDE_PLUGIN_ROOT}/bin/pr-checks.js" merge-ready --pr {session.pr_number}` and, on exit 0, its `merge_command`
 ```
+
+Nudge with `/sdlc:pull-request #{session.pr_number}` if idle > 2-3 days; after pushing fixes, re-run `sdlc:copilot-review` for Copilot's review of the new head.
