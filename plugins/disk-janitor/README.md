@@ -45,7 +45,7 @@ free after reclaiming  up to 71.5G (10.5G rebuildable)
   worktree nested inside it
 - it has uncommitted changes, a merge or rebase under way, or a locked worktree
 - its files changed in the last hour
-- a live project links to it, such as a shared `node_modules` or `npm link`, or the
+- live work links to it, such as a shared `node_modules` or `npm link`, or the
   search for such links did not finish or could not read one of your folders
 - the tool that owns the cache is running
 - a check failed or ran out of time, or the project is not in git

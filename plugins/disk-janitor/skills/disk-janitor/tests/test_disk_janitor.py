@@ -413,7 +413,50 @@ class TestLinksFromLiveWork(HomeCase):
     def test_a_shortcut_into_the_output_counts(self) -> None:
         self.write(self.lib / "node_modules/tool/cli.js", 10)
         self.link(self.home / "bin/tool", self.lib / "node_modules/tool/cli.js")
-        self.assertInUse("live work in bin links to it")
+        self.assertInUse("bin links to it and is not in git")
+
+    def test_a_link_counts_wherever_it_leads_when_live_work_made_it(self) -> None:
+        self.repo("app", {"x": ""})
+        self.repo("code/other", {"x": ""})
+        (self.home / "plain/sub").mkdir(parents=True)
+        for source, cwd in (("app", "app"), ("plain", "plain"), ("plain", "plain/sub"),
+                            ("plain/sub", "plain")):
+            for target in (self.lib, self.home / "code"):
+                with self.subTest(source=source, cwd=cwd, target=target.name):
+                    self.link(self.home / source / "vendor", target)
+                    if source == "app":
+                        self.git(self.home / "app", "add", "-A")
+                        self.git(self.home / "app", "commit", "-qm", "link")
+                    self.processes()
+                    self.assertIdle()
+                    self.processes(dj.Proc(78, "claude", ["claude"], str(self.home / cwd)))
+                    self.assertInUse(f"live work in {Path(source).name} links to it")
+                    (self.home / source / "vendor").unlink()
+
+    def test_work_beside_a_shortcut_does_not_count(self) -> None:
+        self.repo("code/other", {"x": ""})
+        self.link(self.home / "code/current", self.lib)
+        self.link(self.home / "short", self.lib)
+        self.processes(dj.Proc(78, "claude", ["claude"], str(self.home / "code/other")),
+                       dj.Proc(79, "zsh", ["zsh"], str(self.home)))
+        self.assertIdle()
+
+    def test_an_unknown_state_is_not_called_live_work(self) -> None:
+        self.write("loose/package.json", text="{}")
+        self.write("loose/node_modules/.package-lock.json", text="{}")
+        self.link(self.home / "loose/node_modules/@me/lib", self.lib)
+        self.assertInUse("loose links to it and is not in git")
+
+    def test_a_main_checkout_outside_the_home_folder_is_searched(self) -> None:
+        main = self.node("../main")
+        lane = self.home / "lane"
+        self.git(main, "worktree", "add", "-q", str(lane), "-b", "lane")
+        self.write(lane / "node_modules/.package-lock.json", text="{}")
+        self.link(main / "node_modules", lane / "node_modules")
+        self.assertEqual(self.items()["lane/node_modules"]["state"], "rebuildable")
+        self.processes(dj.Proc(78, "claude", ["claude"], os.path.realpath(main)))
+        self.assertEqual(self.items()["lane/node_modules"]["reason"],
+                         "live work in main links to it")
 
     def test_an_unfinished_search_counts_as_in_use(self) -> None:
         self.link(self.node("app") / "node_modules/@me/lib", self.lib)
@@ -434,9 +477,10 @@ class TestLinksFromLiveWork(HomeCase):
                 self.assertInUse(f"could not look in {Path(unread).name} for links to it")
 
     def test_a_folder_that_holds_none_of_the_users_work_does_not_count(self) -> None:
-        (self.home / ".Trash").mkdir()
-        with unreadable(self.home / ".Trash"):
-            self.assertIdle()
+        for name in (".Trash", "Pictures/Photos Library.photoslibrary"):
+            (self.home / name).mkdir(parents=True)
+            with self.subTest(name=name), unreadable(self.home / name):
+                self.assertIdle()
         (self.home / "db").mkdir()
         with unreadable(self.home / "db"), mock.patch.object(dj.os, "getuid", lambda: -1):
             self.assertIdle()
@@ -481,28 +525,55 @@ def elsewhere(path: Path):
 class TestWhatAProcessRuns(HomeCase):
     """A cache is in use while its tool runs, however the tool was started."""
 
-    def programs(self, command: str, name: str = "", cwd: str = "") -> list[str]:
-        words = command.split()
-        return dj.Proc(9, name or words[0], words, cwd or str(self.home)).programs
+    def programs(self, *argv: str) -> list[str]:
+        return dj.Proc(9, argv[0], list(argv), str(self.home)).programs
 
     def test_the_script_is_found_in_every_form(self) -> None:
-        yarn = self.write("My Projects/a b/yarn-4.1.0.cjs", 1)
-        for command in (f"node {yarn} install", f"node --inspect {yarn} install",
-                        f"node --require ./hook.js {yarn} install",
-                        f"node --max-old-space-size=4096 {yarn} install",
-                        "node My Projects/a b/yarn-4.1.0.cjs install",
-                        f"bash {yarn} install", f"java -jar {yarn}",
-                        "node /gone/My Dir/yarn.js install", "python3 -I -m yarn",
-                        "java --add-opens java.base/java.lang=ALL-UNNAMED yarn"):
-            with self.subTest(command=command):
-                self.assertIn("yarn", self.programs(command))
+        yarn = str(self.write("My Projects/yarn-4.1.0.cjs", 1))
+        for argv in (("node", yarn), ("node", "My Projects/yarn-4.1.0.cjs"),
+                     ("node", "--inspect", yarn), ("node", "--require", "./hook.js", yarn),
+                     ("node", "--max-old-space-size=4096", yarn), ("node", "/gone/yarn.js"),
+                     ("node", "--unknown", "value", yarn), ("java", "-jar", yarn),
+                     ("java", "-cp", "/My Dir/a.jar", "yarn"),
+                     ("java", "--add-opens", "java.base/java.lang=ALL-UNNAMED", "yarn"),
+                     ("python3", "-I", "-m", "yarn"), ("bash", yarn), ("bash", "-e", yarn),
+                     ("/bin/sh", "-p", yarn), ("bash", "-o", "pipefail", yarn)):
+            with self.subTest(argv=argv):
+                self.assertIn("yarn", self.programs(*argv))
 
     def test_other_words_do_not_count(self) -> None:
         self.write("tool.py", 1)
-        for command in ("python3 tool.py --lang yarn", "python3 -u tool.py --lang yarn",
-                        "node -e run(1) yarn", "vim yarn", "python3 -m http.server yarn"):
-            with self.subTest(command=command):
-                self.assertNotIn("yarn", self.programs(command))
+        for argv in (("python3", "tool.py", "--lang", "yarn"), ("vim", "yarn"),
+                     ("python3", "-u", "tool.py", "--lang", "yarn"),
+                     ("node", "-e", "run(1)", "yarn"), ("bash", "-lc", "echo", "yarn"),
+                     ("python3", "-m", "http.server", "yarn")):
+            with self.subTest(argv=argv):
+                self.assertNotIn("yarn", self.programs(*argv))
+
+    def test_a_real_process_keeps_its_arguments_apart(self) -> None:
+        script = self.write("My Projects/yarn-4.1.0.py", text="import time; time.sleep(60)")
+        p = subprocess.Popen([sys.executable, "-B", str(script), "two words"], cwd="/")
+        self.addCleanup(p.wait)
+        self.addCleanup(p.kill)
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            found = next((q for q in REAL_SNAPSHOT(20) if q.pid == p.pid), None)
+            if found and found.argv[1:] == ["-B", str(script), "two words"]:
+                break
+        self.assertEqual(found.argv[1:], ["-B", str(script), "two words"])
+        self.assertIn("yarn", found.programs)
+
+    def test_a_process_title_is_split_into_words(self) -> None:
+        me, title = os.getpid(), "npm install vue pinia"
+
+        def ps(cmd, timeout, ok=(0,)):
+            return f"{me} python\n9 {title[:15] if 'comm' in cmd[-1] else title}\n".encode()
+        for exact in (b"", title.encode() + b"\0\0\0"):
+            with mock.patch.object(dj, "open_paths", lambda timeout: {me: ("/", [])}), \
+                    mock.patch.object(dj, "argv_reader", lambda: lambda pid: exact), \
+                    mock.patch.object(dj, "run_probe", ps):
+                found = dj.Activity(REAL_SNAPSHOT(20))
+            self.assertEqual(found.tool(dj.NPM), "npm is running (pid 9)")
 
 
 class TestUnknownLivenessCountsAsInUse(HomeCase):

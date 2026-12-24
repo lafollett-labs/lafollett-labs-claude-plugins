@@ -110,6 +110,10 @@ VALUE_OPTIONS = {"-r", "--require", "--import", "--loader", "-C", "--conditions"
                  "--add-opens", "--add-exports", "--add-modules", "--add-reads"}
 CODE_OPTIONS = {"-c", "-e", "--eval", "-"}      # what follows is code, not a script
 SHELLS = {"sh", "bash", "zsh", "dash", "env"}
+SHELL_VALUE_OPTIONS = {"-o", "-O", "+o", "+O", "--rcfile", "--init-file"}
+
+# macOS refuses these to a terminal without permission, and nobody builds in them.
+MEDIA = (".Trash", "Pictures", "Music", "Movies")
 
 PLACES = (
     Place("npm cache", ".npm/_cacache", "npm_config_cache", "_cacache", NPM),
@@ -367,13 +371,9 @@ class Job:
 
 class Link(NamedTuple):
     source: Checkout | None
-    folder: str         # where the link is
+    folder: str         # the project's folder, or the one the link is in
     target: str
-    project: bool       # made by a project, rather than a shortcut in a plain folder
-
-    @property
-    def owner(self) -> str:
-        return os.path.basename(self.source.root if self.source else self.folder)
+    package: bool       # it sits in build output, so a project put it there
 
 
 class Walker:
@@ -417,8 +417,8 @@ class Walker:
 
     def mine(self, path: str) -> bool:
         """Whether this user's work could be in a folder that cannot be read."""
-        if path == os.path.join(self.home, ".Trash"):
-            return False            # macOS refuses it to most terminals
+        if any(inside(path, os.path.join(self.home, name)) for name in MEDIA):
+            return False
         try:
             return os.lstat(path).st_uid == os.getuid()
         except OSError:
@@ -488,7 +488,7 @@ class Walker:
             return []
         away = device != self.device
         if away and not job.known:
-            self.skip(job.path, "on another volume", job)
+            self.skip(job.path, "on another volume, so work in it was not checked", job)
             return []
 
         item, checkout = job.item, job.checkout
@@ -554,10 +554,12 @@ class Walker:
             return
         target = canonical(target)
         with self.gate:
-            self.links.append(Link(checkout, job.path, target, bool(checkout or out)))
+            self.links.append(Link(
+                None if checkout and checkout.root == self.home else checkout,
+                os.path.dirname(out) or job.path, target, bool(out)))
 
     def worktree_jobs(self, checkout: Checkout) -> list[Job]:
-        """Linked worktrees can live anywhere, so go to each one git knows about."""
+        """Worktrees can live anywhere, so go to each one git knows about."""
         with self.gate:
             if checkout.common in self.asked:
                 return []
@@ -567,6 +569,9 @@ class Walker:
         except OSError as e:
             self.skip(checkout.common, e, Job(checkout.common))
             return []
+        main, dot = os.path.split(checkout.common)
+        if dot == ".git":
+            paths.append(canonical(main))
         with self.gate:
             paths = [p for p in paths if p not in self.walked and p not in self.claimed]
             self.claimed.update(paths)
@@ -784,31 +789,23 @@ class Proc:
         return names + self._script() if (INTERPRETERS | SHELLS) & set(names) else names
 
     def _script(self) -> list[str]:
-        """`ps` runs the words together, so when it is unclear, every word it could be."""
-        names, after_option, words = [], False, self.argv[1:]
-        while words:
-            word = words.pop(0)
-            if word in CODE_OPTIONS:
+        shell = program(self.name) in SHELLS or program(self.argv[0]) in SHELLS
+        names, after_option, args = [], False, iter(self.argv[1:])
+        for arg in args:
+            if re.fullmatch("-[a-z]*c", arg) if shell else arg in CODE_OPTIONS:
                 break
-            if word == "-m":
-                return names + [program(w) for w in words[:1]]
-            if word in VALUE_OPTIONS:
-                words = words[1:]
-            elif word.startswith("-"):
-                after_option = "=" not in word
+            if arg == "-m" and not shell:
+                return names + [program(module) for module in [*args][:1]]
+            if arg in (SHELL_VALUE_OPTIONS if shell else VALUE_OPTIONS):
+                next(args, None)
+            elif arg.startswith("-"):
+                after_option = not shell and "=" not in arg
             else:
-                # A path with spaces in it is several words.
-                for n in range(min(len(words), 20) + 1):
-                    path = " ".join([word, *words[:n]])
-                    if os.path.isfile(os.path.join(self.cwd or "/", path)):
-                        return [*names, program(path)]
-                if word.startswith("/"):
-                    # Gone since it started: any later piece of a path may be its end.
-                    return names + [program(w) for w in (word, *words) if "/" in w]
-                names.append(program(word))
-                if not after_option:
+                names.append(program(arg))
+                # After an option not known here, this may be its value instead.
+                if not after_option or os.path.isfile(os.path.join(self.cwd or "/", arg)):
                     break
-                after_option = False            # that was the option's value, or the script
+                after_option = False
         return names
 
     @property
@@ -880,6 +877,28 @@ def open_paths(timeout: float) -> dict[int, tuple[str, list[str]]]:
     return found
 
 
+def argv_reader() -> Callable[[int], bytes]:
+    """Reads a process's arguments apart, which `ps` runs together with spaces."""
+    if os.path.isdir("/proc/self/fd"):
+        return lambda pid: Path(f"/proc/{pid}/cmdline").read_bytes()
+    try:
+        sysctl = ctypes.CDLL(None, use_errno=True).sysctl
+    except (AttributeError, OSError):
+        return lambda pid: b""
+    buf = ctypes.create_string_buffer(os.sysconf("SC_ARG_MAX"))
+
+    def read(pid: int) -> bytes:
+        size = ctypes.c_size_t(len(buf))
+        name = (ctypes.c_int * 3)(1, 49, pid)       # CTL_KERN, KERN_PROCARGS2
+        if sysctl(name, 3, buf, ctypes.byref(size), None, ctypes.c_size_t(0)):
+            return b""
+        # The count, the program's path, padding, the arguments, the environment.
+        raw = ctypes.string_at(buf, size.value)
+        rest = raw[4:].partition(b"\0")[2].lstrip(b"\0")
+        return b"\0".join(rest.split(b"\0")[:int.from_bytes(raw[:4], sys.byteorder)])
+    return read
+
+
 def snapshot(timeout: float) -> list[Proc]:
     """Every process this user can see, or ProbeError. Never a silent blank."""
     end = time.monotonic() + timeout
@@ -895,11 +914,15 @@ def snapshot(timeout: float) -> list[Proc]:
     names, commands = column("comm"), column("command")
     if not commands:
         raise ProbeError("ps listed no processes")
+    exact = argv_reader()
+
     def words(pid: int) -> list[str]:
-        command, first = commands.get(pid, ""), names.get(pid, "")
-        if first and command.startswith(first + " "):
-            return [first, *command[len(first):].split()]
-        return command.split()
+        try:
+            args = [os.fsdecode(a) for a in exact(pid).split(b"\0") if a]
+        except OSError:
+            args = []
+        # A title such as `npm install vue` replaces them all with one string.
+        return args if len(args) > 1 else commands.get(pid, "").split()
     return [Proc(pid, process_name(names.get(pid, "")) or "a process",
                  words(pid), *paths.get(pid, ("", [])))
             for pid in {*commands, *paths} - {os.getpid()}]
@@ -979,17 +1002,33 @@ def lineage(c: Checkout | None):
 
 
 def borrows(item: Item, link: Link) -> bool:
-    """Does this link make use of the output?
+    """Is this output, or a folder it is in, what the link leads to?"""
+    return item.output and (inside(item.path, link.target) or inside(link.target, item.path))
 
-    One into the output does. One to its project, or a folder in it, does when a
-    project made it. One to a folder above the project is only a shortcut.
+
+def users(links: list[Link], walker: Walker, running: Activity) -> list[tuple[Link, bool, str]]:
+    """The links that count: whether for the output alone, and why.
+
+    One made by live work counts wherever it leads. Outside git, idle cannot be
+    told, so a link into an output or from a package folder counts too; any
+    other is a shortcut such as `~/code -> ~/Repositories`.
     """
-    if not item.output or not item.checkout:
-        return False
-    if inside(link.target, item.path):
-        return True
-    return (link.project and inside(item.path, link.target)
-            and any(inside(link.target, c.root) for c in lineage(item.checkout)))
+    roots = [root for root in walker.checkouts if root != walker.home]
+    plain = [p.cwd for p in running.procs if p.cwd and not inside(walker.home, p.cwd)
+             and not any(inside(p.cwd, root) for root in roots)]
+    found = []
+    for link in links:
+        name = os.path.basename(link.source.root if link.source else link.folder)
+        if link.source:
+            live = any(c.live for c in lineage(link.source))
+        else:
+            live = link.folder != walker.home and any(
+                inside(cwd, link.folder) or inside(link.folder, cwd) for cwd in plain)
+        if live:
+            found.append((link, False, f"live work in {name} links to it"))
+        elif not link.source:
+            found.append((link, not link.package, f"{name} links to it and is not in git"))
+    return found
 
 
 def check_outputs(walker: Walker, pool: ThreadPoolExecutor, until: float) -> list[Item]:
@@ -1035,9 +1074,7 @@ def judge(items: list[Item], checkouts: set[Checkout], links, running: Activity,
         recent = "changed in the last hour" if now - c.newest < RECENT else None
         c.live = blind or running.inside(c.root) or c.live or recent
 
-    # Outside git, there is no telling that the folder is idle.
-    linked = [link for link in links
-              if not link.source or any(c.live for c in lineage(link.source))]
+    linked = users(links, walker, running)
     gap = next((path for path, hides in sorted(walker.gaps.items())
                 if hides or running.inside(path)), None)
     unknown = (None if walker.searched and not gap else
@@ -1054,8 +1091,8 @@ def judge(items: list[Item], checkouts: set[Checkout], links, running: Activity,
             continue
         live = next((c.live for c in lineage(i.checkout) if c.live), None)
         live = live or blind or running.inside(i.path) or (i.tools and running.tool(i.tools))
-        live = live or next((f"live work in {k.owner} links to it"
-                             for k in linked if borrows(i, k)), None)
+        live = live or next((why for link, only_into, why in linked if borrows(i, link)
+                             and (not only_into or inside(link.target, i.path))), None)
         if i.output:
             live = live or unknown
         if not live and not i.complete:
