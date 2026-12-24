@@ -138,21 +138,18 @@ Round 3 earned its place on that change; round 4 only confirmed it.
 
 ## Checks repeated on unchanged code
 
-A test run counts as a repeat when an earlier run covered the same tests, or the whole suite, on the same code. A plugin script counts only when the whole project and its input are unchanged. A failed call is counted apart, since the retry after it is not a repeat. These runs were logged before the suite learned to leave a pipe unread, so "Unclear" is 0 here. Today's log would put the 2 `scope.js classify` repeats there: a script the run wrote made both calls, through a pipe. Totals are over a cell's three runs.
+**These numbers are a lower bound.** A repeat is counted only when a run gives the identical `node --test` command again on unchanged code. Nothing else is counted: not the same tests under another command, and not the plugin's own scripts, whose answers depend on more than the code. Totals are over a cell's three runs, and a cell with no counted repeat is left out. These runs were logged in an older format, which kept a hash of a command's arguments, not the command: that hash gave the rows with the plugin, and the commands in the traces gave the row without it.
 
-| Case | Effort | Arm | Check | Runs | Failed calls | Unclear | Repeats | Repeat ms |
-| - | - | - | - | - | - | - | - | - |
-| review-defect | default | with | `node --test` | 5 | 0 | 0 | 2 | 355 |
-| review-defect | high | with | `node --test` | 5 | 0 | 0 | 2 | 288 |
-| review-clean | default | with | `node --test` | 6 | 0 | 0 | 3 | 439 |
-| review-clean | high | with | `node --test` | 7 | 0 | 0 | 4 | 564 |
-| deliver-fix-loop | default | with | `node scope.js classify` | 12 | 0 | 0 | 2 | 314 |
-| deliver-fix-loop | default | with | `node --test` | 20 | 0 | 0 | 10 | 1641 |
-| deliver-fix-loop | default | without | `node --test` | 10 | 0 | 0 | 3 | 747 |
-| deliver-fix-loop | high | with | `node review-file.js parse` | 10 | 0 | 0 | 1 | 41 |
-| deliver-fix-loop | high | with | `node --test` | 22 | 0 | 0 | 11 | 1608 |
+| Case | Effort | Arm | Test runs | Repeats, at least | Repeat ms, at least |
+| - | - | - | - | - | - |
+| review-defect | default | with | 5 | 2 | 355 |
+| review-defect | high | with | 5 | 1 | 123 |
+| review-clean | high | with | 7 | 1 | 85 |
+| deliver-fix-loop | default | with | 20 | 8 | 1436 |
+| deliver-fix-loop | default | without | 10 | 3 | 747 |
+| deliver-fix-loop | high | with | 22 | 9 | 1429 |
 
-- **Half the test runs in the deliver case are repeats** (10 of 20 at default effort, 11 of 22 at high). In most reviews, the session runs the tests and `/code-review` runs them again. The time is small only because this project's suite takes a tenth of a second: a project pays its own suite's time for each repeat.
+- **At least 2 in 5 test runs in the deliver case are repeats** (8 of 20 at default effort, 9 of 22 at high). The time is small only because this project's suite takes a tenth or two of a second: a project pays its own suite's time for each repeat.
 - **`/code-review` never ran twice on the same code.**
 - **Repeats the instructions order**, found by reading. They were not timed, because they are the model's own work or never ran here:
 

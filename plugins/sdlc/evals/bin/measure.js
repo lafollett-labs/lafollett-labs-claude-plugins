@@ -137,29 +137,16 @@ function reviewTiming(events) {
   };
 }
 
-// A call repeats an earlier one when nothing it depends on has changed. For tests that is the code, and the earlier run
-// covered the same tests or the whole suite. For a plugin script it is the tree, the commit, the arguments and stdin.
-// Same call but a stdin the log could not read: unclear, not a guess. Exit 2 or above means the script never answered, so
-// a retry after it is needed.
-function sameCall(now, before) {
-  if (/--test\b/.test(now.cmd)) return now.code === before.code && (!before.targets || before.targets === now.targets) ? 'repeat' : null;
-  if (now.tree !== before.tree || now.input !== before.input) return null;
-  if (now.stdin === 'unread' || before.stdin === 'unread') return 'unclear';
-  return now.stdin === before.stdin ? 'repeat' : null;
-}
-
-function repeatedChecks(records) {
-  const byCmd = new Map();
-  for (const r of records) {
-    const c = byCmd.get(r.cmd) || { cmd: r.cmd, runs: 0, failed: 0, unclear: 0, repeats: 0, repeatMs: 0, answered: [] };
-    byCmd.set(r.cmd, c);
-    c.runs += 1;
-    if (r.status >= 2 && !/--test\b/.test(r.cmd)) { c.failed += 1; continue; }
-    const verdicts = c.answered.map((before) => sameCall(r, before));
-    if (verdicts.includes('repeat')) { c.repeats += 1; c.repeatMs += r.ms; } else if (verdicts.includes('unclear')) c.unclear += 1;
-    c.answered.push(r);
+// A repeat is the identical test command on unchanged code. Everything else is not counted, so this is a lower bound.
+function repeatedTests(records) {
+  const seen = new Set();
+  const out = { runs: records.length, repeats: 0, repeatMs: 0 };
+  for (const { command, code, ms } of records) {
+    const key = `${code} ${command}`;
+    if (seen.has(key)) { out.repeats += 1; out.repeatMs += ms; }
+    seen.add(key);
   }
-  return [...byCmd.values()].map(({ answered, ...c }) => c);
+  return out;
 }
 
 function sumModels(result, key) {
@@ -185,7 +172,7 @@ function measureRun(dir, run, root) {
     instructions: instructionsLoaded(events, root),
     rounds: fs.existsSync(ledger) ? reviewRounds(readJson(ledger)) : [],
     timing: reviewTiming(events),
-    checks: repeatedChecks(readLines(path.join(dir, 'checks.jsonl'))),
+    tests: repeatedTests(readLines(path.join(dir, 'checks.jsonl'))),
   };
 }
 
@@ -239,12 +226,8 @@ function markdown({ versions, cells }) {
     return [[...label(c), range(spread(t.map((x) => x.total))), range(spread(t.map((x) => x.before))), round(0), round(1)]];
   });
   const repeats = cells.flatMap((c) => {
-    const checks = c.runs.flatMap((r) => r.checks);
-    return unique(checks.filter((k) => k.repeats || k.failed || k.unclear).map((k) => k.cmd)).map((cmd) => {
-      const mine = checks.filter((k) => k.cmd === cmd);
-      const sum = (key) => mine.reduce((a, k) => a + k[key], 0);
-      return [...label(c), `\`${cmd}\``, sum('runs'), sum('failed'), sum('unclear'), sum('repeats'), sum('repeatMs')];
-    });
+    const sum = (key) => c.runs.reduce((a, r) => a + r.tests[key], 0);
+    return sum('repeats') ? [[...label(c), sum('runs'), sum('repeats'), sum('repeatMs')]] : [];
   });
   const invalid = cells.flatMap((c) => c.invalid.map((why) => [...label(c), why]));
   const key = ['Case', 'Effort', 'Arm'];
@@ -255,7 +238,7 @@ function markdown({ versions, cells }) {
     '## Instruction files opened', table([...key, 'File', 'Runs'], opened),
     '## Review timing', table([...key, 'Whole run, s', 'Before /code-review, s', 'Round 1, s', 'Round 2, s'], timing),
     '## Review rounds', table([...key, 'Run', 'Rounds', 'New findings per round (gating)', 'Found after round 2'], rounds),
-    '## Checks repeated on unchanged code', table([...key, 'Check', 'Runs', 'Failed calls', 'Unclear', 'Repeats', 'Repeat ms'], repeats),
+    '## Tests repeated on unchanged code', table([...key, 'Test runs', 'Repeats, at least', 'Repeat ms, at least'], repeats),
     '## Invalid or suspect runs', invalid.length ? table([...key, 'Why'], invalid) : 'None.',
   ].join('\n\n');
 }
