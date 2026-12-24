@@ -258,10 +258,83 @@
           "verified": true
         }
       ]
+    },
+    {
+      "round": 3,
+      "target": "chore/112-sdlc-skills-carry-only-instructions-that-earn-their-place",
+      "gate": "Gate 1",
+      "sha": "21c9490251098e0cec991bee4d96b9ac5cbaf16b",
+      "decision": "LOCKED",
+      "clean": true,
+      "lock_at": 1,
+      "reopen_events": 0,
+      "verified": [],
+      "findings": [
+        {
+          "fingerprint": "sha256:f0d3ce2f11e340cab50c92b6e5fdbe77b11380d3c1fced27775fd36881aee3e6",
+          "file": "docs/evals/sdlc-trim.md",
+          "category": "docs",
+          "severity": "LOW",
+          "title": "The report says no eval case reaches the plan-gap path, but the local traces show the plan-gate case does",
+          "summary_normalized": "the report says no eval case reaches the plan gap path but the local traces show the plan gate case does",
+          "status": "OPEN",
+          "first_seen_round": 2,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:0c9aadf536f85b32eb03c536f598076cdf5ebb771039281be524886d70e7c844",
+          "file": "docs/evals/sdlc-trim.md",
+          "category": "docs",
+          "severity": "LOW",
+          "title": "The new 'Not measured' list reads as complete but leaves out changed paths that no case reaches",
+          "summary_normalized": "the new not measured list reads as complete but leaves out changed paths that no case reaches",
+          "status": "OPEN",
+          "first_seen_round": 2,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:d69e1345efd5e643c4071c1bc2ef5ec6111babe923a2c378ceef54c906639de2",
+          "file": "plugins/sdlc/bin/test/run-rare-path-tests.sh",
+          "category": "test-coverage",
+          "severity": "LOW",
+          "title": "The new explorer check still passes when half of the bug it follows comes back",
+          "summary_normalized": "the new explorer check still passes when half of the bug it follows comes back",
+          "status": "OPEN",
+          "first_seen_round": 2,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:c16daf333e1d1e28b1ca3011a916932158fefe60998e1fa77886ab19e34ec644",
+          "file": "plugins/sdlc/skills/review/SKILL.md",
+          "category": "test-coverage",
+          "severity": "LOW",
+          "title": "No test protects the PE routing trigger this round fixed",
+          "summary_normalized": "no test protects the pe routing trigger this round fixed",
+          "status": "OPEN",
+          "first_seen_round": 2,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:f6dd06ee54e83f88952e013202e5aab6e30ed257e85c963ac1caab0bb4994fdd",
+          "file": "docs/evals/sdlc-trim.md",
+          "category": "docs",
+          "severity": "LOW",
+          "title": "The PR description still gives the old eval count after this round corrected the report",
+          "summary_normalized": "the pr description still gives the old eval count after this round corrected the report",
+          "status": "OPEN",
+          "first_seen_round": 3,
+          "reopen_count": 0,
+          "self_inflicted": false
+        }
+      ]
     }
   ],
   "counters": {
-    "consecutive_clean_rounds": 2,
+    "consecutive_clean_rounds": 3,
     "reopen_events": 0
   }
 }
