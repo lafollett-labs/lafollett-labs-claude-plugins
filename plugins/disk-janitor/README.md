@@ -46,7 +46,7 @@ free after reclaiming  up to 71.5G (10.5G rebuildable)
 - it has uncommitted changes, a merge or rebase under way, or a locked worktree
 - its files changed in the last hour
 - a live project links to it, such as a shared `node_modules` or `npm link`, or the
-  search for such links did not finish
+  search for such links did not finish or could not read one of your folders
 - the tool that owns the cache is running
 - a check failed or ran out of time, or the project is not in git
 
@@ -68,8 +68,7 @@ git does not confirm is listed as yours to decide.
 
 **Read the last lines.** A folder it could not read, or did not reach in time, is
 named there and is missing from the totals. Hidden tool folders come last.
-`--seconds 180` gives a full drive longer. `--root` shortens the list, not the
-search: live work anywhere in your home folder can link to what is in it.
+`--seconds 180` gives a full drive longer.
 
 **`~/Library` is only partly covered.** The known caches, games and virtual
 machines in it are measured. Phone backups, mail and other apps' data are not in
@@ -80,7 +79,8 @@ counts only when its last link would go. APFS clones and local snapshots can
 still hold space that no tool can see from outside.
 
 **It cannot see everything.** Containers that mount a folder and other users'
-processes are invisible, and work can start a second after the report. An agent
+processes are invisible. Links to a project are looked for in your home folder and
+in every worktree of its repository, not elsewhere on other volumes. And work can start a second after the report. An agent
 started in a parent folder is pointed out rather than counted as live.
 
 **macOS may ask for permission** to read other apps' data the first time. Refuse

@@ -15,7 +15,6 @@ Stdlib only; needs `git`, plus `ps` and (on macOS) `lsof`.
 
 Usage:
     ./disk_janitor.py                  # the home folder and known places
-    ./disk_janitor.py --root ~/code    # list one folder only
     ./disk_janitor.py --json           # machine-readable
 """
 
@@ -37,6 +36,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 from typing import Callable, NamedTuple
 
@@ -106,7 +106,9 @@ GRADLE = ("gradle", "gradlew", "gradle-wrapper", "org.gradle.launcher.daemon.boo
 INTERPRETERS = {"node", "bun", "deno", "python", "Python", "ruby", "java"}
 # Their options that take a value, which is therefore not the script.
 VALUE_OPTIONS = {"-r", "--require", "--import", "--loader", "-C", "--conditions", "-W", "-X",
-                 "-I", "-cp", "-classpath", "--class-path", "-p", "--module-path"}
+                 "-cp", "-classpath", "--class-path", "-p", "--module-path",
+                 "--add-opens", "--add-exports", "--add-modules", "--add-reads"}
+CODE_OPTIONS = {"-c", "-e", "--eval", "-"}      # what follows is code, not a script
 SHELLS = {"sh", "bash", "zsh", "dash", "env"}
 
 PLACES = (
@@ -203,7 +205,7 @@ class Item:
     unread: bool = False
     unfinished: bool = False
     holds_repo: bool = False
-    listed: bool = True                 # false: outside --root, kept only for its links
+    listed: bool = True                 # false: on another volume, read only for links
 
     @property
     def bytes(self) -> int:
@@ -240,6 +242,9 @@ def canonical(path: str | Path) -> str:
     if not hasattr(fcntl, "F_GETPATH"):
         return real
     try:
+        mode = os.stat(real).st_mode
+        if not (stat.S_ISDIR(mode) or stat.S_ISREG(mode)):
+            return real                 # opening a pipe or a device can block
         fd = os.open(real, os.O_RDONLY)
     except OSError:
         return real
@@ -347,26 +352,43 @@ class Job:
     item: Item | None = None
     checkout: Checkout | None = None
     explore: bool = True        # look for projects, rather than only add up sizes
+    links: bool = False         # an output's top, where links to other projects sit
     last: bool = False          # wait until the rest of the search is done
+    known: bool = False         # a worktree git named: read it on any volume
+
+    @property
+    def searches(self) -> bool:
+        return self.explore or self.links
 
     @property
     def lane(self) -> int:
-        return 0 if self.explore else 1 if self.item and self.item.output else 2
+        return 0 if self.searches else 1 if self.item and self.item.output else 2
+
+
+class Link(NamedTuple):
+    source: Checkout | None
+    folder: str         # where the link is
+    target: str
+    project: bool       # made by a project, rather than a shortcut in a plain folder
+
+    @property
+    def owner(self) -> str:
+        return os.path.basename(self.source.root if self.source else self.folder)
 
 
 class Walker:
     """Adds up sizes and finds projects, on one volume, following no link.
 
-    The search always covers the home folder. `--root` limits only what is
-    listed, because live work outside it can still link to something inside.
+    It leaves that volume only to read the links of a worktree git knows about.
     """
 
-    def __init__(self, root: str, home: str, everywhere: bool):
-        self.root, self.home, self.everywhere = root, home, everywhere
-        self.device = os.stat(root).st_dev
+    def __init__(self, home: str):
+        self.home = home
+        self.device = os.stat(home).st_dev
         self.items: list[Item] = []
         self.checkouts: dict[str, Checkout] = {}
-        self.links: list[tuple[Checkout | None, str, str]] = []
+        self.links: list[Link] = []
+        self.gaps: dict[str, bool] = {}     # not searched: may it hide live work?
         self.skipped: dict[str, str] = {}
         self.unfinished: set[str] = set()
         self.claimed = {os.path.join(home, "Library")}  # places cover what matters there
@@ -381,12 +403,26 @@ class Walker:
         self.gate = threading.Condition()
         self.closed = False
 
-    def skip(self, path: str, error: OSError | str, item: Item | None = None) -> None:
+    def skip(self, path: str, error: OSError | str, job: Job | None = None) -> None:
         text = error if isinstance(error, str) else error.strerror or str(error)
+        hides = isinstance(error, OSError) and self.mine(path)
         with self.gate:
+            if self.closed:
+                return
             self.skipped[path] = text
-            if item:
-                item.unread = True
+            if job and job.item:
+                job.item.unread = True
+            if job and job.searches:
+                self.gaps[path] = hides
+
+    def mine(self, path: str) -> bool:
+        """Whether this user's work could be in a folder that cannot be read."""
+        if path == os.path.join(self.home, ".Trash"):
+            return False            # macOS refuses it to most terminals
+        try:
+            return os.lstat(path).st_uid == os.getuid()
+        except OSError:
+            return True
 
     def run(self, jobs: list[Job], deadline: float) -> None:
         """Walk depth first, last job first, until done or out of time. Runs once."""
@@ -400,7 +436,7 @@ class Walker:
         with self.gate:
             self.closed = True
             for job in [*sum(self.stacks, []), *self.active.values()]:
-                self.searched &= not job.explore
+                self.searched &= not job.searches
                 if job.item:
                     job.item.unfinished = True
                 self.unfinished.add(self._area(job))
@@ -412,20 +448,13 @@ class Walker:
             stack = self.stacks[job.lane]
             stack.insert(0 if job.last else len(stack), job)
 
-    def lists(self, path: str) -> bool:
-        return self.everywhere or inside(path, self.root)
-
-    def _base(self, path: str) -> str:
-        return self.root if inside(path, self.root) else self.home
-
     def _area(self, job: Job) -> str:
         if job.item and not job.explore:
             return job.item.path
-        base = self._base(job.path)
-        parts = os.path.relpath(job.path, base).split(os.sep)
+        parts = os.path.relpath(job.path, self.home).split(os.sep)
         if parts[0] in ("..", "."):
             return job.path
-        return os.path.join(base, *parts[:2])
+        return os.path.join(self.home, *parts[:2])
 
     def _work(self, deadline: float) -> None:
         me = threading.get_ident()
@@ -451,14 +480,15 @@ class Walker:
 
     def _visit(self, job: Job) -> list[Job]:
         try:
-            device, entries = listing(job.path, lambda p, e: self.skip(p, e, job.item))
+            device, entries = listing(job.path, lambda p, e: self.skip(p, e, job))
         except (FileNotFoundError, NotADirectoryError):
             return []
         except OSError as e:
-            self.skip(job.path, e, job.item)
+            self.skip(job.path, e, job)
             return []
-        if device != self.device:
-            self.skip(job.path, "on another volume", job.item)
+        away = device != self.device
+        if away and not job.known:
+            self.skip(job.path, "on another volume", job)
             return []
 
         item, checkout = job.item, job.checkout
@@ -472,9 +502,10 @@ class Walker:
                     self.walked.add(job.path)
                 checkout = self.enter(job.path, checkout)
                 more = self.worktree_jobs(checkout)
-                if checkout.linked:
-                    item = self.add(Item(job.path, "worktree", checkout=checkout,
-                                         listed=self.lists(job.path)))
+                if away:
+                    self.skip(job.path, "on another volume")
+                elif checkout.linked:
+                    item = self.add(Item(job.path, "worktree", checkout=checkout))
             elif item and item.output:
                 item.holds_repo = True
         for e in entries:
@@ -487,17 +518,18 @@ class Walker:
                 if job.explore and not checkout and self.hidden(job.path) \
                         and e.name == "node_modules":
                     continue        # an installed tool's packages, not a project's
-                found = job.explore and self.classify(path, names, checkout)
+                found = job.explore and self.classify(path, names, checkout, away)
                 if found:
-                    more.append(Job(path, found, checkout, False))
+                    more.append(Job(path, found, checkout, False, links=True, known=away))
                 elif item and item.output and not item.listed and e.name[0] != "@":
                     continue        # only its links matter, and those sit near the top
                 else:
-                    more.append(Job(path, item, checkout, job.explore,
+                    scope = job.links and job.path == item.path and e.name[0] == "@"
+                    more.append(Job(path, item, checkout, job.explore, links=scope, known=away,
                                     last=job.path == self.home and e.name[0] == "."))
             else:
                 newest = max(newest, e.mtime)
-                if job.explore and e.size >= LARGE and self.lists(path):
+                if job.explore and e.size >= LARGE and not away:
                     self.add(Item(path, "large file", personal=True, own=e.size))
                 elif e.nlink > 1:
                     linked.append((e.ino, e.nlink, e.size))
@@ -514,16 +546,15 @@ class Walker:
 
     def link(self, job: Job, path: str, checkout: Checkout | None) -> None:
         """Note a link that makes one project use another's files."""
-        out = job.item.path if job.item and job.item.output else ""
-        # Packages sit directly in an output folder, or one deeper in an @scope.
-        if not job.explore and not (out and out in (job.path, os.path.dirname(job.path))):
+        if not job.searches:
             return
+        out = job.item.path if job.links else ""
         target = os.path.realpath(path)
         if inside(job.path, target) or out and inside(target, out):
             return
         target = canonical(target)
         with self.gate:
-            self.links.append((checkout, job.path, target))
+            self.links.append(Link(checkout, job.path, target, bool(checkout or out)))
 
     def worktree_jobs(self, checkout: Checkout) -> list[Job]:
         """Linked worktrees can live anywhere, so go to each one git knows about."""
@@ -534,12 +565,12 @@ class Walker:
         try:
             paths = worktrees(checkout.common)
         except OSError as e:
-            self.skip(checkout.common, e)
+            self.skip(checkout.common, e, Job(checkout.common))
             return []
         with self.gate:
             paths = [p for p in paths if p not in self.walked and p not in self.claimed]
             self.claimed.update(paths)
-        return [Job(p) for p in paths]
+        return [Job(p, known=True) for p in paths]
 
     def add(self, item: Item) -> Item:
         with self.gate:
@@ -564,10 +595,10 @@ class Walker:
             return self.checkouts.setdefault(root, found)
 
     def hidden(self, path: str) -> bool:
-        return "/." in path[len(self._base(path)):]
+        return "/." in path[len(self.home):]
 
     def classify(self, path: str, beside: set[str],
-                 checkout: Checkout | None) -> Item | None:
+                 checkout: Checkout | None, away: bool) -> Item | None:
         """Build output, going by the project's own files. Git has its say later."""
         folder, name = os.path.split(path)
         if name not in OUTPUT_NAMES:
@@ -584,7 +615,7 @@ class Walker:
             proof = [match(names, group) for group in o.signature]
             if all(proof):
                 return self.add(Item(path, o.kind, checkout=checkout, output=True,
-                                     proof=proof[0], listed=self.lists(path)))
+                                     proof=proof[0], listed=not away))
         return None
 
 
@@ -614,7 +645,7 @@ def place_paths(place: Place, home: str, walker: Walker) -> list[str]:
 
 def known_places(walker: Walker) -> list[Job]:
     jobs = []
-    for place in (*PLACES, *(SYSTEM_PLACES if walker.everywhere else ())):
+    for place in (*PLACES, *SYSTEM_PLACES):
         for path in place_paths(place, walker.home, walker):
             try:
                 st = os.stat(path)
@@ -624,14 +655,12 @@ def known_places(walker: Walker) -> list[Job]:
                 walker.skip(path, e)
                 continue
             path = canonical(path)
-            if path in walker.claimed or inside(walker.root, path):
+            if path in walker.claimed:
                 continue
             if st.st_dev != walker.device:
                 walker.skip(path, "on another volume")
                 continue
             walker.claimed.add(path)
-            if not walker.lists(path):
-                continue
             item = Item(path, place.kind, tools=place.tools, personal=not place.tools)
             if stat.S_ISDIR(st.st_mode):
                 jobs.append(Job(path, item, explore=False))
@@ -748,25 +777,43 @@ class Proc:
     cwd: str = ""
     files: list[str] = field(default_factory=list)
 
-    @property
+    @cached_property
     def programs(self) -> list[str]:
         """What it is, and the script it runs: never words in its other arguments."""
         names = [program(self.name), *map(program, self.argv[:1])]
-        if INTERPRETERS & set(names):
-            args = iter(self.argv[1:])
-            for arg in args:
-                if arg in VALUE_OPTIONS:
-                    next(args, None)
-                elif not arg.startswith("-"):
-                    names.append(program(arg))      # the script, or the module after -m
+        return names + self._script() if (INTERPRETERS | SHELLS) & set(names) else names
+
+    def _script(self) -> list[str]:
+        """`ps` runs the words together, so when it is unclear, every word it could be."""
+        names, after_option, words = [], False, self.argv[1:]
+        while words:
+            word = words.pop(0)
+            if word in CODE_OPTIONS:
+                break
+            if word == "-m":
+                return names + [program(w) for w in words[:1]]
+            if word in VALUE_OPTIONS:
+                words = words[1:]
+            elif word.startswith("-"):
+                after_option = "=" not in word
+            else:
+                # A path with spaces in it is several words.
+                for n in range(min(len(words), 20) + 1):
+                    path = " ".join([word, *words[:n]])
+                    if os.path.isfile(os.path.join(self.cwd or "/", path)):
+                        return [*names, program(path)]
+                if word.startswith("/"):
+                    # Gone since it started: any later piece of a path may be its end.
+                    return names + [program(w) for w in (word, *words) if "/" in w]
+                names.append(program(word))
+                if not after_option:
                     break
-        elif SHELLS & set(names) and "-c" not in self.argv:
-            names += [program(a) for a in self.argv[1:] if not a.startswith("-")][:1]
+                after_option = False            # that was the option's value, or the script
         return names
 
     @property
     def agent(self) -> str:
-        return next((n for n in map(program, self.argv[:2]) if n in AGENTS), "")
+        return next((n for n in self.programs if n in AGENTS), "")
 
 
 def program(arg: str) -> str:
@@ -848,8 +895,13 @@ def snapshot(timeout: float) -> list[Proc]:
     names, commands = column("comm"), column("command")
     if not commands:
         raise ProbeError("ps listed no processes")
+    def words(pid: int) -> list[str]:
+        command, first = commands.get(pid, ""), names.get(pid, "")
+        if first and command.startswith(first + " "):
+            return [first, *command[len(first):].split()]
+        return command.split()
     return [Proc(pid, process_name(names.get(pid, "")) or "a process",
-                 commands.get(pid, "").split(), *paths.get(pid, ("", [])))
+                 words(pid), *paths.get(pid, ("", [])))
             for pid in {*commands, *paths} - {os.getpid()}]
 
 
@@ -886,20 +938,14 @@ class Activity:
 
 # --- the report --------------------------------------------------------------
 
-def survey(root: str, home: str, everywhere: bool, seconds: float) -> dict:
+def survey(home: str, seconds: float) -> dict:
     start = time.monotonic()
     walk_until = start + seconds * 0.85
     git_until = start + seconds * 0.95
 
-    walker = Walker(root, home, everywhere)
-    outer = next((d for d in map(str, [Path(root), *Path(root).parents])
-                  if os.path.lexists(os.path.join(d, ".git"))), None)
+    walker = Walker(home)
     jobs = known_places(walker)
-    if not inside(home, root):
-        walker.claimed.add(root)
-        jobs.append(Job(home))
-    # Last in, first walked.
-    jobs.append(Job(root, checkout=walker.enter(outer, None) if outer else None))
+    jobs.append(Job(home))          # last in, first walked
     walker.run(jobs, walk_until)
 
     def activity(c: Checkout) -> None:
@@ -910,9 +956,9 @@ def survey(root: str, home: str, everywhere: bool, seconds: float) -> dict:
 
     with ThreadPoolExecutor(8) as pool:
         items = check_outputs(walker, pool, git_until)
-        links = [link for link in walker.links if any(borrows(i, link[2]) for i in items)]
+        links = [link for link in walker.links if any(borrows(i, link) for i in items)]
         relevant = {c for i in items for c in lineage(i.checkout)}
-        relevant |= {c for source, _, _ in links for c in lineage(source)}
+        relevant |= {c for link in links for c in lineage(link.source)}
         list(pool.map(activity, relevant))
 
     try:
@@ -920,10 +966,10 @@ def survey(root: str, home: str, everywhere: bool, seconds: float) -> dict:
     except ProbeError as e:
         running, blind = Activity([]), f"could not tell what is running: {e}"
 
-    judge(items, relevant, links, running, blind, walker.searched)
+    judge(items, relevant, links, running, blind, walker)
     items = [i for i in items if not i.personal or i.bytes >= LARGE or i.unfinished]
     items.sort(key=lambda i: (-i.bytes, i.path))
-    return summarise(root, items, walker, running, seconds)
+    return summarise(items, walker, running, seconds)
 
 
 def lineage(c: Checkout | None):
@@ -932,9 +978,18 @@ def lineage(c: Checkout | None):
         c = c.parent
 
 
-def borrows(item: Item, target: str) -> bool:
-    """Does a link to `target` make use of this output?"""
-    return item.output and (inside(item.path, target) or inside(target, item.path))
+def borrows(item: Item, link: Link) -> bool:
+    """Does this link make use of the output?
+
+    One into the output does. One to its project, or a folder in it, does when a
+    project made it. One to a folder above the project is only a shortcut.
+    """
+    if not item.output or not item.checkout:
+        return False
+    if inside(link.target, item.path):
+        return True
+    return (link.project and inside(item.path, link.target)
+            and any(inside(link.target, c.root) for c in lineage(item.checkout)))
 
 
 def check_outputs(walker: Walker, pool: ThreadPoolExecutor, until: float) -> list[Item]:
@@ -970,22 +1025,25 @@ def check_outputs(walker: Walker, pool: ThreadPoolExecutor, until: float) -> lis
 
 
 def judge(items: list[Item], checkouts: set[Checkout], links, running: Activity,
-          blind: str | None, searched: bool) -> None:
+          blind: str | None, walker: Walker) -> None:
     """Mark each item. `rebuildable` is what is left when every check has passed."""
     now = time.time()
-    for i in items:
+    for i in walker.items:
         if i.checkout:
             i.checkout.newest = max(i.checkout.newest, i.newest)
     for c in checkouts:
         recent = "changed in the last hour" if now - c.newest < RECENT else None
         c.live = blind or running.inside(c.root) or c.live or recent
 
-    linked: dict[str, str] = {}
-    for source, folder, target in links:
-        live = any(c.live for c in lineage(source)) if source else True
-        if live:
-            name = os.path.basename(source.root if source else folder)
-            linked[target] = f"live work in {name} links to it"
+    # Outside git, there is no telling that the folder is idle.
+    linked = [link for link in links
+              if not link.source or any(c.live for c in lineage(link.source))]
+    gap = next((path for path, hides in sorted(walker.gaps.items())
+                if hides or running.inside(path)), None)
+    unknown = (None if walker.searched and not gap else
+               f"could not look in {os.path.basename(gap.removesuffix('/.git'))} for links to it"
+               if gap else
+               "could not finish checking what links to it")
 
     for i in items:
         if i.personal or i.reason:
@@ -996,10 +1054,10 @@ def judge(items: list[Item], checkouts: set[Checkout], links, running: Activity,
             continue
         live = next((c.live for c in lineage(i.checkout) if c.live), None)
         live = live or blind or running.inside(i.path) or (i.tools and running.tool(i.tools))
-        live = live or next((why for target, why in linked.items()
-                             if borrows(i, target)), None)
-        if not live and i.output and not searched:
-            live = "could not finish checking what links to it"
+        live = live or next((f"live work in {k.owner} links to it"
+                             for k in linked if borrows(i, k)), None)
+        if i.output:
+            live = live or unknown
         if not live and not i.complete:
             live = ("part of it could not be read" if i.unread
                     else "it was not fully checked in time")
@@ -1025,9 +1083,9 @@ def freed(items: list[Item]) -> int:
     return total + sum(size for seen, nlink, size in links.values() if seen >= nlink)
 
 
-def summarise(root: str, items: list[Item], walker: Walker, running: Activity,
+def summarise(items: list[Item], walker: Walker, running: Activity,
               seconds: float) -> dict:
-    disk = shutil.disk_usage(root)
+    disk = shutil.disk_usage(walker.home)
     ready = [i for i in items if i.state == REBUILDABLE]
     back = freed(ready)
     notes = [LIMITS]
@@ -1035,12 +1093,11 @@ def summarise(root: str, items: list[Item], walker: Walker, running: Activity,
         if p.agent and any(i.path != p.cwd and inside(i.path, p.cwd) for i in ready if p.cwd):
             notes.append(f"{p.agent} (pid {p.pid}) runs in {p.cwd}, above rebuildable items: "
                          f"check what it is working on first.")
-    library = os.path.join(walker.home, "Library")
-    if library != root and inside(library, root) and os.path.isdir(library):
+    if os.path.isdir(os.path.join(walker.home, "Library")):
         notes.append("In ~/Library only the known caches, games and virtual machines were "
                      "measured; anything else there is not in this report.")
     return {
-        "root": root,
+        "home": walker.home,
         "seconds": seconds,
         "total_bytes": disk.total,
         "used_bytes": disk.used,
@@ -1050,8 +1107,7 @@ def summarise(root: str, items: list[Item], walker: Walker, running: Activity,
         "items": [{"path": i.path, "kind": i.kind, "bytes": i.bytes,
                    "complete": i.complete, "state": i.state, "reason": i.reason}
                   for i in items],
-        "skipped": [{"path": p, "error": e} for p, e in sorted(walker.skipped.items())
-                    if walker.lists(p)],
+        "skipped": [{"path": p, "error": e} for p, e in sorted(walker.skipped.items())],
         "unfinished": sorted(walker.unfinished),
         "notes": notes,
     }
@@ -1087,8 +1143,6 @@ def show(report: dict, home: str) -> str:
 def main() -> None:
     ap = argparse.ArgumentParser(
         description="report what is using the drive and what is safe to reclaim")
-    ap.add_argument("--root", type=Path, default=None,
-                    help="list only this folder (default: home and known places)")
     ap.add_argument("--seconds", type=float, default=60.0,
                     help="stop after about this long and name what is left (default 60)")
     ap.add_argument("--json", action="store_true", help="machine-readable report")
@@ -1099,10 +1153,9 @@ def main() -> None:
 
 def main_with(args: argparse.Namespace) -> None:
     home = canonical(Path.home())
-    root = canonical(args.root.expanduser()) if args.root else home
-    if not os.path.isdir(root):
-        sys.exit(f"no folder at {root}")
-    report = survey(root, home, args.root is None, args.seconds)
+    if not os.path.isdir(home):
+        sys.exit(f"no folder at {home}")
+    report = survey(home, args.seconds)
     print(json.dumps(report, indent=2) if args.json else show(report, home))
 
 

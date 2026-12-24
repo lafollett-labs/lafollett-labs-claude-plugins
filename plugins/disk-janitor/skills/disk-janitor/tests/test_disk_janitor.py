@@ -104,7 +104,7 @@ class HomeCase(unittest.TestCase):
     def run_it(self, *, fresh: bool = False, **kw) -> str:
         if not fresh:
             self.age()
-        opts = dict(root=None, seconds=60.0, json=False)
+        opts = dict(seconds=60.0, json=False)
         opts.update(kw)
         buf = io.StringIO()
         with redirect_stdout(buf):
@@ -199,12 +199,6 @@ class TestRankedReport(HomeCase):
         self.build(root, 512 * KB)
         with mock.patch.object(dj, "LARGE", 100 * KB):
             self.assertEqual(self.items()["app/target"]["state"], "operator's decision")
-
-    def test_a_root_limits_the_report_to_that_folder(self) -> None:
-        self.cargo("in/app")
-        self.cargo("out/app")
-        self.write(".npm/_cacache/blob", 256 * KB)
-        self.assertEqual(list(self.items(root=self.home / "in")), ["in/app/target"])
 
 
 class TestLiveWork(HomeCase):
@@ -390,31 +384,125 @@ class TestLinksFromLiveWork(HomeCase):
         self.link(self.home / "loose/node_modules", output)
         yield "a folder without git", self.home / "loose"
 
-    def test_every_kind_of_link_counts_in_every_mode(self) -> None:
+    def test_every_kind_of_link_counts(self) -> None:
         for what, live in self.sources():
             live = Path(os.path.realpath(live))
             self.processes(dj.Proc(78, "claude", ["claude"], str(live)))
-            for mode, options in (("home", {}), ("--root", {"root": self.lib})):
-                with self.subTest(what=what, mode=mode):
-                    item = self.items(**options)["code/lib/node_modules"]
-                    self.assertEqual((item["state"], item["reason"]),
-                                     ("in use", f"live work in {live.name} links to it"))
+            with self.subTest(what=what):
+                self.assertInUse(f"live work in {live.name} links to it")
 
     def test_an_idle_project_linking_to_it_does_not_count(self) -> None:
         self.link(self.node("app") / "node_modules/lib", self.lib)
         self.assertEqual(self.items()["code/lib/node_modules"]["state"], "rebuildable")
 
+    def assertInUse(self, why: str) -> None:
+        item = self.items()["code/lib/node_modules"]
+        self.assertEqual((item["state"], item["reason"]), ("in use", why))
+
+    def assertIdle(self) -> None:
+        item = self.items()["code/lib/node_modules"]
+        self.assertEqual((item["state"], item["reason"]), ("rebuildable", "nothing is using it"))
+
+    def test_a_shortcut_to_a_project_or_above_it_does_not_count(self) -> None:
+        for target in (self.home / "code", self.lib):
+            with self.subTest(target=target.name):
+                self.link(self.home / "short", target)
+                self.assertIdle()
+                (self.home / "short").unlink()
+
+    def test_a_shortcut_into_the_output_counts(self) -> None:
+        self.write(self.lib / "node_modules/tool/cli.js", 10)
+        self.link(self.home / "bin/tool", self.lib / "node_modules/tool/cli.js")
+        self.assertInUse("live work in bin links to it")
+
     def test_an_unfinished_search_counts_as_in_use(self) -> None:
-        (self.home / "work/deep").mkdir(parents=True)
-        real = dj.Walker.run
+        self.link(self.node("app") / "node_modules/@me/lib", self.lib)
         self.patch(mock.patch.object(dj, "GRACE", 0.1))
+        real = dj.Walker.run
         self.patch(mock.patch.object(dj.Walker, "run", lambda walker, jobs, deadline:
                                      real(walker, jobs, time.monotonic() + 1)))
-        for options in ({}, {"root": self.lib}):
-            with self.subTest(options=options), slow("/work", 3):
-                item = self.items(**options)["code/lib/node_modules"]
-                self.assertEqual((item["state"], item["reason"]),
-                                 ("in use", "could not finish checking what links to it"))
+        (self.home / "work/deep").mkdir(parents=True)
+        for unread in ("/work", "/app/node_modules", "/app/node_modules/@me"):
+            with self.subTest(unread=unread), slow(unread, 3):
+                self.assertInUse("could not finish checking what links to it")
+
+    def test_a_folder_that_could_not_be_searched_counts_as_in_use(self) -> None:
+        app = self.node("work/app")
+        self.link(app / "node_modules/@me/lib", self.lib)
+        for unread in ("work", "work/app", "work/app/node_modules", "work/app/node_modules/@me"):
+            with self.subTest(unread=unread), unreadable(self.home / unread):
+                self.assertInUse(f"could not look in {Path(unread).name} for links to it")
+
+    def test_a_folder_that_holds_none_of_the_users_work_does_not_count(self) -> None:
+        (self.home / ".Trash").mkdir()
+        with unreadable(self.home / ".Trash"):
+            self.assertIdle()
+        (self.home / "db").mkdir()
+        with unreadable(self.home / "db"), mock.patch.object(dj.os, "getuid", lambda: -1):
+            self.assertIdle()
+
+    def test_a_worktree_on_another_volume_is_read_for_its_links(self) -> None:
+        lane = self.lane("disk/lane")
+        self.link(lane / "node_modules", self.lib / "node_modules")
+        self.write(lane / "deps/big", 200 * KB)
+        with elsewhere(self.home / "disk"), mock.patch.object(dj, "LARGE", 100 * KB):
+            self.assertIdle()
+            self.assertNotIn("disk/lane", self.items())
+            self.assertNotIn("disk/lane/deps/big", self.items())
+            self.processes(dj.Proc(78, "claude", ["claude"], str(lane)))
+            self.assertInUse("live work in lane links to it")
+
+    def test_live_work_on_another_volume_in_the_home_folder(self) -> None:
+        app = self.node("disk/app")
+        self.link(app / "node_modules/lib", self.lib)
+        with elsewhere(self.home / "disk"):
+            self.assertIdle()
+            self.processes(dj.Proc(78, "claude", ["claude"], str(app)))
+            self.assertInUse("could not look in disk for links to it")
+
+    def test_a_link_to_a_pipe_does_not_hold_up_the_search(self) -> None:
+        os.mkfifo(self.home / "pipe")
+        self.link(self.home / "to-pipe", self.home / "pipe")
+        start = time.monotonic()
+        self.assertIdle()
+        self.assertLess(time.monotonic() - start, 20)
+
+
+def elsewhere(path: Path):
+    """Make a folder look like another volume mounted there."""
+    real = dj.listing
+
+    def listing(p, failed):
+        device, entries = real(p, failed)
+        return device + dj.inside(p, str(path)), entries
+    return mock.patch.object(dj, "listing", listing)
+
+
+class TestWhatAProcessRuns(HomeCase):
+    """A cache is in use while its tool runs, however the tool was started."""
+
+    def programs(self, command: str, name: str = "", cwd: str = "") -> list[str]:
+        words = command.split()
+        return dj.Proc(9, name or words[0], words, cwd or str(self.home)).programs
+
+    def test_the_script_is_found_in_every_form(self) -> None:
+        yarn = self.write("My Projects/a b/yarn-4.1.0.cjs", 1)
+        for command in (f"node {yarn} install", f"node --inspect {yarn} install",
+                        f"node --require ./hook.js {yarn} install",
+                        f"node --max-old-space-size=4096 {yarn} install",
+                        "node My Projects/a b/yarn-4.1.0.cjs install",
+                        f"bash {yarn} install", f"java -jar {yarn}",
+                        "node /gone/My Dir/yarn.js install", "python3 -I -m yarn",
+                        "java --add-opens java.base/java.lang=ALL-UNNAMED yarn"):
+            with self.subTest(command=command):
+                self.assertIn("yarn", self.programs(command))
+
+    def test_other_words_do_not_count(self) -> None:
+        self.write("tool.py", 1)
+        for command in ("python3 tool.py --lang yarn", "python3 -u tool.py --lang yarn",
+                        "node -e run(1) yarn", "vim yarn", "python3 -m http.server yarn"):
+            with self.subTest(command=command):
+                self.assertNotIn("yarn", self.programs(command))
 
 
 class TestUnknownLivenessCountsAsInUse(HomeCase):
@@ -755,10 +843,14 @@ class TestHonestSizes(HomeCase):
 
 
 class TestCommandLine(HomeCase):
+    # Its own process, kept off this machine's system folders.
+    RUN = [sys.executable, "-B", "-c",
+           f"import sys; sys.path.insert(0, {str(SCRIPTS)!r}); import disk_janitor as dj; "
+           "dj.SYSTEM_PLACES = (); dj.main()"]
+
     def test_a_name_the_terminal_cannot_show_does_not_stop_the_report(self) -> None:
         self.cargo("caf\u00e9")
-        out = subprocess.run([sys.executable, str(SCRIPTS / "disk_janitor.py"), "--root",
-                              str(self.home)], capture_output=True, text=True,
+        out = subprocess.run(self.RUN, capture_output=True, text=True,
                              env={**os.environ, "PYTHONIOENCODING": "ascii"})
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertIn("target", out.stdout)
@@ -772,11 +864,11 @@ class TestCommandLine(HomeCase):
     def test_it_runs_as_a_script_and_offers_no_delete_flag(self) -> None:
         self.cargo()
         self.age()
-        cmd = [sys.executable, str(SCRIPTS / "disk_janitor.py")]
-        out = subprocess.run([*cmd, "--root", str(self.home), "--json"],
-                             capture_output=True, text=True, check=True).stdout
+        out = subprocess.run([*self.RUN, "--json"], capture_output=True, text=True,
+                             check=True).stdout
         self.assertEqual(len(json.loads(out)["items"]), 1)
-        self.assertEqual(subprocess.run([*cmd, "--yes"], capture_output=True).returncode, 2)
+        script = [sys.executable, str(SCRIPTS / "disk_janitor.py"), "--yes"]
+        self.assertEqual(subprocess.run(script, capture_output=True).returncode, 2)
         self.assertFalse((SCRIPTS / "__pycache__").exists())
 
 

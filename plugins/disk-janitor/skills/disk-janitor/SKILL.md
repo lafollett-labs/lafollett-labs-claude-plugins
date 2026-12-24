@@ -1,7 +1,6 @@
 ---
 name: disk-janitor
 description: Report what is using the drive and what is safe to reclaim, largest first, with live work marked in use. Use when the user asks what is filling their disk, why the drive is full, how much space build output, package caches, worktrees, games, models or VM disks take, or what can be cleared without breaking a running agent session or build. Reports only. For old plugin versions under ~/.claude/plugins, use plugin-janitor.
-argument-hint: "[nothing, for the whole home folder | --root <folder>]"
 ---
 
 # Disk Janitor
@@ -42,7 +41,6 @@ python3 "$DJ"          # takes about a minute; allow 90 seconds
 
 | Flag | |
 | - | - |
-| `--root <folder>` | list one folder only; home is still searched for live work that links to it |
 | `--seconds <n>` | time limit, default 60; what it did not reach is named |
 | `--json` | every field, sizes in bytes |
 
