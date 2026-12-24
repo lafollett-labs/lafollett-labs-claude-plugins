@@ -110,7 +110,8 @@ VALUE_OPTIONS = {"-r", "--require", "--import", "--loader", "-C", "--conditions"
                  "--add-opens", "--add-exports", "--add-modules", "--add-reads"}
 CODE_OPTIONS = {"-c", "-e", "--eval", "-"}      # what follows is code, not a script
 SHELLS = {"sh", "bash", "zsh", "dash", "env"}
-SHELL_VALUE_OPTIONS = {"-o", "-O", "+o", "+O", "--rcfile", "--init-file"}
+# For a shell, `-c` and `-lc` are followed by code; `-o` and `-euo` take a value.
+SHELL_CODE, SHELL_VALUE = r"-[a-z]*c", r"[-+][a-zA-Z]*[oO]|--rcfile|--init-file"
 
 # macOS refuses these to a terminal without permission, and nobody builds in them.
 MEDIA = (".Trash", "Pictures", "Music", "Movies")
@@ -405,6 +406,7 @@ class Walker:
 
     def skip(self, path: str, error: OSError | str, job: Job | None = None) -> None:
         text = error if isinstance(error, str) else error.strerror or str(error)
+        media = any(inside(path, os.path.join(self.home, name)) for name in MEDIA)
         hides = isinstance(error, OSError) and self.mine(path)
         with self.gate:
             if self.closed:
@@ -412,13 +414,12 @@ class Walker:
             self.skipped[path] = text
             if job and job.item:
                 job.item.unread = True
-            if job and job.searches:
+            if job and job.searches and not media:
                 self.gaps[path] = hides
 
-    def mine(self, path: str) -> bool:
+    @staticmethod
+    def mine(path: str) -> bool:
         """Whether this user's work could be in a folder that cannot be read."""
-        if any(inside(path, os.path.join(self.home, name)) for name in MEDIA):
-            return False
         try:
             return os.lstat(path).st_uid == os.getuid()
         except OSError:
@@ -550,6 +551,7 @@ class Walker:
             return
         out = job.item.path if job.links else ""
         target = os.path.realpath(path)
+        # A link to a folder it is in, up to `/`, is a loop and says nothing.
         if inside(job.path, target) or out and inside(target, out):
             return
         target = canonical(target)
@@ -570,7 +572,7 @@ class Walker:
             self.skip(checkout.common, e, Job(checkout.common))
             return []
         main, dot = os.path.split(checkout.common)
-        if dot == ".git":
+        if dot == ".git" and os.path.isdir(checkout.common):
             paths.append(canonical(main))
         with self.gate:
             paths = [p for p in paths if p not in self.walked and p not in self.claimed]
@@ -786,17 +788,19 @@ class Proc:
     def programs(self) -> list[str]:
         """What it is, and the script it runs: never words in its other arguments."""
         names = [program(self.name), *map(program, self.argv[:1])]
-        return names + self._script() if (INTERPRETERS | SHELLS) & set(names) else names
+        return names + self._script(names) if (INTERPRETERS | SHELLS) & set(names) else names
 
-    def _script(self) -> list[str]:
-        shell = program(self.name) in SHELLS or program(self.argv[0]) in SHELLS
+    def _script(self, runner: list[str]) -> list[str]:
+        shell = bool(SHELLS & set(runner))
         names, after_option, args = [], False, iter(self.argv[1:])
         for arg in args:
-            if re.fullmatch("-[a-z]*c", arg) if shell else arg in CODE_OPTIONS:
+            if re.fullmatch(SHELL_CODE, arg) if shell else arg in CODE_OPTIONS:
                 break
             if arg == "-m" and not shell:
                 return names + [program(module) for module in [*args][:1]]
-            if arg in (SHELL_VALUE_OPTIONS if shell else VALUE_OPTIONS):
+            if arg.startswith("-m") and {"python", "Python"} & set(runner):
+                return names + [program(arg[2:])]
+            if re.fullmatch(SHELL_VALUE, arg) if shell else arg in VALUE_OPTIONS:
                 next(args, None)
             elif arg.startswith("-"):
                 after_option = not shell and "=" not in arg
@@ -1027,7 +1031,7 @@ def users(links: list[Link], walker: Walker, running: Activity) -> list[tuple[Li
         if live:
             found.append((link, False, f"live work in {name} links to it"))
         elif not link.source:
-            found.append((link, not link.package, f"{name} links to it and is not in git"))
+            found.append((link, not link.package, f"a link in {name} leads to it"))
     return found
 
 

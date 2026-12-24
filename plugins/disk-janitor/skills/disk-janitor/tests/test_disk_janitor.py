@@ -413,7 +413,7 @@ class TestLinksFromLiveWork(HomeCase):
     def test_a_shortcut_into_the_output_counts(self) -> None:
         self.write(self.lib / "node_modules/tool/cli.js", 10)
         self.link(self.home / "bin/tool", self.lib / "node_modules/tool/cli.js")
-        self.assertInUse("bin links to it and is not in git")
+        self.assertInUse("a link in bin leads to it")
 
     def test_a_link_counts_wherever_it_leads_when_live_work_made_it(self) -> None:
         self.repo("app", {"x": ""})
@@ -441,11 +441,18 @@ class TestLinksFromLiveWork(HomeCase):
                        dj.Proc(79, "zsh", ["zsh"], str(self.home)))
         self.assertIdle()
 
+    def test_a_worktree_that_outlived_its_repository(self) -> None:
+        self.lane("zlane")
+        shutil.rmtree(self.lib / ".git")
+        paths = [i["path"] for i in self.report()["items"]]
+        self.assertEqual(len(paths), len(set(paths)))
+        self.assertIn(str(self.lib / "node_modules"), paths)
+
     def test_an_unknown_state_is_not_called_live_work(self) -> None:
         self.write("loose/package.json", text="{}")
         self.write("loose/node_modules/.package-lock.json", text="{}")
         self.link(self.home / "loose/node_modules/@me/lib", self.lib)
-        self.assertInUse("loose links to it and is not in git")
+        self.assertInUse("a link in loose leads to it")
 
     def test_a_main_checkout_outside_the_home_folder_is_searched(self) -> None:
         main = self.node("../main")
@@ -479,6 +486,9 @@ class TestLinksFromLiveWork(HomeCase):
     def test_a_folder_that_holds_none_of_the_users_work_does_not_count(self) -> None:
         for name in (".Trash", "Pictures/Photos Library.photoslibrary"):
             (self.home / name).mkdir(parents=True)
+            # macOS's own services keep files open in there.
+            self.processes(dj.Proc(5, "photolibraryd", ["photolibraryd"], "/",
+                                   [str(self.home / name / "database/x")]))
             with self.subTest(name=name), unreadable(self.home / name):
                 self.assertIdle()
         (self.home / "db").mkdir()
@@ -536,10 +546,23 @@ class TestWhatAProcessRuns(HomeCase):
                      ("node", "--unknown", "value", yarn), ("java", "-jar", yarn),
                      ("java", "-cp", "/My Dir/a.jar", "yarn"),
                      ("java", "--add-opens", "java.base/java.lang=ALL-UNNAMED", "yarn"),
-                     ("python3", "-I", "-m", "yarn"), ("bash", yarn), ("bash", "-e", yarn),
+                     ("python3", "-I", "-m", "yarn"), ("python3", "-myarn", "x"),
+                     ("bash", "-euo", "pipefail", yarn), ("bash", "+eo", "pipefail", yarn),
+                     ("bash", yarn), ("bash", "-e", yarn),
                      ("/bin/sh", "-p", yarn), ("bash", "-o", "pipefail", yarn)):
             with self.subTest(argv=argv):
                 self.assertIn("yarn", self.programs(*argv))
+
+    def test_any_command_line_can_be_read(self) -> None:
+        """A process that exits while it is being looked at has no arguments left."""
+        options = ["", "-", "-m", "-c", "-e", "-o", "-r", "-x", "--x=1", "x"]
+        for name in sorted(dj.INTERPRETERS | dj.SHELLS | {"", "npm"}):
+            for argv in ([], [""], [name], *([name, a] for a in options),
+                         *([name, a, b] for a in options for b in options)):
+                with self.subTest(name=name, argv=argv):
+                    p = dj.Proc(9, name, argv)
+                    dj.Activity([p]).tool(("yarn",))
+                    self.assertIn(dj.program(name), p.programs)
 
     def test_other_words_do_not_count(self) -> None:
         self.write("tool.py", 1)

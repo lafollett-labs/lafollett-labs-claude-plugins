@@ -47,6 +47,8 @@ free after reclaiming  up to 71.5G (10.5G rebuildable)
 - its files changed in the last hour
 - live work links to it, such as a shared `node_modules` or `npm link`, or the
   search for such links did not finish or could not read one of your folders
+  (Pictures, Music, Movies and the Trash aside)
+- a link from a folder outside git leads into it, such as `~/bin/tool`
 - the tool that owns the cache is running
 - a check failed or ran out of time, or the project is not in git
 
@@ -80,7 +82,8 @@ still hold space that no tool can see from outside.
 
 **It cannot see everything.** Containers that mount a folder and other users'
 processes are invisible. Links to a project are looked for in your home folder and
-in every worktree of its repository, not elsewhere on other volumes. And work can start a second after the report. An agent
+in every worktree of its repository, not elsewhere on other volumes. In a project outside git, a link counts when work
+runs above or below the folder it is in, not beside it. And work can start a second after the report. An agent
 started in a parent folder is pointed out rather than counted as live.
 
 **macOS may ask for permission** to read other apps' data the first time. Refuse
