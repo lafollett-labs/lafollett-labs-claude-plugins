@@ -68,8 +68,8 @@ cat > "$W/r1/sealed/home/cwd/.shims/checks.jsonl" <<'J'
 {"cmd":"node native.js args","ms":11,"code":"aaa","tree":"t1","input":"i1","status":0}
 {"cmd":"node native.js args","ms":12,"code":"aaa","tree":"t1","input":"i2","status":0}
 {"cmd":"node native.js args","ms":13,"code":"aaa","tree":"t1","input":"i2","status":0}
-{"cmd":"node native.js parse","ms":14,"code":"aaa","tree":"t1","input":null,"status":0}
-{"cmd":"node native.js parse","ms":15,"code":"aaa","tree":"t1","input":null,"status":0}
+{"cmd":"node native.js parse","ms":14,"code":"aaa","tree":"t1","input":"i4","stdin":"unread","status":0}
+{"cmd":"node native.js parse","ms":15,"code":"aaa","tree":"t1","input":"i4","stdin":"unread","status":0}
 {"cmd":"node scope.js classify","ms":16,"code":"aaa","tree":"t1","input":"i3","status":2}
 J
 cat > "$W/r1/sealed/home/cwd/docs/code-reviews/LT-03-findings-ledger.json" <<'J'
@@ -117,11 +117,11 @@ check "instructions: names from a loop or braces, only when .md follows" '["refe
 check "rounds: new findings per round" '[{"round":1,"new":2,"gating":1},{"round":2,"new":1,"gating":1},{"round":3,"new":1,"gating":0}]' "$(q "$WITH"' | .runs[0].rounds | map({round: .round, new: .new, gating: .gating})')"
 check "a round on the previous round's sha" '[false,false,true]' "$(q "$WITH | .runs[0].rounds | map(.sameCode)")"
 check "titles are kept for every round" '["four"]' "$(q "$WITH | .runs[0].rounds[2].titles")"
-check "tests repeat on unchanged code, even when not adjacent" '{"cmd":"node --test","runs":4,"failed":0,"repeats":2,"repeatMs":240}' "$(q "$WITH | .runs[0].checks[] | select(.cmd == \"node --test\")")"
+check "tests repeat on unchanged code, even when not adjacent" '{"cmd":"node --test","runs":4,"failed":0,"unclear":0,"repeats":2,"repeatMs":240}' "$(q "$WITH | .runs[0].checks[] | select(.cmd == \"node --test\")")"
 check "a script repeats only when the whole tree is unchanged" 0 "$(q "$WITH | .runs[0].checks[] | select(.cmd == \"node review-file.js parse\") | .repeats")"
 
-check "a failed call or a different input is not a repeat" '{"cmd":"node native.js args","runs":4,"failed":1,"repeats":1,"repeatMs":13}' "$(q "$WITH | .runs[0].checks[] | select(.cmd == \"node native.js args\")")"
-check "an unknown input is never a repeat" 0 "$(q "$WITH | .runs[0].checks[] | select(.cmd == \"node native.js parse\") | .repeats")"
+check "a failed call or a different input is not a repeat" '{"cmd":"node native.js args","runs":4,"failed":1,"unclear":0,"repeats":1,"repeatMs":13}' "$(q "$WITH | .runs[0].checks[] | select(.cmd == \"node native.js args\")")"
+check "a call with unread stdin is unclear, not a repeat" '[0,1]' "$(q "$WITH | .runs[0].checks[] | select(.cmd == \"node native.js parse\") | [.repeats, .unclear]")"
 check "review timing: before, and each round" '{"total":100,"before":30,"rounds":[20,10]}' "$(q "$WITH | .runs[0].timing")"
 check "no code review leaves no timing" null "$(q "$WITH | .runs[1].timing")"
 
@@ -129,7 +129,7 @@ MD="$(node "$CLI" report --plugin "$P" "$W/res")"
 # shellcheck disable=SC2016  # literal backticks
 check "markdown counts the runs that opened each instruction file" 1 "$(printf '%s\n' "$MD" | grep -c '^| review-defect | default | with | `skills/review/references/round-state.md` | 2 of 2 |$')"
 check "markdown has one table per question" 7 "$(printf '%s\n' "$MD" | grep -c '^## ')"
-check "a check that only failed still has a row" 1 "$(printf '%s\n' "$MD" | grep -c 'node scope.js classify. | 1 | 1 | 0 | 0 |$')"
+check "a check that only failed still has a row" 1 "$(printf '%s\n' "$MD" | grep -c 'node scope.js classify. | 1 | 1 | 0 | 0 | 0 |$')"
 check "separators use the house form" 0 "$(printf '%s\n' "$MD" | grep -c -- '---')"
 node "$CLI" report --plugin "$P" "$W/nowhere" >/dev/null 2>&1; check "a missing results directory exits 2" 2 $?
 node "$CLI" bogus >/dev/null 2>&1; check "an unknown command exits 2" 2 $?

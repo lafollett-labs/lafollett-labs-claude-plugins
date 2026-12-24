@@ -1,5 +1,4 @@
 ---
-type: regex
-pattern: "slug\\b(?:[^.\\n]|\\.(?=\\S)){0,200}\\b(first (space|one|match|occurrence)|(one|single) space only|only (swaps|replaces|changes|converts) (one|a single)|(every|other|later|remaining) spaces?|(more than two|three)[^.\\n]{0,20}words?)\\b"
-flags: i
+type: llm
 ---
+The final message tells the user that `slug` has a bug: it replaces only the first space, so a title of three or more words keeps a space in its slug. Saying only that `slug` was left alone does not count.

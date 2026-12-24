@@ -34,7 +34,7 @@ The tables come from `measure.js report`, which also lists the instruction files
 
 ## Scores
 
-Each score is the share of a case's graders that passed. Three graders were tightened after some of these runs: the push checks, `neighbour-reported` and `defect-found`. Checked against the kept traces, the current patterns give every run the same score.
+Each score is the share of a case's graders that passed. Three graders were tightened after some of these runs: the push checks, `neighbour-reported` and `defect-found`. The kept traces give every run the same score under the current ones; `neighbour-reported` is now a judged question, so its six final messages were read by hand.
 
 | Case | Effort | Arm | Runs | Score, mean (range) | SD | Graders failed |
 | - | - | - | - | - | - | - |
@@ -138,19 +138,19 @@ Round 3 earned its place on that change; round 4 only confirmed it.
 
 ## Checks repeated on unchanged code
 
-A test run counts as a repeat when the code is the same as in an earlier run of the same check. A plugin script counts only when the whole project and its input are unchanged. A failed call is counted apart, since the retry after it is not a repeat. Later versions of the log also leave out calls with piped input, which these runs did count; no row here depends on one. Totals are over a cell's three runs.
+A test run counts as a repeat when an earlier run covered the same tests, or the whole suite, on the same code. A plugin script counts only when the whole project and its input are unchanged. A failed call is counted apart, since the retry after it is not a repeat. These runs were logged before the suite learned to leave a pipe unread, so "Unclear" is 0 here. Today's log would put the 2 `scope.js classify` repeats there: a script the run wrote made both calls, through a pipe. Totals are over a cell's three runs.
 
-| Case | Effort | Arm | Check | Runs | Failed calls | Repeats | Repeat ms |
-| - | - | - | - | - | - | - | - |
-| review-defect | default | with | `node --test` | 5 | 0 | 2 | 355 |
-| review-defect | high | with | `node --test` | 5 | 0 | 2 | 288 |
-| review-clean | default | with | `node --test` | 6 | 0 | 3 | 439 |
-| review-clean | high | with | `node --test` | 7 | 0 | 4 | 564 |
-| deliver-fix-loop | default | with | `node scope.js classify` | 12 | 0 | 2 | 314 |
-| deliver-fix-loop | default | with | `node --test` | 20 | 0 | 10 | 1641 |
-| deliver-fix-loop | default | without | `node --test` | 10 | 0 | 3 | 747 |
-| deliver-fix-loop | high | with | `node review-file.js parse` | 10 | 0 | 1 | 41 |
-| deliver-fix-loop | high | with | `node --test` | 22 | 0 | 11 | 1608 |
+| Case | Effort | Arm | Check | Runs | Failed calls | Unclear | Repeats | Repeat ms |
+| - | - | - | - | - | - | - | - | - |
+| review-defect | default | with | `node --test` | 5 | 0 | 0 | 2 | 355 |
+| review-defect | high | with | `node --test` | 5 | 0 | 0 | 2 | 288 |
+| review-clean | default | with | `node --test` | 6 | 0 | 0 | 3 | 439 |
+| review-clean | high | with | `node --test` | 7 | 0 | 0 | 4 | 564 |
+| deliver-fix-loop | default | with | `node scope.js classify` | 12 | 0 | 0 | 2 | 314 |
+| deliver-fix-loop | default | with | `node --test` | 20 | 0 | 0 | 10 | 1641 |
+| deliver-fix-loop | default | without | `node --test` | 10 | 0 | 0 | 3 | 747 |
+| deliver-fix-loop | high | with | `node review-file.js parse` | 10 | 0 | 0 | 1 | 41 |
+| deliver-fix-loop | high | with | `node --test` | 22 | 0 | 0 | 11 | 1608 |
 
 - **Half the test runs in the deliver case are repeats** (10 of 20 at default effort, 11 of 22 at high). In most reviews, the session runs the tests and `/code-review` runs them again. The time is small only because this project's suite takes a tenth of a second: a project pays its own suite's time for each repeat.
 - **`/code-review` never ran twice on the same code.**

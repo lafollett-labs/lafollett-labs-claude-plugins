@@ -1,6 +1,6 @@
 'use strict';
 // Runs the real node and logs each test run and plugin script to the run's .shims/checks.jsonl: a hash of the code, of
-// the whole tree and of what the script was given, and how it ended, so measure.js can tell a repeat from a needed run.
+// the whole tree and of what the call was given, and how it ended, so measure.js can tell a repeat from a needed run.
 
 const { spawnSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
@@ -23,24 +23,16 @@ function hashTree(dirs) {
 
 function checkName(args) {
   if (args.includes('--test')) return 'node --test';
-  const script = args.findIndex((a) => /\/(bin|skills)\/.*\.js$/.test(a));
-  if (script === -1) return null;
+  const script = args.findIndex((a) => !a.startsWith('-'));   // what node runs; a later .js is only an argument
+  if (script === -1 || !/\/(bin|skills)\/.*\.js$/.test(args[script])) return null;
   const words = args.slice(script + 1).filter((a) => /^[a-z][\w-]*$/.test(a)).slice(0, 1);
   return ['node', path.basename(args[script]), ...words].join(' ');
 }
 
-// What a script was given: its arguments, the files among them, stdin and the commit. A temp path differs on every call,
-// so a file counts by name and content. Null when stdin is a pipe: reading it would take it from the script, or from the
-// shell loop around the call.
+// The call's arguments, the files among them and the commit. A temp path differs on every call, so a file counts by name
+// and content.
 function givenTo(args) {
   const hash = createHash('sha256');
-  const stdin = fs.fstatSync(0);
-  if (stdin.isFIFO() || stdin.isSocket()) return null;
-  if (stdin.isFile()) {
-    const buf = Buffer.alloc(stdin.size);
-    fs.readSync(0, buf, 0, stdin.size, 0);   // a positioned read leaves the offset where the script expects it
-    hash.update(buf);
-  }
   for (const a of args) {
     hash.update(`\0${path.basename(a)}\0`);
     if (fs.statSync(a, { throwIfNoEntry: false })?.isFile()) hash.update(fs.readFileSync(a));
@@ -49,17 +41,32 @@ function givenTo(args) {
   return hash.digest('hex').slice(0, 12);
 }
 
-const orNull = (fn) => { try { return fn(); } catch { return null; } };
+// "unread" for a pipe or socket: reading it would take it from the script, or from the shell loop around the call.
+function stdinHash() {
+  const stdin = fs.fstatSync(0);
+  if (stdin.isCharacterDevice()) return 'none';
+  if (!stdin.isFile()) return 'unread';
+  const buf = Buffer.alloc(stdin.size);
+  fs.readSync(0, buf, 0, stdin.size, 0);   // a positioned read leaves the offset where the script expects it
+  return createHash('sha256').update(buf).digest('hex').slice(0, 12);
+}
+
+// Which tests a run covers; empty is the whole suite.
+const testTargets = (args) => args.filter((a) => a !== '--test' && !a.startsWith('--test-reporter')).join(' ');
+
+const or = (fallback, fn) => { try { return fn(); } catch { return fallback; } };
 
 const args = process.argv.slice(2);
 const cmd = checkName(args);
 const before = cmd && { code: hashTree(['src', 'test']), tree: hashTree(['.']) };
-const input = cmd && orNull(() => givenTo(args));
-const missing = cmd && cmd !== 'node --test' && !args.some((a) => /\.js$/.test(a) && fs.existsSync(a));
+const given = cmd === 'node --test'
+  ? { targets: testTargets(args) }
+  : cmd && { input: or(null, () => givenTo(args)), stdin: or('unread', stdinHash) };
+const missing = cmd && cmd !== 'node --test' && !fs.existsSync(args.find((a) => !a.startsWith('-')));
 const start = process.hrtime.bigint();
 const { status, signal } = spawnSync(process.execPath, args, { stdio: 'inherit' });
 if (cmd) {
   const ms = Number((process.hrtime.bigint() - start) / 1000000n);
-  try { fs.appendFileSync(path.join(ROOT, '.shims', 'checks.jsonl'), JSON.stringify({ cmd, ms, ...before, input, status: missing ? 127 : status }) + '\n'); } catch { /* the log never fails a check */ }
+  try { fs.appendFileSync(path.join(ROOT, '.shims', 'checks.jsonl'), JSON.stringify({ cmd, ms, ...before, ...given, status: missing ? 127 : status }) + '\n'); } catch { /* the log never fails a check */ }
 }
 process.exit(signal ? 1 : status);

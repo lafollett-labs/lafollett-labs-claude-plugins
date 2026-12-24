@@ -48,21 +48,60 @@ done
 check "every gh call is logged" 4 $(($(grep -c '^api user' "$RUN/.shims/gh-data/calls")))
 
 cd "$RUN" || exit 1
-printf good > "$TMPDIR/in"; node skills/x/bin/probe.js run < "$TMPDIR/in" >/dev/null; good="$(last .input)"
 printf bad > "$TMPDIR/bad"; node skills/x/bin/probe.js run < "$TMPDIR/bad" >/dev/null; check "a script's exit code passes through" 2 $?
 check "a failed call is logged with its exit code" 2 "$(last .status)"
-check "different stdin is a different input" yes "$([ "$good" != "$(last .input)" ] && echo yes)"
-node skills/x/bin/probe.js run < "$TMPDIR/in" >/dev/null; check "the same stdin is the same input" "$good" "$(last .input)"
-printf good | node skills/x/bin/probe.js run >/dev/null; check "piped stdin is left unread, so its input is unknown" null "$(last .input)"
+node skills/y/bin/args.js parse >/dev/null 2>&1; check "a script that is not there is a failed call" 127 "$(last .status)"
 printf 'a\nb\nc\n' > "$TMPDIR/list"
 check "a loop reading a file runs every time" "ran ran ran " "$(while read -r l; do node skills/x/bin/args.js "$l"; done < "$TMPDIR/list")"
 check "a loop reading a pipe runs every time" "ran ran ran " "$(cat "$TMPDIR/list" | while read -r l; do node skills/x/bin/args.js "$l"; done)"
 
-same() { node skills/x/bin/args.js parse "$TMPDIR/in" >/dev/null < /dev/null; last .input; }
-one="$(same)"; check "the same call is the same input" "$one" "$(same)"
-printf changed > "$TMPDIR/in"; two="$(same)"; check "a changed argument file is a different input" yes "$([ "$one" != "$two" ] && echo yes)"
-git commit -q --allow-empty -m "chore: next"; check "a new commit is a different input" yes "$([ "$two" != "$(same)" ] && echo yes)"
-node skills/y/bin/args.js parse >/dev/null 2>&1; check "a script that is not there is a failed call" 127 "$(last .status)"
+# Every kind of stdin against every way a second call can differ. A verdict is "<repeats> <unclear>" for the pair, as
+# measure.js reports it. Only a call seen in full may be a repeat; one the log cannot see is unclear, never either answer.
+mkdir -p "$W/res/runs/c/with-1"
+echo '{"type":"result","modelUsage":{}}' > "$W/res/runs/c/with-1/trace.jsonl"
+echo '{"claudeVersion":"1","suite":{},"cases":[{"name":"c","arms":{"with":[{"score":1,"graders":[]}]}}]}' > "$W/res/aggregate-result.json"
+echo '{"effort":"default"}' > "$W/res/label.json"
+verdict() {
+  cp "$LOG" "$W/res/runs/c/with-1/checks.jsonl"
+  node "$HERE/../measure.js" report --json --plugin "$W" "$W/res" | jq -r '.cells[0].runs[0].checks[0] | "\(.repeats) \(.unclear)"'
+}
+cat > "$W/spawn.js" <<'J'
+require('node:child_process').execFileSync('node', process.argv.slice(2));
+J
+call() { # stdin kind; the script reads the argument file $W/arg.json
+  local a=(skills/x/bin/args.js parse "$W/arg.json")
+  case "$1" in
+    none) node "${a[@]}" < /dev/null ;;
+    file) node "${a[@]}" < "$W/stdin" ;;
+    pipe) cat "$W/stdin" | node "${a[@]}" ;;
+    socket) node "$W/spawn.js" "${a[@]}" ;;
+  esac > /dev/null
+}
+for kind in none file pipe socket; do
+  case "$kind" in none|file) same="1 0" ;; *) same="0 1" ;; esac
+  for differs in nothing argument-file commit tree stdin; do
+    want="0 0"
+    [ "$differs" = nothing ] && want="$same"
+    if [ "$differs" = stdin ]; then case "$kind" in file) ;; pipe) want="0 1" ;; *) continue ;; esac; fi
+    echo one > "$W/arg.json"; echo one > "$W/stdin"; : > "$LOG"
+    call "$kind"
+    case "$differs" in
+      argument-file) echo two > "$W/arg.json" ;;
+      commit) git commit -q --allow-empty -m "chore: next" ;;
+      tree) echo "$kind" > src/new.txt ;;
+      stdin) echo two > "$W/stdin" ;;
+    esac
+    call "$kind"
+    check "stdin $kind, second call differs in $differs" "$want" "$(verdict)"
+  done
+done
+: > "$LOG"; echo one > "$W/arg.json"; call pipe; call none
+check "a seen call after an unseen one is unclear" "0 1" "$(verdict)"
+
+suite() { : > "$LOG"; for t in "$@"; do node --test ${t:+"$t"} > /dev/null 2>&1; done; verdict; }
+check "the same tests twice are a repeat" "1 0" "$(suite test/titles.test.js test/titles.test.js)"
+check "a focused run after the full suite is a repeat" "1 0" "$(suite '' test/titles.test.js)"
+check "the full suite after a focused run is not" "0 0" "$(suite test/titles.test.js '')"
 node --test >/dev/null 2>&1; check "the suite runs through the shim" '["node --test",0]' "$(last '[.cmd, .status]')"
 
 d="$(mktemp -d)"; check "mktemp -d lands in TMPDIR" "$TMPDIR" "$(dirname "$d")"
