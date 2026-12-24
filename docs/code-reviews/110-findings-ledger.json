@@ -740,10 +740,103 @@
           "verified": false
         }
       ]
+    },
+    {
+      "round": 6,
+      "target": "chore/110-the-sdlc-skills-have-a-repeatable-behaviour-baseline",
+      "gate": "Gate 1",
+      "sha": "29c7d0e07f03764066bbb14b9d7816f10b3581ba",
+      "decision": "LOCKED",
+      "clean": true,
+      "lock_at": 1,
+      "reopen_events": 0,
+      "verified": [
+        "sha256:4c85648ec99cffed09123cc234b14361e8059e9385510789b72f31a223d219d1",
+        "sha256:dedcdd0ae4e44540336bfd002d582240d06588a7644a260a530e4d967d3ef812",
+        "sha256:e5f1fbb4f701c3d7bb4929579b50a6eb00bd18cf32bbb46b4f40dff57316049b"
+      ],
+      "findings": [
+        {
+          "fingerprint": "sha256:4bb768494c121565a2d3fddbbc769ede484bf49ccefc971610fa54a6b23c8ceb",
+          "file": "plugins/sdlc/evals/lib/node-shim.js",
+          "category": "correctness",
+          "severity": "LOW",
+          "title": "Tests run in a copy of the project can be counted as repeats although the code under test changed, so the \"at least\" numbers can be too high",
+          "summary_normalized": "tests run in a copy of the project can be counted as repeats although the code under test changed so the at least numbers can be too high",
+          "status": "OPEN",
+          "first_seen_round": 6,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:1c06301b36f4939f34ca0aee8350d2af2784ed281b1b374daeee54ef8da34b00",
+          "file": "plugins/sdlc/evals/bin/measure.js",
+          "category": "error-handling",
+          "severity": "LOW",
+          "title": "When `report` gets several results directories and one is old, the error does not say which one",
+          "summary_normalized": "when report gets several results directories and one is old the error does not say which one",
+          "status": "OPEN",
+          "first_seen_round": 6,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:4c85648ec99cffed09123cc234b14361e8059e9385510789b72f31a223d219d1",
+          "file": "plugins/sdlc/evals/bin/measure.js",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "`measure.js report` prints false repeat numbers for the baseline's own kept results, with no error",
+          "summary_normalized": "measure js report prints false repeat numbers for the baseline s own kept results with no error",
+          "status": "RESOLVED",
+          "first_seen_round": 5,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:dedcdd0ae4e44540336bfd002d582240d06588a7644a260a530e4d967d3ef812",
+          "file": "docs/evals/sdlc-baseline.md",
+          "category": "docs",
+          "severity": "LOW",
+          "title": "The Method section says the tables come from `measure.js report` and names only two things read from elsewhere",
+          "summary_normalized": "the method section says the tables come from measure js report and names only two things read from elsewhere",
+          "status": "RESOLVED",
+          "first_seen_round": 5,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:e5f1fbb4f701c3d7bb4929579b50a6eb00bd18cf32bbb46b4f40dff57316049b",
+          "file": "plugins/sdlc/evals/bin/test/run-shim-tests.sh",
+          "category": "docs",
+          "severity": "LOW",
+          "title": "The test file's header still says the shims must log 'what a check was given and how it ended'",
+          "summary_normalized": "the test file s header still says the shims must log what a check was given and how it ended",
+          "status": "RESOLVED",
+          "first_seen_round": 5,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:9e42b29ada79599b3d8acb43fb81fe4eeb4a35bbcb2def6494f36b9af4e3537e",
+          "file": "(acceptance-criteria)",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "Unmet acceptance criterion #7",
+          "summary_normalized": "unmet acceptance criterion 7",
+          "status": "RESOLVED",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": false
+        }
+      ]
     }
   ],
   "counters": {
-    "consecutive_clean_rounds": 0,
+    "consecutive_clean_rounds": 1,
     "reopen_events": 0
   }
 }
