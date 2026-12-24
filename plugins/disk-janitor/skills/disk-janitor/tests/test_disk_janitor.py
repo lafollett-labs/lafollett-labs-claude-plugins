@@ -28,7 +28,8 @@ sys.path.insert(0, str(SCRIPTS))
 
 import disk_janitor as dj  # noqa: E402
 
-REAL_SNAPSHOT = dj.snapshot
+REAL_SNAPSHOT, REAL_INSTALLED = dj.snapshot, dj.installed
+REAL_PATH = os.environ["PATH"]
 KB = 1024
 OLD = time.time() - 2 * 86400
 
@@ -45,10 +46,14 @@ class HomeCase(unittest.TestCase):
                if not k.startswith("GIT_") and k not in dj.ENV_OVERRIDES}
         env.update(HOME=str(self.home), GIT_CONFIG_GLOBAL="/dev/null",
                    GIT_CONFIG_SYSTEM="/dev/null",
+                   # Else a commit leaves maintenance running that adds and drops a lock.
+                   GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="maintenance.auto",
+                   GIT_CONFIG_VALUE_0="false",
                    GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.com",
                    GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.com")
         self.patch(mock.patch.dict(os.environ, env, clear=True))
         self.patch(mock.patch.object(dj, "SYSTEM_PLACES", ()))
+        self.patch(mock.patch.object(dj, "installed", lambda how: how.programs[0]))
         self.processes()
 
     def patch(self, p):
@@ -104,7 +109,7 @@ class HomeCase(unittest.TestCase):
     def run_it(self, *, fresh: bool = False, **kw) -> str:
         if not fresh:
             self.age()
-        opts = dict(seconds=60.0, json=False)
+        opts = dict(seconds=60.0, json=False, reclaim=[])
         opts.update(kw)
         buf = io.StringIO()
         with redirect_stdout(buf):
@@ -117,6 +122,15 @@ class HomeCase(unittest.TestCase):
     def items(self, **kw) -> dict[str, dict]:
         return {os.path.relpath(i["path"], self.home): i
                 for i in self.report(**kw)["items"]}
+
+    def tree(self) -> dict:
+        seen = {}
+        for base, dirs, files in os.walk(self.home):
+            for name in dirs + files:
+                p = os.path.join(base, name)
+                st = os.lstat(p)
+                seen[p] = (st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+        return seen
 
 
 class TestRankedReport(HomeCase):
@@ -292,11 +306,11 @@ class TestLiveWork(HomeCase):
 
     def test_a_cache_is_in_use_while_its_tool_runs(self) -> None:
         self.write(".npm/_cacache/blob", 10)
-        self.write(".cargo/registry/cache/x.crate", 10)
+        self.write(".cache/uv/x", 10)
         self.processes(dj.Proc(76, "node", ["node", "/usr/lib/npm-cli.js", "install"], "/"))
         items = self.items()
         self.assertInUse(items[".npm/_cacache"], "npm is running (pid 76)")
-        self.assertEqual(items[".cargo/registry"]["state"], "rebuildable")
+        self.assertEqual(items[".cache/uv"]["state"], "rebuildable")
 
     def test_a_tool_is_recognised_under_the_names_it_runs_as(self) -> None:
         self.write(".cache/pip/x", 10)
@@ -512,7 +526,50 @@ class TestLinksFromLiveWork(HomeCase):
         with elsewhere(self.home / "disk"):
             self.assertIdle()
             self.processes(dj.Proc(78, "claude", ["claude"], str(app)))
-            self.assertInUse("could not look in disk for links to it")
+            self.assertInUse("live work in app links to it")
+
+    def test_unsaved_work_on_another_volume_in_the_home_folder(self) -> None:
+        app = self.node("disk/app")
+        self.link(app / "node_modules/lib", self.lib)
+        self.write(app / "notes.md", text="draft")
+        with elsewhere(self.home / "disk"):
+            self.assertInUse("live work in app links to it")
+            self.assertNotIn("disk/app/node_modules", self.items())
+
+    def test_packages_on_a_volume_of_their_own_are_read_for_links(self) -> None:
+        app = self.node("app")
+        self.link(app / "node_modules/@me/lib", self.lib)
+        with elsewhere(app / "node_modules"):
+            self.assertIdle()
+            self.processes(dj.Proc(78, "claude", ["claude"], str(app)))
+            self.assertInUse("live work in app links to it")
+
+    def test_work_beside_the_link_in_a_project_outside_git_counts(self) -> None:
+        (self.home / "plain/agent").mkdir(parents=True)
+        self.link(self.home / "plain/tools/vendor", self.lib)
+        self.processes()
+        self.assertIdle()
+        self.processes(dj.Proc(78, "claude", ["claude"], str(self.home / "plain/agent")))
+        self.assertInUse("live work in tools links to it")
+
+    def test_a_live_projects_link_to_a_folder_above_it_counts(self) -> None:
+        app = self.repo("code/app", {"x": ""})
+        self.link(app / "all", self.home / "code")
+        self.git(app, "add", "-A")
+        self.git(app, "commit", "-qm", "link")
+        self.assertIdle()
+        self.processes(dj.Proc(78, "claude", ["claude"], str(app)))
+        self.assertInUse("live work in app links to it")
+
+    def test_a_live_projects_link_to_itself_does_not_count(self) -> None:
+        self.git(self.lib, "worktree", "add", "-q", str(self.home / "lane"), "-b", "lane")
+        app = self.repo("app", {"x": ""}, "lib\n")
+        shutil.move(self.lib, app / "lib")
+        self.link(app / "self", app)
+        self.git(app, "add", "-A")
+        self.git(app, "commit", "-qm", "link")
+        self.processes(dj.Proc(78, "claude", ["claude"], str(app / "docs")))
+        self.assertNotIn("links to it", self.items()["app/lib/node_modules"]["reason"])
 
     def test_a_link_to_a_pipe_does_not_hold_up_the_search(self) -> None:
         os.mkfifo(self.home / "pipe")
@@ -586,6 +643,37 @@ class TestWhatAProcessRuns(HomeCase):
         self.assertEqual(found.argv[1:], ["-B", str(script), "two words"])
         self.assertIn("yarn", found.programs)
 
+    def test_every_path_in_the_arguments_counts(self) -> None:
+        app = f"{self.home}/app"
+        link = self.home / "bin"
+        self.write("app/run.js", 1)
+        os.symlink(self.home / "app", link)
+        for argv in (["node", f"{app}/run.js"], [f"{app}/.venv/bin/python", "-m", "x"],
+                     ["java", "-cp", f"/lib/a.jar:{app}/classes", "Main"],
+                     ["npm", f"--prefix={app}", "start"], ["node", "./app/run.js"],
+                     ["node", f"{link}/run.js"], ["node", "--require", f"{app}/a.js", "/x.js"],
+                     ["node", "app"], ["npm", "--prefix=app", "start"],
+                     ["node", f"{app}/server.js", "--reclaim", "/x"]):
+            cwd = str(self.home)
+            with self.subTest(argv=argv):
+                self.assertIn("(pid 9)", dj.Activity([dj.Proc(9, "p", argv, cwd)]).inside(app) or "")
+        for argv in (["claude", "--add-dir", str(self.home)], ["node", f"{app}2/run.js"], ["x", ""],
+                     ["uv", "run", "disk_janitor.py", "--reclaim", f"{app}/target"],
+                     ["uv", "run", "disk_janitor.py", f"--reclaim={app}/target"],
+                     ["sh", "-c", f"p={app}/target; python3 disk_janitor.py --reclaim $p"]):
+            with self.subTest(argv=argv):
+                self.assertIsNone(dj.Activity([dj.Proc(9, "p", argv, "/")]).inside(app))
+
+    def test_the_environment_tells_what_a_titled_process_was_started_from(self) -> None:
+        me = os.getpid()
+        env = b"next-server\0\0A=/x\0npm_package_json=/app/package.json\0VIRTUAL_ENV=rel\0"
+        with mock.patch.object(dj, "open_paths", lambda timeout: {me: ("/", []), 9: ("/", [])}), \
+                mock.patch.object(dj, "argv_reader", lambda: lambda pid: (b"next-server", env)), \
+                mock.patch.object(dj, "run_probe", lambda cmd, timeout: b"9 next-server\n"):
+            found = REAL_SNAPSHOT(20)
+        self.assertEqual([p.origins for p in found], [["/app/package.json"]])
+        self.assertIn("(pid 9)", dj.Activity(found).inside("/app"))
+
     def test_a_process_title_is_split_into_words(self) -> None:
         me, title = os.getpid(), "npm install vue pinia"
 
@@ -593,7 +681,7 @@ class TestWhatAProcessRuns(HomeCase):
             return f"{me} python\n9 {title[:15] if 'comm' in cmd[-1] else title}\n".encode()
         for exact in (b"", title.encode() + b"\0\0\0"):
             with mock.patch.object(dj, "open_paths", lambda timeout: {me: ("/", [])}), \
-                    mock.patch.object(dj, "argv_reader", lambda: lambda pid: exact), \
+                    mock.patch.object(dj, "argv_reader", lambda: lambda pid: (exact, b"")), \
                     mock.patch.object(dj, "run_probe", ps):
                 found = dj.Activity(REAL_SNAPSHOT(20))
             self.assertEqual(found.tool(dj.NPM), "npm is running (pid 9)")
@@ -724,18 +812,427 @@ class TestReportingChangesNothing(HomeCase):
         self.git(root, "worktree", "add", "-q", "../lane", "-b", "lane")
         self.write(".npm/_cacache/blob", 10)
         self.age()  # leaves every index stat-dirty, which `git status` would refresh
-
-        def state():
-            seen = {}
-            for base, dirs, files in os.walk(self.home):
-                for name in dirs + files:
-                    p = os.path.join(base, name)
-                    st = os.lstat(p)
-                    seen[p] = (st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
-            return seen
-        before = state()
+        before = self.tree()
         self.run_it(fresh=True)
-        self.assertEqual(state(), before)
+        self.assertEqual(self.tree(), before)
+
+
+class ReclaimCase(HomeCase):
+    """Only stand-ins for the package tools are on PATH, so no real one can run."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.bin = self.home.parent / "bin"
+        self.bin.mkdir()
+        self.log = self.home.parent / "log"
+        os.symlink(shutil.which("git"), self.bin / "git")
+        self.patch(mock.patch.dict(os.environ, PATH=str(self.bin)))
+        self.patch(mock.patch.object(dj, "installed", REAL_INSTALLED))
+        self.tool("npm")
+
+    def tool(self, name: str, does: str = "") -> None:
+        script = self.bin / name
+        script.write_text(f'#!/bin/sh\ncase "$1" in *version) exit 0;; esac\n{{ printf "%s\\n" "$@"; /usr/bin/env; echo "cwd=$(pwd)"; }} '
+                          f'>> "{self.log}"\n{does}\n')
+        script.chmod(0o755)
+
+    def reclaim(self, *paths: str | Path, **kw) -> dict[str, dict]:
+        out = json.loads(self.run_it(json=True, reclaim=[str(self.home / p) for p in paths], **kw))
+        self.result = out
+        return {os.path.relpath(i["path"], self.home): i for i in out["items"]}
+
+    def after_the_search(self, change) -> None:
+        """Run `change` once the search is over and before anything is removed."""
+        calls = []
+
+        def snapshot(timeout):
+            calls.append(1)
+            if len(calls) == 1:
+                change()
+                self.expected = self.tree()
+                return []
+            return list(self.running)
+        self.running: list[dj.Proc] = []
+        self.patch(mock.patch.object(dj, "snapshot", snapshot))
+
+    def assertSkipped(self, path: str, reason: str) -> None:
+        self.expected = None
+        self.age()
+        before = self.tree()
+        item = self.reclaim(path, fresh=True)[path]
+        self.assertEqual(item["outcome"], "skipped", item)
+        self.assertIn(reason, item["reason"])
+        self.assertEqual(item["freed_bytes"], 0)
+        self.assertEqual(self.tree(), self.expected or before)
+
+
+class TestApprovedItemsAreReclaimed(ReclaimCase):
+    """Scenario: Approved items are reclaimed."""
+
+    def test_only_the_approved_items_go_and_the_space_is_reported(self) -> None:
+        self.cargo("one", 512 * KB)
+        self.cargo("two", 256 * KB)
+        self.write(".npm/_cacache/blob", 128 * KB)
+        sizes = {p: i["bytes"] for p, i in self.items().items()}
+        done = self.reclaim("one/target")
+        self.assertEqual([(p, i["outcome"], i["freed_bytes"]) for p, i in done.items()],
+                         [("one/target", "removed", sizes["one/target"])])
+        self.assertEqual(self.result["freed_bytes"], sizes["one/target"])
+        self.assertGreater(self.result["free_before_bytes"], 0)
+        self.assertGreater(self.result["free_after_bytes"], 0)
+        self.assertFalse((self.home / "one/target").exists())
+        self.assertTrue((self.home / "one/Cargo.toml").exists())
+        self.assertEqual(set(self.items()), {"two/target", ".npm/_cacache"})
+
+    def test_the_text_names_each_item_and_the_space(self) -> None:
+        self.cargo("one", 512 * KB)
+        out = self.run_it(reclaim=[str(self.home / "one/target"), str(self.home / "gone")])
+        self.assertRegex(out, r"removed\s+51\d\.\dK\s+~/one/target")
+        self.assertRegex(out, r"skipped\s+~/gone \(")
+        self.assertRegex(out, r"freed\s+51\d\.\dK")
+        self.assertIn("free space", out)
+
+    def test_a_link_inside_goes_and_what_it_leads_to_stays(self) -> None:
+        root = self.cargo()
+        kept = self.write("kept/file", 10)
+        os.symlink(self.home / "kept", root / "target/folder")
+        os.symlink(kept, root / "target/debug/file")
+        self.assertEqual(self.reclaim("app/target")["app/target"]["outcome"], "removed")
+        self.assertFalse((root / "target").exists())
+        self.assertTrue(kept.exists())
+
+    def test_a_file_also_linked_from_outside_is_not_counted_as_freed(self) -> None:
+        root = self.cargo("app", 512 * KB)
+        os.link(root / "target/debug/app", self.home / "keep")
+        self.assertLess(self.reclaim("app/target")["app/target"]["freed_bytes"], 100 * KB)
+        self.assertTrue((self.home / "keep").exists())
+
+    def test_a_path_can_be_given_as_the_report_prints_it(self) -> None:
+        self.cargo()
+        self.run_it(reclaim=["~/app/target"])
+        self.assertFalse((self.home / "app/target").exists())
+
+    def test_a_home_folder_reached_through_a_link(self) -> None:
+        self.cargo()
+        os.symlink(self.home, self.home.parent / "alias")
+        with mock.patch.dict(os.environ, HOME=str(self.home.parent / "alias")):
+            self.run_it(reclaim=[str(self.home.parent / "alias/app/target")])
+        self.assertFalse((self.home / "app/target").exists())
+
+    def test_a_cache_is_cleared_by_its_own_tool(self) -> None:
+        cache = self.write(".npm/_cacache/blob", 128 * KB).parent
+        self.tool("npm", f'/bin/rm -r "{cache}"')
+        done = self.reclaim(".npm/_cacache")[".npm/_cacache"]
+        self.assertEqual(done["outcome"], "removed", done)
+        self.assertEqual(done["freed_bytes"], 128 * KB)
+
+    def test_every_tool_knows_of_the_approved_folder_and_no_other(self) -> None:
+        """Settings, variables and folders of the operator's could each send it elsewhere."""
+        hostile = {name: f"{self.home}/elsewhere" for name in (
+            *dj.ENV_OVERRIDES, "NPM_CONFIG_CACHE", "XDG_CACHE_HOME", "XDG_CONFIG_HOME",
+            "TMPDIR", "GOENV", "GOFLAGS", "PIP_CONFIG_FILE", "UV_CONFIG_FILE", "NODE_OPTIONS")}
+        for place in dj.PLACES:
+            if not place.clear or sys.platform != "darwin" and place.path.startswith("Library"):
+                continue
+            with self.subTest(place=place):
+                self.write(f"{place.path}/x", 10)
+                folder = str(self.home / place.path)
+                for name in place.clear.programs:
+                    self.tool(name, f'/bin/rm -r "{folder}"')
+                with mock.patch.object(dj, "place_paths", lambda p, home, walker:
+                                       [folder] if p is place else []), \
+                        mock.patch.dict(os.environ, hostile):
+                    done = self.reclaim(place.path)[place.path]
+                self.assertEqual(done["outcome"], "removed", done)
+                seen = self.log.read_text()
+                self.log.unlink()
+                self.assertIn("\nHOME=/dev/null\n", seen)
+                self.assertIn("\ncwd=/\n", seen)
+                target = folder.removesuffix("/" + place.clear.sub)
+                self.assertRegex(seen, f"(?m)(^|=){target}$")
+                self.assertNotIn(str(self.home), seen.replace(target, ""))
+
+    def test_what_a_tool_keeps_is_reported(self) -> None:
+        self.write(".npm/_cacache/old", 128 * KB)
+        self.write(".npm/_cacache/used", 64 * KB)
+        self.tool("npm", f'/bin/rm "{self.home}/.npm/_cacache/old"')
+        done = self.reclaim(".npm/_cacache")[".npm/_cacache"]
+        self.assertEqual((done["outcome"], done["freed_bytes"]), ("removed", 128 * KB))
+        self.assertIn("npm kept 64.0K", done["reason"])
+
+    def test_a_cache_no_command_clears_alone_is_the_operators_decision(self) -> None:
+        for path in ("Library/Caches/Homebrew", ".cargo/registry", ".cargo/git", ".gradle/caches",
+                     "Library/Caches/CocoaPods", ".yarn/berry/cache", ".cache/yarn",
+                     ".bun/install/cache", ".local/share/pnpm/store", ".nuget/packages",
+                     ".cache/ms-playwright"):
+            self.write(f"{path}/x", 10)
+            with self.subTest(path=path):
+                self.assertEqual(self.items()[path]["state"], "operator's decision")
+                self.assertSkipped(path, "yours to decide")
+        self.assertEqual(self.report()["reclaimable_bytes"], 0)
+
+    def test_a_cache_whose_tool_is_not_installed_is_the_operators_decision(self) -> None:
+        self.write(".cache/uv/x", 10)
+        self.assertEqual(self.items()[".cache/uv"]["state"], "operator's decision")
+        self.assertSkipped(".cache/uv", "uv is not installed")
+
+    def test_a_tool_that_needs_the_operators_home_is_not_offered(self) -> None:
+        """A version manager's stand-in reads there which version to run."""
+        self.write(".npm/_cacache/x", 10)
+        (self.bin / "npm").write_text('#!/bin/sh\n[ -d "$HOME" ] || exit 126\n')
+        self.assertSkipped(".npm/_cacache", "npm is not installed or does not run on its own")
+
+    def test_a_tool_with_nothing_to_remove_did_not_fail(self) -> None:
+        self.write(".npm/_cacache/blob", 128 * KB)
+        done = self.reclaim(".npm/_cacache")[".npm/_cacache"]
+        self.assertEqual((done["outcome"], done["reason"]),
+                         ("skipped", "npm ran and found nothing it could remove"))
+
+
+class TestItemsThatBecameLiveAreSkipped(ReclaimCase):
+    """Scenario: An item that became live is skipped."""
+
+    def test_a_session_that_opened_since_the_search(self) -> None:
+        root = self.cargo()
+        self.git(root, "worktree", "add", "-q", "../lane", "-b", "lane")
+        self.build(self.home / "lane")
+        self.after_the_search(lambda: self.running.append(
+            dj.Proc(71, "claude", ["claude"], str(self.home / "lane"))))
+        self.assertSkipped("lane/target", "open claude session (pid 71)")
+
+    def test_a_server_started_by_path_from_another_folder(self) -> None:
+        root = self.cargo()
+        script = self.write(root / "server.py", text="import time; time.sleep(60)")
+        self.git(root, "add", "-A")
+        self.git(root, "commit", "-qm", "server")
+        self.age()
+        child = subprocess.Popen([sys.executable, "-B", str(script)], cwd="/")
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        with mock.patch.dict(os.environ, PATH=REAL_PATH):
+            seen = [p for p in REAL_SNAPSHOT(20) if p.pid == child.pid]
+        self.after_the_search(lambda: self.running.extend(seen))
+        self.assertSkipped("app/target", f"was started with a path in here (pid {child.pid})")
+
+    def test_a_module_run_by_a_virtual_environment_from_another_folder(self) -> None:
+        root = self.repo("app", {"pyproject.toml": "x"}, ".venv/\n")
+        # Apple's own Python drops the path it was started with; others may keep it.
+        python = "/usr/bin/python3" if sys.platform == "darwin" else sys.executable
+        subprocess.run([python, "-m", "venv", "--without-pip", str(root / ".venv")], check=True,
+                       env={**os.environ, "PATH": REAL_PATH})
+        self.write("other/sleeper.py", text="import time; time.sleep(60)")
+        self.age()
+        child = subprocess.Popen([str(root / ".venv/bin/python"), "-B", "-m", "sleeper"],
+                                 cwd=self.home / "other")
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        time.sleep(1)
+        with mock.patch.dict(os.environ, PATH=REAL_PATH):
+            seen = [p for p in REAL_SNAPSHOT(20) if p.pid == child.pid]
+        self.after_the_search(lambda: self.running.extend(seen))
+        self.assertSkipped("app/.venv", f"was started with a path in here (pid {child.pid})")
+
+    def test_a_session_in_a_project_that_links_to_it(self) -> None:
+        lib = self.repo("lib", {"package.json": "{}"}, "node_modules\n")
+        self.write(lib / "node_modules/.package-lock.json", text="{}")
+        app = self.repo("app", {"x": ""}, "vendor\n")
+        os.symlink(lib, app / "vendor")
+        self.after_the_search(lambda: self.running.append(
+            dj.Proc(71, "claude", ["claude"], str(app))))
+        self.assertSkipped("lib/node_modules", "live work in app links to it")
+
+    def test_a_tool_that_started_since_the_search(self) -> None:
+        self.write(".npm/_cacache/blob", 10)
+        self.tool("npm", f'/bin/rm -r "{self.home}/.npm/_cacache"')
+        self.after_the_search(lambda: self.running.append(dj.Proc(76, "npm", ["npm", "ci"], "/")))
+        self.assertSkipped(".npm/_cacache", "npm is running (pid 76)")
+
+    def test_changes_made_since_the_search(self) -> None:
+        def track(root):
+            self.git(root, "add", "-f", "target/debug/app")
+            self.git(root, "commit", "-qm", "keep")
+
+        def swap(root):
+            shutil.move(root / "target", self.home / "moved")
+            os.symlink(self.home / "moved", root / "target")
+        for name, change, reason in (
+            ("edit", lambda r: self.write(r / "Cargo.toml", text="# edited"), "uncommitted changes"),
+            ("build", lambda r: self.write(r / "target/new.o", 10), "changed in the last hour"),
+            ("tracked", track, "git no longer confirms"),
+            ("clone", lambda r: (r / "target/src/.git").mkdir(parents=True), "a git repository"),
+            ("link", swap, "no longer the folder"),
+        ):
+            with self.subTest(name=name):
+                root = self.cargo(name)
+                self.after_the_search(lambda: change(root))
+                self.assertSkipped(f"{name}/target", reason)
+
+    def test_an_item_that_went_since_the_search(self) -> None:
+        root = self.cargo()
+        self.after_the_search(lambda: shutil.rmtree(root / "target"))
+        self.assertSkipped("app/target", "no longer")
+
+    def test_a_process_list_that_fails_the_second_time(self) -> None:
+        self.cargo()
+        calls = []
+
+        def snapshot(timeout):
+            calls.append(1)
+            if len(calls) > 1:
+                raise dj.ProbeError("lsof is missing")
+            return []
+        with mock.patch.object(dj, "snapshot", snapshot):
+            self.assertSkipped("app/target", "lsof is missing")
+
+    def test_a_link_made_while_a_long_list_is_worked_through(self) -> None:
+        self.cargo("first")
+        lib = self.repo("lib", {"package.json": "{}"}, "node_modules\n")
+        self.write(lib / "node_modules/.package-lock.json", text="{}")
+        lane = self.home / "lane"
+        self.git(lib, "worktree", "add", "-q", str(lane), "-b", "lane")
+        real = dj.delete
+
+        def delete(item):
+            os.symlink(lib / "node_modules", lane / "node_modules")
+            self.processes(dj.Proc(71, "claude", ["claude"], str(lane)))
+            return real(item)
+        with mock.patch.object(dj, "delete", delete), mock.patch.object(dj, "FRESH", 0):
+            done = self.reclaim("first/target", "lib/node_modules")
+        self.assertEqual(done["first/target"]["outcome"], "removed")
+        self.assertEqual(done["lib/node_modules"]["outcome"], "skipped")
+        self.assertIn("live work in lane links to it", done["lib/node_modules"]["reason"])
+
+
+class TestAnotherVolumeIsNeverTouched(ReclaimCase):
+    def test_an_item_with_a_volume_mounted_inside_is_skipped(self) -> None:
+        self.cargo()
+        with elsewhere(self.home / "app/target/debug"):
+            self.assertEqual(self.items()["app/target"]["state"], "in use")
+            self.assertSkipped("app/target", "another volume is mounted inside it")
+
+    def test_a_volume_mounted_since_the_search(self) -> None:
+        root = self.cargo()
+        mounted = elsewhere(root / "target/debug")
+        self.after_the_search(lambda: self.patch(mounted))
+        self.assertSkipped("app/target", "another volume is mounted inside it")
+
+    def test_a_folder_of_the_same_volume_mounted_inside(self) -> None:
+        root = self.cargo()
+        table = self.write("mounts", text=(
+            "22 1 8:1 / / rw - ext4 /dev/sda1 rw\n"
+            f"40 22 8:1 /src {root}/target/my\\040src rw - ext4 /dev/sda1 rw\n"))
+        points = dj.mount_points(str(table))
+        self.assertEqual(points, ["/", f"{root}/target/my src"])
+        with mock.patch.object(dj, "mount_points", lambda: points):
+            self.assertSkipped("app/target", "another volume is mounted inside it")
+
+    def test_a_cache_with_a_volume_mounted_inside_is_not_given_to_its_tool(self) -> None:
+        self.write(".npm/_cacache/disk/blob", 10)
+        self.tool("npm")
+        with elsewhere(self.home / ".npm/_cacache/disk"):
+            self.assertSkipped(".npm/_cacache", "another volume is mounted inside it")
+        self.assertFalse(self.log.exists())
+
+    def test_a_volume_mounted_during_the_removal(self) -> None:
+        root = self.cargo()
+        disk = root / "target/debug"
+        inode, real = os.stat(disk).st_ino, os.fstat
+
+        def fstat(fd):
+            st = real(fd)
+            return os.stat_result((st.st_mode, st.st_ino, st.st_dev + (st.st_ino == inode),
+                                   *st[3:]))
+        with mock.patch.object(dj.os, "fstat", fstat), mock.patch.object(dj, "BULK", None):
+            done = self.reclaim("app/target")["app/target"]
+        self.assertEqual(done["outcome"], "failed")
+        self.assertIn("another volume", done["reason"])
+        self.assertTrue((disk / "app").exists())
+
+
+class TestNothingIsRemovedWithoutApproval(ReclaimCase):
+    """Scenario: Nothing is removed without approval."""
+
+    def test_approving_nothing_changes_nothing(self) -> None:
+        self.cargo()
+        self.age()
+        before = self.tree()
+        self.assertIn("Nothing was changed.", self.run_it(fresh=True))
+        self.assertEqual(self.tree(), before)
+
+    def test_only_rebuildable_items_can_be_approved(self) -> None:
+        root = self.cargo()
+        self.git(root, "worktree", "add", "-q", "../lane", "-b", "lane")
+        busy = self.cargo("busy")
+        self.write(busy / "notes.md", text="draft")
+        self.write(".m2/repository/x.jar", 10)
+        os.symlink(root / "target", self.home / "short")
+        self.age()
+        before = self.tree()
+        for path, reason in (("lane", "yours to decide"), (".m2/repository", "yours to decide"),
+                             ("busy/target", "uncommitted changes"), ("app", "not an item"),
+                             ("app/target/debug", "not an item"), ("short", "not an item"),
+                             (".", "not an item"), ("..", "not an item"), ("gone", "not an item")):
+            with self.subTest(path=path):
+                item = next(iter(self.reclaim(path, fresh=True).values()))
+                self.assertEqual(item["outcome"], "skipped")
+                self.assertIn(reason, item["reason"])
+        self.assertEqual(self.tree(), before)
+
+
+class TestAFailedRemovalIsReported(ReclaimCase):
+    """Scenario: A failed removal is reported."""
+
+    @unittest.skipIf(os.geteuid() == 0, "root removes everything")
+    def test_the_rest_continue_and_what_is_left_can_be_tried_again(self) -> None:
+        stuck = self.cargo("stuck", 256 * KB)
+        self.write(stuck / "target/loose", 128 * KB)
+        self.cargo("next")
+        self.age()
+        (stuck / "target/debug").chmod(0o500)
+        done = self.reclaim("stuck/target", "next/target", fresh=True)
+        self.assertEqual(done["stuck/target"]["outcome"], "failed")
+        self.assertIn("Permission denied: debug/app", done["stuck/target"]["reason"])
+        self.assertEqual(done["stuck/target"]["freed_bytes"], 128 * KB)
+        self.assertEqual(done["next/target"]["outcome"], "removed")
+        (stuck / "target/debug").chmod(0o700)
+        self.assertEqual(self.reclaim("stuck/target")["stuck/target"]["outcome"], "removed")
+        self.assertFalse((stuck / "target").exists())
+
+    def test_a_folder_that_cannot_be_opened_any_more(self) -> None:
+        self.cargo("stuck")
+        self.cargo("next")
+        real = os.fwalk
+
+        def fwalk(top, topdown, onerror):
+            if "stuck" in top:
+                raise OSError(5, "Input/output error")
+            return real(top, topdown=topdown, onerror=onerror)
+        with mock.patch.object(dj.os, "fwalk", fwalk):
+            done = self.reclaim("stuck/target", "next/target")
+        self.assertEqual((done["stuck/target"]["outcome"], done["stuck/target"]["reason"]),
+                         ("failed", "Input/output error: ."))
+        self.assertEqual(done["next/target"]["outcome"], "removed")
+
+    @unittest.skipIf(os.geteuid() == 0, "root opens everything")
+    def test_only_a_folder_that_stays_is_a_failure(self) -> None:
+        root = self.cargo()
+        (self.home / "private").mkdir(mode=0)
+        os.symlink(self.home / "private", root / "target/ref")
+        self.assertEqual(dj.delete(dj.Item(str(root / "target"), "x")), "")
+        self.build(root)
+        (root / "target/debug").chmod(0)
+        self.assertEqual(dj.delete(dj.Item(str(root / "target"), "x")),
+                         "Permission denied: debug")
+
+    def test_a_tool_that_cannot_clear_its_cache(self) -> None:
+        blob = self.write(".npm/_cacache/blob", 128 * KB)
+        self.tool("npm", "echo no such cache >&2; exit 3")
+        self.cargo("next")
+        done = self.reclaim(".npm/_cacache", "next/target")
+        self.assertEqual(done[".npm/_cacache"]["outcome"], "failed")
+        self.assertIn("exit 3: no such cache", done[".npm/_cacache"]["reason"])
+        self.assertEqual(done["next/target"]["outcome"], "removed")
+        self.assertTrue(blob.exists())
 
 
 class TestBuildOutputNeedsProof(HomeCase):
@@ -955,7 +1452,19 @@ class TestCommandLine(HomeCase):
                            ("npm exec @scope/tool@latest", "npm exec @scope/tool@latest")):
             self.assertEqual(dj.process_name(comm), name)
 
-    def test_it_runs_as_a_script_and_offers_no_delete_flag(self) -> None:
+    def test_reclaiming_needs_a_path_and_a_failure_shows_in_the_exit_code(self) -> None:
+        def run(*args):
+            return subprocess.run([*self.RUN, *args], capture_output=True, text=True)
+        self.assertEqual(run("--reclaim").returncode, 2)
+        skipped = run("--reclaim", str(self.home / "gone"))
+        self.assertEqual((skipped.returncode, skipped.stderr), (0, ""))
+        self.write(".npm/_cacache/blob", 10)
+        self.age()
+        with mock.patch.object(dj, "clear", lambda item: "no"), redirect_stdout(io.StringIO()):
+            self.assertEqual(dj.main_with(argparse.Namespace(
+                seconds=60.0, json=False, reclaim=["~/.npm/_cacache"])), 1)
+
+    def test_it_runs_as_a_script_and_offers_no_blanket_yes(self) -> None:
         self.cargo()
         self.age()
         out = subprocess.run([*self.RUN, "--json"], capture_output=True, text=True,
