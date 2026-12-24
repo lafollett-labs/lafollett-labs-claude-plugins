@@ -24,6 +24,13 @@
       "homepage": "https://github.com/lafollett-labs/lafollett-labs-claude-plugins"
     },
     {
+      "name": "disk-janitor",
+      "description": "See what is using the drive and what is safe to reclaim \u2014 build output, package caches, worktrees and large personal items ranked by size, with live work marked in use. Reports only",
+      "source": "./plugins/disk-janitor",
+      "category": "developer-tools",
+      "homepage": "https://github.com/lafollett-labs/lafollett-labs-claude-plugins"
+    },
+    {
       "name": "issue-manager",
       "description": "DEPRECATED, use sdlc:plan. GitHub Issue management with intent-over-implementation templates \u2014 Epics, Stories, Tasks, Bugs with quality gates and CLI automation",
       "source": "./plugins/issue-manager",
