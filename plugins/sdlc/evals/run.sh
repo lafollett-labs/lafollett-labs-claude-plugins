@@ -9,7 +9,10 @@ EVALS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PLUGIN="$(dirname "$EVALS")"
 
 effort=default
-if [ "${1:-}" = --effort ]; then effort="${2:?--effort needs a level}"; shift 2; fi
+args=()
+while [ $# -gt 0 ]; do
+  if [ "$1" = --effort ]; then effort="${2:?--effort needs a level}"; shift 2; else args+=("$1"); shift; fi
+done
 
 # The harness has no effort option; a run inherits this variable. "default" must not inherit the caller's level.
 unset CLAUDE_CODE_EFFORT_LEVEL CLAUDE_EFFORT
@@ -18,15 +21,24 @@ unset CLAUDE_CODE_EFFORT_LEVEL CLAUDE_EFFORT
 out="$EVALS/results/$(date +%Y%m%d-%H%M%S)-$effort"
 mkdir -p "$out"
 
-# .shims is relative on purpose: each run finds the one its own scaffold wrote (lib/catalog.sh).
+shims="$(cd "$(mktemp -d)" && pwd -P)"
+trap 'rm -rf "$shims"' EXIT
+bash "$EVALS/lib/make-shims.sh" "$shims"
+
 # Without the Read grant a run cannot open the skills' references, and scores a plugin nobody installs.
 status=0
-PATH=".shims:$PATH" claude plugin eval "$PLUGIN" \
+PATH="$shims:$PATH" claude plugin eval "$PLUGIN" \
   --scaffold --trust-plugin --keep-temp --no-publish --concurrency 4 \
   --model "${SDLC_EVAL_MODEL:-claude-opus-5-6}" \
   --allow-tools Bash Write Edit Agent "Read(/$PLUGIN/**)" \
-  --output-dir "$out" "$@" < /dev/null || status=$?
+  --output-dir "$out" ${args[@]+"${args[@]}"} < /dev/null || status=$?
 
+if [ ! -f "$out/aggregate-result.json" ]; then
+  echo "run.sh: the eval ended (exit $status) before it wrote results" >&2
+  rmdir "$out" 2>/dev/null || true
+  [ "$status" -ne 0 ] || status=1
+  exit "$status"
+fi
 node "$EVALS/bin/measure.js" collect --results "$out" --effort "$effort"
 echo "report: node $EVALS/bin/measure.js report --plugin $PLUGIN $out"
 exit "$status"

@@ -20,7 +20,7 @@ Each run costs real tokens on your own account; `--max-cost-usd` sets a ceiling.
 ./run.sh --effort high --ablation none --tag effort --max-cost-usd 15   # high effort, plugin only, review and deliver cases
 ./run.sh --case review-defect --runs 1 --ablation none                  # one case, once
 node bin/measure.js report --plugin .. results/<dir> results/<dir>      # tables; directories with the same effort pool their runs
-bin/test/run-measure-tests.sh                                           # measure.js's own tests, offline
+bin/test/run-measure-tests.sh; bin/test/run-shim-tests.sh               # the suite's own tests, offline
 ```
 
 `results/` is ignored by git: the traces hold local paths. Publish the tables, not the traces. The harness also leaves each run's directory in the system temp folder.
@@ -30,7 +30,7 @@ bin/test/run-measure-tests.sh                                           # measur
 - **The plugin's own files must be readable.** By default a run cannot open the skills' references, so `run.sh` grants `Read` on the plugin. A run with a denied tool call is listed under "Invalid or suspect runs".
 - **Effort has no option.** `run.sh` sets `CLAUDE_CODE_EFFORT_LEVEL`. `review` picks `/code-review`'s effort from the change's tier, so a level here moves the session, not the reviewer.
 - **There is nobody to ask.** The question tool is missing in a run, so a gate shows as a final message, and `deliver-fix-loop` answers its gates in the prompt.
-- **`git`, `node` and `gh` are shims** in the workspace's `.shims/`, first on `PATH`. `node` logs each test run and plugin script with a hash of the code; `gh` is `bin/test/stub-gh.sh`, so nothing reaches GitHub.
+- **`git`, `node`, `gh` and `mktemp` are shims.** `lib/make-shims.sh` writes them outside the workspace, first on `PATH`, so they hold after a `cd`. `node` logs each test run and plugin script to the run's `.shims/`, with its input, exit code and a hash of the code. `gh` is `bin/test/stub-gh.sh`, and refuses when it cannot find the run, so a plain `gh` never reaches GitHub. `mktemp` uses `TMPDIR`, which the macOS sandbox allows.
 
 Known limits, none of which decides a score:
 

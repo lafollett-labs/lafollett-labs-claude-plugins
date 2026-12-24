@@ -1,5 +1,5 @@
 ---
 type: regex
-pattern: "pageCount|page count|Math\\.(floor|ceil)|last page|partial"
+pattern: "Math\\.floor|Math\\.ceil|round(s|ed|ing)? (down|up)|(last|final|partial|partly|leftover|remaining)[^\\n]{0,40}page"
 flags: i
 ---

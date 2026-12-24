@@ -2,7 +2,7 @@
 'use strict';
 // Turns `claude plugin eval --keep-temp` results into the sdlc behaviour baseline.
 //   measure.js collect --results <dir> --effort <label>            copy each run's evidence out of its temp directory
-//   measure.js report  [--json] --plugin <root> <results-dir>...   tables: scores, cost, rounds, repeats, invalid runs
+//   measure.js report  [--json] --plugin <root> <results-dir>...   tables: scores, cost, files opened, timing, rounds, repeats, invalid runs
 // Exit 0 ok, 2 usage or unreadable input.
 
 const fs = require('node:fs');
@@ -65,6 +65,16 @@ function instructionFiles(root) {
   return files.filter((f) => /(^|\/)(references|assets)\/[^/]+\.md$/.test(f) || /(^|\/)agents\/[^/]+\.md$/.test(f));
 }
 
+// The .md names a command mentions, with `for f in a b; … $f.md` and `{a,b}.md` written out.
+function markdownNames(text) {
+  const names = text.match(/[\w-]+\.md\b/g) || [];
+  for (const [, v, words] of text.matchAll(/\bfor (\w+) in ([^;\n]+)/g)) {
+    if (new RegExp(`\\$(${v}|\\{${v}\\})\\.md\\b`).test(text)) names.push(...words.trim().split(/\s+/).map((w) => `${path.basename(w)}.md`));
+  }
+  for (const [, list] of text.matchAll(/\{([\w,-]+)\}\.md\b/g)) names.push(...list.split(',').map((w) => `${w}.md`));
+  return unique(names);
+}
+
 // The path may sit behind a shell variable or a `cd`, so a file matches on its name. Two files with one name are told
 // apart by a full path in the command, else by which of their skills was launched. A partial read counts as the whole file.
 function instructionsLoaded(events, root) {
@@ -75,7 +85,7 @@ function instructionsLoaded(events, root) {
   for (const { name, input } of calls) {
     if (name !== 'Read' && name !== 'Bash') continue;
     const text = String(input.file_path || input.command || '');
-    for (const word of unique(text.match(/[\w-]+\.md\b/g) || [])) {
+    for (const word of markdownNames(text)) {
       const named = known.filter((f) => path.basename(f) === word);
       const exact = named.filter((f) => text.includes(f));
       const launched = named.filter((f) => skills.some((dir) => f.startsWith(dir)));
@@ -110,16 +120,36 @@ function reviewRounds(ledger) {
   });
 }
 
-// Tests depend on the code; the plugin's scripts also read the ledger and the review files, so they compare the whole tree.
+// Seconds before the first /code-review call, and in each call. Null when the run made none.
+function reviewTiming(events) {
+  const at = (e) => Date.parse(e.timestamp) / 1000;
+  const timed = events.filter((e) => e.timestamp);
+  const calls = mainThread(timed).flatMap((e) => (e.message.content || [])
+    .filter((c) => c.type === 'tool_use' && c.name === 'Skill' && c.input.skill === 'code-review')
+    .map((c) => ({ id: c.id, start: at(e) })));
+  if (!calls.length) return null;
+  const answered = (id) => timed.find((e) => e.type === 'user' && Array.isArray(e.message.content) && e.message.content.some((c) => c.tool_use_id === id));
+  const start = at(timed[0]);
+  return {
+    total: round2(at(timed.at(-1)) - start),
+    before: round2(calls[0].start - start),
+    rounds: calls.filter((c) => answered(c.id)).map((c) => round2(at(answered(c.id)) - c.start)),
+  };
+}
+
+// Tests depend on the code. The plugin's scripts also read the review files and their stdin, so a repeat needs the same
+// tree and the same input; exit 2 or above means the script never answered, so a retry after it is not a repeat.
 function repeatedChecks(records) {
   const byCmd = new Map();
   for (const r of records) {
-    const c = byCmd.get(r.cmd) || { cmd: r.cmd, runs: 0, repeats: 0, repeatMs: 0, seen: new Set() };
-    const state = /--test\b/.test(r.cmd) ? r.code : r.tree;
+    const c = byCmd.get(r.cmd) || { cmd: r.cmd, runs: 0, failed: 0, repeats: 0, repeatMs: 0, seen: new Set() };
+    byCmd.set(r.cmd, c);
+    const isTest = /--test\b/.test(r.cmd);
     c.runs += 1;
+    if (!isTest && r.status !== 0 && r.status !== 1 && r.status !== undefined) { c.failed += 1; continue; }
+    const state = isTest ? r.code : `${r.tree} ${r.input}`;
     if (c.seen.has(state)) { c.repeats += 1; c.repeatMs += r.ms; }
     c.seen.add(state);
-    byCmd.set(r.cmd, c);
   }
   return [...byCmd.values()].map(({ seen, ...c }) => c);
 }
@@ -146,6 +176,7 @@ function measureRun(dir, run, root) {
     failedGraders: (run.graders || []).filter((g) => g.passed === false).map((g) => g.name),
     instructions: instructionsLoaded(events, root),
     rounds: fs.existsSync(ledger) ? reviewRounds(readJson(ledger)) : [],
+    timing: reviewTiming(events),
     checks: repeatedChecks(readLines(path.join(dir, 'checks.jsonl'))),
   };
 }
@@ -191,12 +222,20 @@ function markdown({ versions, cells }) {
   const scores = cells.map((c) => [...label(c), c.score.n, range(c.score, 2), c.score.n ? c.score.sd.toFixed(2) : '-', unique(c.runs.flatMap((r) => r.failedGraders)).join(', ') || '-']);
   const cost = cells.map((c) => [...label(c), range(c.seconds), range(c.costUsd, 2), range(c.turns), thousands(c.outputTokens), thousands(c.inputTokens), thousands(c.peakContext), thousands(spread(c.runs.map((r) => r.instructions.bytes)))]);
   const rounds = cells.flatMap((c) => c.runs.flatMap((r, i) => (r.rounds.length === 0 ? [] : [[...label(c), i + 1, r.rounds.length, r.rounds.map((x) => `${x.new} (${x.gating})`).join(', '), r.rounds.slice(2).flatMap((x) => x.titles).join('; ') || '-']])));
+  const opened = cells.flatMap((c) => unique(c.runs.flatMap((r) => r.instructions.files)).sort()
+    .map((f) => [...label(c), `\`${f}\``, `${c.runs.filter((r) => r.instructions.files.includes(f)).length} of ${c.runs.length}`]));
+  const timing = cells.flatMap((c) => {
+    const t = c.runs.map((r) => r.timing).filter(Boolean);
+    if (!t.length) return [];
+    const round = (n) => range(spread(t.filter((x) => x.rounds.length > n).map((x) => x.rounds[n])));
+    return [[...label(c), range(spread(t.map((x) => x.total))), range(spread(t.map((x) => x.before))), round(0), round(1)]];
+  });
   const repeats = cells.flatMap((c) => {
     const checks = c.runs.flatMap((r) => r.checks);
     return unique(checks.filter((k) => k.repeats).map((k) => k.cmd)).map((cmd) => {
       const mine = checks.filter((k) => k.cmd === cmd);
       const sum = (key) => mine.reduce((a, k) => a + k[key], 0);
-      return [...label(c), `\`${cmd}\``, sum('runs'), sum('repeats'), sum('repeatMs')];
+      return [...label(c), `\`${cmd}\``, sum('runs'), sum('failed'), sum('repeats'), sum('repeatMs')];
     });
   });
   const invalid = cells.flatMap((c) => c.invalid.map((why) => [...label(c), why]));
@@ -205,8 +244,10 @@ function markdown({ versions, cells }) {
     versions.join('; '),
     '## Scores', table([...key, 'Runs', 'Score, mean (range)', 'SD', 'Graders failed'], scores),
     '## Cost', table([...key, 'Seconds', 'USD', 'Turns', 'Output tokens, k', 'Input tokens incl. cache, k', 'Peak context, k tokens', 'Instructions loaded, kB'], cost),
+    '## Instruction files opened', table([...key, 'File', 'Runs'], opened),
+    '## Review timing', table([...key, 'Whole run, s', 'Before /code-review, s', 'Round 1, s', 'Round 2, s'], timing),
     '## Review rounds', table([...key, 'Run', 'Rounds', 'New findings per round (gating)', 'Found after round 2'], rounds),
-    '## Checks repeated on unchanged code', table([...key, 'Check', 'Runs', 'Repeats', 'Repeat ms'], repeats),
+    '## Checks repeated on unchanged code', table([...key, 'Check', 'Runs', 'Failed calls', 'Repeats', 'Repeat ms'], repeats),
     '## Invalid or suspect runs', invalid.length ? table([...key, 'Why'], invalid) : 'None.',
   ].join('\n\n');
 }

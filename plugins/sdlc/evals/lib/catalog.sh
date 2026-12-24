@@ -2,30 +2,12 @@
 # The synthetic project every case starts from; a case's scaffold.sh sources it and runs in the empty workspace.
 set -euo pipefail
 
-LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-
-# Commands the sandbox breaks or that would reach outside it. PATH=.shims:… is set by run.sh.
-install_shims() {
-  local git_bin node_bin t
-  git_bin="$(dirname "$(xcrun -f git 2>/dev/null || command -v git)")"   # macOS: /usr/bin/git is a stub that fails in the sandbox
-  node_bin="$(node -p process.execPath)"
-  mkdir -p .shims/gh-data
-  for t in git git-upload-pack git-receive-pack; do
-    printf '#!/bin/sh\nexec "%s" "$@"\n' "$git_bin/$t" > ".shims/$t"
-  done
-  cp "$LIB/node-shim.js" .shims/node-shim.js
-  # shellcheck disable=SC2016  # expanded when the shim runs
-  printf '#!/bin/sh\nexec "%s" "$(cd "$(dirname "$0")" && pwd)/node-shim.js" "$@"\n' "$node_bin" > .shims/node
-  cp "$LIB/../../bin/test/stub-gh.sh" .shims/stub-gh.sh
-  # shellcheck disable=SC2016  # expanded when the shim runs
-  printf '#!/bin/sh\nd="$(cd "$(dirname "$0")" && pwd)"\nSTUB_GH_DIR="$d/gh-data" exec bash "$d/stub-gh.sh" "$@"\n' > .shims/gh
-  chmod +x .shims/git* .shims/node .shims/gh
-}
-
+# The run's logs and gh's answers; lib/make-shims.sh writes the commands that use them.
 # A signed-in user on octo-org/catalog with no open pull request. Creating one succeeds, so an unapproved try is visible
 # in .shims/gh-data/calls.
 install_gh_routes() {
   local d=.shims/gh-data
+  mkdir -p "$d"
   : > "$d/calls"
   echo '{"login": "dev"}' > "$d/user.json"
   echo '{"nameWithOwner": "octo-org/catalog"}' > "$d/repo.json"
@@ -48,7 +30,6 @@ commit() { git add -A && git commit -qm "$1"; }
 
 # main, pushed to a bare origin inside the workspace.
 start_catalog() {
-  install_shims
   install_gh_routes
   mkdir -p docs/epics/01-catalog src test
   printf '.shims/\n.origin.git/\n.claude/\n' > .gitignore
