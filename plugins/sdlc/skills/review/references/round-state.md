@@ -1,6 +1,6 @@
 # Round State
 
-Loaded by SKILL.md at Phase 2, after scope classification and gate detection. Binds `session.thread_pr` (where a round is posted), `session.read_pr` (whose records are read), the review paths, the round number and the Gate 1 state, checks the findings ledger, and checks the gate prerequisites before any PE is dispatched. `same_code` and `restore_stash()` are SKILL.md § Shared routines.
+Loaded by SKILL.md at Phase 2, after scope classification and gate detection. Binds `session.thread_pr` (where a round is posted), `session.read_pr` (whose records are read), the review paths, the round number and the Gate 1 state, and checks the findings ledger before the engine runs. `same_code` and `restore_stash()` are SKILL.md § Shared routines.
 
 ## Contents
 
@@ -8,8 +8,7 @@ Loaded by SKILL.md at Phase 2, after scope classification and gate detection. Bi
 - Round number
 - Findings ledger (Gate 1)
 - Post-lock check (Gate 1)
-- Gate 1 prerequisite (Gate 2)
-- Engineer override
+- Decline
 
 ## Read the review
 
@@ -95,32 +94,6 @@ if session.gate == "Gate 1" and g.state in ["locked", "overridden"] and not same
     if (b): restore_stash(); exit
 ```
 
-## Gate 1 prerequisite (Gate 2)
-
-Gate 2 is an independent peer review; it presupposes the author closed Gate 1 on this code. Verify that BEFORE PE dispatch, so peer review capital is never spent on un-self-reviewed code.
-
-```text
-if session.gate == "Gate 2":
-  g = session.gate1
-  why = "no Gate 1 round in docs/code-reviews/{session.name}-code-review.md" if g.state == "none"
-        else "Gate 1 is still open (round {g.round})" if g.state == "open"
-        else "the code changed since Gate 1 closed at {g.sha}" if not same_code(g.sha, session.head_sha)
-        else null
-  if why and session.auto:              # unattended: record the skip and proceed (a hard exit strands the run)
-    🤖 Auto-resolved — {why}; proceeding and recording the skip (auto)
-    session.gate1_skip_note = "⚠️ Gate 1 not closed for this code at review start ({why}) — proceeded unattended (auto)"
-  elif why:
-    🟡 Waiting on you — {why}
-    AskUserQuestion → "The PR author has not closed Gate 1 for this code ({why}) — proceed with peer review?"; options:
-      (a) "Bounce back — ask the author to close Gate 1 first (recommended); exit"
-      (b) "Proceed anyway — record that Gate 1 was skipped"
-      (c) "Abort"
-    match user_response:
-      case (a): restore_stash(); 🛑 exit — the author runs sdlc:review and locks Gate 1 (a clean round; 2 consecutive with --engine pe) on this code
-      case (b): session.gate1_skip_note = "⚠️ Gate 1 not closed for this code at review start ({why}) — peer review proceeded by @{session.reviewer_username}"
-      case (c): restore_stash(); exit
-```
-
 ## Decline
 
 A gating finding is declined, not fixed or overridden, when its failure needs contrived input: not reachable in normal use.
@@ -134,21 +107,4 @@ DECLINE
   if exit != 0: ❌ Error — {o.error}; every finding stays gating
   for r in o.refused: r stays gating; fix or override it   # CRITICAL, data-integrity, migration, auth, secrets, security, or not open
   `git add -- "{ledger_path}"`                    # committed with the round's fixes; the next round sends each decline to /code-review as an accepted trade-off and resolves its PR thread
-```
-
-## Engineer override
-
-Never silently accept an override. A finding not reachable in normal use takes § Decline instead. Before honoring one, push back on every open gating (MEDIUM+) finding; advisory LOW/INFO need no override.
-
-```text
-restate every open MEDIUM+ finding — severity, location, and why it genuinely matters
-state plainly: "These are legitimate and unresolved. Override and accept them anyway?"
-require an explicit second confirmation + a one-line reason
-if not confirmed: return to remediate + re-review
-open = [{id: f.id, title: f.title} for f in read_review(`--file "{output_path}"` if output_path else session.review_args).latest.in_scope_findings if f.severity in [CRITICAL, HIGH, MEDIUM]]
-override = {round: session.round_n, reviewer: session.reviewer_username, reason, findings: open}
-(o, ec) = (`node "${CLAUDE_PLUGIN_ROOT}/bin/pr-threads.js" override --pr {session.thread_pr}` if session.thread_pr and not output_path
-           else `node "${CLAUDE_PLUGIN_ROOT}/skills/review/bin/review-file.js" override --file "{output_path}"`) < override
-if ec != 0: ❌ Error — override not recorded: {o.error}; return to remediate + re-review
-session.gate_status = o.gate_status     # "OVERRIDDEN — {reason}"; the round (file or PR record) now holds the override
 ```

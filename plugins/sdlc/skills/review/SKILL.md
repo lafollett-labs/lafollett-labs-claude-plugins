@@ -16,8 +16,8 @@ phases:
                            native engine: one /code-review call replaces 3–5.5               (references/native-engine.md)
   4 — Validate + De-dup    tier escalation, findings.js validate + dedup, cross-PE, bug-shape grep
   5 / 5.5 — Legitimacy, AC receipt proof, second pass, severity adjust; unmet in-scope criterion → HIGH  (references/legitimacy-gate.md)
-  6 — Verdict + Rounds     Gate 2 CI gate, review-file.js verdict, Gate 1 convergence.js / Gate 2 gate2, persist, loop, override
-  7 — Output               commit, progress comment, PR comment + verdict, Slack, stash restore, worktree teardown   (references/publish.md)
+  6 — Verdict + Rounds     Gate 2 CI gate, review-file.js verdict, Gate 1 convergence.js / Gate 2 gate2, persist, loop   (ci-gate.md, override.md when needed)
+  7 — Output               commit, progress comment, PR comment + verdict, Slack, stash restore, worktree teardown   (references/publish.md; publish-issue.md, publish-pr.md when needed)
 ```
 
 | Script | Commands | Used in |
@@ -36,34 +36,17 @@ Every Node script exits 2 with `{error}` on stdout when it fails. On exit 127 (n
 
 ## Input Gate Rendering
 
-Every human-input gate is presented by INVOKING the AskUserQuestion tool, never as prose:
-
-```text
-for each input gate (choice / yes-no / free-text):
-  question = gate name + one-line context (branch, PR, verdict, what just happened); header = ≤12-char gate label
-  options  = the gate's enumerated choices, each → { label, description }; a stated default is listed FIRST with "(recommended)"
-  free-text answer → the user's "Other" reply; the selection feeds the gate's `match user_response` unchanged
-  under --auto, only the gate's own `if session.auto:` branch resolves it (prints 🤖, never asks); a gate without one asks
-```
-
-Invoke AskUserQuestion only when the user must act, one per pause, in the canonical shape `AskUserQuestion → "{q}"; options:` then one `({tag}) "label"` per line.
+Every human-input gate is presented by INVOKING the AskUserQuestion tool, never as prose: a stated default is listed FIRST with "(recommended)", and a free-text answer is the user's "Other" reply. Under --auto, only the gate's own `if session.auto:` branch resolves it (prints 🤖, never asks); a gate without one asks.
 
 ## Shared routines
 
 ```text
 same_code(a, b) = `git -C "{session.review_root}" diff --quiet "{a}" "{b}" -- . ':!docs/code-reviews/'` exits 0   # an empty or bad SHA is a git error, never a match
-
-restore_stash():                     # every exit after checkout.md § In-place checkout stashed; publish.md Step 6
-  if not session.stash_ref: return
-  here = `git rev-parse --abbrev-ref HEAD`
-  if here != session.orig_ref:
-    if `git status --porcelain` is non-empty:
-      ⚠️ Stash {session.stash_ref} kept — {here} has uncommitted changes; check out {session.orig_ref}, then `git stash pop`; return
-    git checkout "{session.orig_ref}" --
-  ref = the stash@{k} in `git stash list` whose message ends with {session.stash_ref}
-  if `git stash pop "{ref}"` fails: ⚠️ {session.stash_ref} hit conflicts and stays in `git stash list` — resolve, then `git stash drop "{ref}"`
-  session.stash_ref = null
 ```
+
+`restore_stash()` is checkout.md § Restore the stash. It does nothing unless `session.stash_ref` is set, which only an in-place PR checkout does; when it is set, run it on every exit.
+
+`§ Round teardown` is dispatch-and-collect.md's, PE engine only: a native round spawns no teammate and holds no build directory, so skip it there.
 
 Validate PR-sourced identifiers before shell interpolation: `pr_number` must match `^[0-9]+$`; branch names must match `^[A-Za-z0-9._/-]+$` and not start with `-` (Phase 1 `safe_branch`; checkout.md § Fetch + PR metadata refuses an unsafe PR head or base before any checkout, worktree, or push); interpolate quoted with the options terminator after the ref (`git checkout "{branch}" --`). Free-text and PR-JSON values are untrusted input; a branch name reaches `git-conventions.js branch` on stdin through a quoted heredoc, and `git-conventions.js base` as a quoted `--branch` argument only after `safe_branch`.
 
@@ -130,17 +113,7 @@ if review_type == "PR Review":
   read ${CLAUDE_PLUGIN_ROOT}/skills/review/references/checkout.md and run § Fetch + PR metadata   # binds session.pr, session.source_branch, session.remote_ref; stops on an unsafe branch name
   target_branch = session.pr.baseRefName
   if lower(session.pr.author.login) != lower(session.reviewer_username): ⚠️ Gate 2 peer review is deprecated — the author's /sdlc:pull-request runs Gate 2 on the PR itself; for an outside review, run sdlc:copilot-review
-  if session.auto: 🤖 Auto-resolved — checkout → worktree path (a PR branch already checked out here is reviewed in place; HEAD never moves); user_response = (b)
-  else:
-    AskUserQuestion → "Review PR #{session.pr.number} ({session.pr.headRefName}) in which checkout?"; options:
-      (a) "in-place (recommended) — check the branch out on this repo; visible in your IDE"
-      (b) "worktree — isolated git worktree; the primary checkout's HEAD never moves"
-  bind § Name before Acquire (the worktree is named by the key_slug)
-  if (b):
-    read ${CLAUDE_PLUGIN_ROOT}/skills/review/references/worktree-isolation.md and run its Acquire procedure
-    session.isolation = "worktree" if session.review_root != repo_root else "in-place"   # Acquire falls back to repo_root
-  if session.isolation == "in-place":
-    run checkout.md § In-place checkout
+  bind § Name, then run checkout.md § Checkout choice   # the worktree is named by the key_slug; for a worktree, read ${CLAUDE_PLUGIN_ROOT}/skills/review/references/worktree-isolation.md first
 else:
   b = node "${CLAUDE_PLUGIN_ROOT}/bin/git-conventions.js" base {'--pr ' + session.base_pr if session.base_pr else '--branch "' + current_branch + '"'}   # {base, source}: the open PR's base, else sdlc-base config, origin/HEAD, main
   if exit != 0 and session.base_pr:
@@ -206,17 +179,22 @@ if session.gate == "Gate 2": session.ledger = false     # a peer round never wri
 
 ### Pre-dispatch judgment
 
-The scope.js tier and routing are the deterministic baseline and safety floor. Before the banner, read the changeset and refine both the way a human lead would — a logged, overridable refinement, never a coverage reduction. The glob classifier keys on filenames; this pass keys on what the change does. Signal sets: `${CLAUDE_PLUGIN_ROOT}/skills/review/references/dispatch-playbook.md` § Judgment Pass (`CONTENT_STACK_SIGNALS`, `CONTENT_RISK_SIGNALS`).
+The scope.js tier is the deterministic baseline and safety floor. Before the banner, read the changeset and refine it the way a human lead would — a logged, overridable refinement, never a coverage reduction. The glob classifier keys on filenames; this pass keys on what the change does.
 
-Read `{diff_cmd}` (the full patch; when `signals.size_large`, read headers for every file plus hunks of the pe-general-purpose residual and any file matching `CONTENT_RISK_SIGNALS`). Decide (a) which specialist each file truly needs — does its content reveal a stack the glob missed? — and (b) whether the change is riskier or more novel than its size implies (gate type, blast radius, and secrets/IAM/auth/money/data-integrity/migration semantics carried in values, not paths). Then merge:
+Read `{diff_cmd}` (the full patch; when `signals.size_large`, read headers for every file plus hunks of the pe-general-purpose residual and any file matching `CONTENT_RISK_SIGNALS`). Decide whether the change is riskier or more novel than its size implies (gate type, blast radius, and secrets/IAM/auth/money/data-integrity/migration semantics carried in values, not paths). With `--engine pe`, first read `${CLAUDE_PLUGIN_ROOT}/skills/review/references/dispatch-playbook.md` and run § Judgment Pass, which refines the routing. Then merge:
+
+`CONTENT_RISK_SIGNALS` — risk carried in VALUES, not the path; floor the tier to STANDARD (mirrors the security-path floor in `bin/scope.js`, but content-detected):
 
 ```text
-routing_baseline = copy(session.routing); domain_baseline = copy(session.domain_pes); tier_baseline = session.tier
+secrets/credentials:  {{resolve:ssm:…}} to a secret ARN | SecretString | ValueFrom a secret |
+                      *_SECRET / *_TOKEN / *_KEY / *_PASSWORD env wiring | credential-shaped literals
+iam / authz:          inline Action:/Effect:/Principal: policy statements | role/permission grants |
+                      [Authorize]/auth-middleware/authz-decision logic
+data integrity:       embedded schema/DDL, data migrations, money/financial calculations
+```
 
-# ROUTING — additive only
-for file whose content reveals a specialist the glob missed (a file in stack_map_routed only per the CONTENT_STACK_SIGNALS server-code row): session.routing[file] = that specialist; a domain: add it to session.domain_pes[pe].files (kind: domain), routing unchanged
-session.matched_pes = unique((session.routing.values() if session.routing else session.matched_pes) + keys(session.domain_pes))   # Ad-hoc: keep scope.js's pe-general-purpose
-assert every changed_file maps to exactly one stack PE; every glob-matched specialist is still matched; every file in stack_map_routed keeps routing_baseline[file] unless the server-code row moved it; every domain_baseline key and file is still in session.domain_pes; matched_pes non-empty
+```text
+tier_baseline = session.tier
 
 # TIER — raise freely; lower only to the floor
 session.content_risk_files = changed files whose hunks match CONTENT_RISK_SIGNALS
@@ -225,7 +203,7 @@ tier_floor   = "STANDARD" if (signals.security_path or session.content_risk or s
 session.tier = judgment_tier, clamped to rank no lower than tier_floor (TRIVIAL < STANDARD < DEEP)
 
 # RECORD — baseline vs refinement
-if session.routing != routing_baseline or session.tier != tier_baseline:
+if (session.engine == "pe" and session.routing != routing_baseline) or session.tier != tier_baseline:
   session.tier_source       = "agent judgment: {one-line why}"
   session.tier_signals      = "floor {tier_floor}; judged {session.tier} ({gate/novelty/blast-radius/risk evidence})"
   session.routing_rationale = ["{file}: glob {pe} → {pe2} ({why})", ...] for each re-routed file
@@ -235,27 +213,10 @@ else:
 
 ### Banner
 
-Display before any review work. The PR / Source / Target / Merge-base rows render only for PR Review, Isolation only in worktree mode, Routing only when judgment re-routed a file. `ac_check_row` is `"{len(session.ticket_acs)} criteria from {session.ticket_key} ({session.ac_source}){', {len(session.deferred_acs)} deferred' if session.deferred_acs}"` when `session.ac_conformance == "pending"`, else the skip-reason verbatim.
+Before any review work, print the scope in a few lines: name, review type, PR and target when there is one, HEAD, file and line counts, `{session.gate}`, `{session.tier}` with its source and signals, any `session.routing_rationale`, the Engine row and `ac_check_row`.
 
-```text
-┌─ REVIEW SCOPE ──────────────────────────
-│ Name:        {session.name}
-│ Type:        {review_type}
-│ PR:          #{session.pr.number}  {session.pr.title}
-│ Source:      {source_branch} @ {head_sha7}
-│ Target:      origin/{target_branch} @ {target_sha7}
-│ Merge-base:  {merge_base_sha7}   (SHAs: git -C "{session.review_root}" rev-parse / merge-base)
-│ HEAD:        {head_sha7}
-│ Isolation:   worktree → {session.review_root}
-│ Diff:        {files_changed} files, +{lines_added}/-{lines_removed} lines
-│ Matched PEs: {pe_list}
-│ Routing:     {one line per session.routing_rationale}
-│ Gate:        {session.gate}
-│ Tier:        {session.tier}  ({session.tier_source}: {session.tier_signals})
-│ AC check:    {ac_check_row}
-│ Engine:      {"native /code-review (" + (session.native.effort or "effort from tier; xhigh when only epics, stories or ADRs changed") + ")" if session.engine == "native" else "pe — " + len(session.matched_pes) + " agent(s), one per matched PE; sharding adds same-type agents"}
-└─────────────────────────────────────────
-```
+- Engine row: `{"native /code-review (" + (session.native.effort or "effort from tier; xhigh when only epics, stories or ADRs changed") + ")" if session.engine == "native" else "pe — " + len(session.matched_pes) + " agent(s), one per matched PE; sharding adds same-type agents"}`
+- `ac_check_row`: `"{len(session.ticket_acs)} criteria from {session.ticket_key} ({session.ac_source}){', {len(session.deferred_acs)} deferred' if session.deferred_acs}"` when `session.ac_conformance == "pending"`, else the skip-reason verbatim.
 
 ```text
 if session.auto:
@@ -283,14 +244,17 @@ match user_response:
 
 Each PE assigns `in_scope` from the review type it gets as `SCOPE` (pe-protocol.md § Scope Discipline); out-of-scope findings never gate.
 
-Read `${CLAUDE_PLUGIN_ROOT}/skills/review/references/round-state.md` and run it in order. It binds `review_file`, `output_path`, `session.ledger_path`, `session.head_sha`, `session.round_n`, `session.prior`, `session.gate1`, `session.skip_rounds`, and `session.gate1_skip_note`, and may stop the round (an abort after a changed-code lock, a Gate 2 bounce).
+Read `${CLAUDE_PLUGIN_ROOT}/skills/review/references/round-state.md` and run it in order. It binds `review_file`, `output_path`, `session.ledger_path`, `session.head_sha`, `session.round_n`, `session.prior`, `session.gate1`, `session.skip_rounds`, and `session.gate1_skip_note`, and may stop the round (an abort after a changed-code lock).
+
+For a Gate 2 round, then read `${CLAUDE_PLUGIN_ROOT}/skills/review/references/ci-gate.md` and run § Gate 1 prerequisite before the engine runs; it may bounce the round.
 
 ---
 
 ## Phase 3 — PE Dispatch
 
+**Native engine (the default): run native-engine.md § Round, then go to Phase 6.** Phases 3 to 5.5 and every file they name are the PE engine's (`--engine pe`); a native round opens none of them, except legitimacy-gate.md § Acceptance-criteria conformance for the finding shape when `session.deferred_acs` is non-empty.
+
 ```text
-if session.engine == "native": run native-engine.md § Round, then go to Phase 6
 read ${CLAUDE_PLUGIN_ROOT}/skills/review/references/dispatch-playbook.md
 LENS_AUGMENTATIONS = the lens definitions, keyed by name
 TIER_CONTRACTS     = the 3 depth contracts      # keyed TRIVIAL | STANDARD | DEEP
@@ -338,7 +302,7 @@ Run legitimacy-gate.md from § Negative-receipt proof check through § Acceptanc
 
 ## Phase 6 — Verdict + Multi-round Loop
 
-For a Gate 2 round, first read `${CLAUDE_PLUGIN_ROOT}/skills/review/references/ci-gate.md` and run it; it binds `session.ci` and may add a CRITICAL finding to `consolidated`.
+For a Gate 2 round, first run ci-gate.md § CI gate; it binds `session.ci` and may add a CRITICAL finding to `consolidated`.
 
 ### Severity-gated verdict
 
@@ -398,7 +362,7 @@ for f in v.advisory: render "  • [{f.severity}] {f.location} — {f.title} (ad
 Each invocation is one round; the engineer drives the loop by remediating and re-invoking. Gate 1 terminates by the convergence decision (round cap `review.maxRounds`, default 8); Gate 2 runs until MERGEABLE (a CI hold means re-run Gate 2 once the checks on HEAD's code have finished and are readable).
 
 ```text
-d = session.convergence.decision if session.convergence else null; if v.gating: print review-moves.md § Remediation Pre-flight with each gating finding's location + siblings
+d = session.convergence.decision if session.convergence else null; if v.gating: print review-moves.md § Remediation Pre-flight with each gating finding's location + siblings   # read only that section of ${CLAUDE_PLUGIN_ROOT}/skills/review/references/review-moves.md
 if session.gate == "Gate 2":
   render "{session.verdict} · {session.gate_status}"      # the PR review carries it; the author remediates
 elif d == "LOCKED":
@@ -418,7 +382,7 @@ elif d == "HUMAN_GATE" or session.verdict != "✅ APPROVED":
     (c) "abort — the round is persisted; the gate stays OPEN"
   match user_response:
     case (a): pass                                         # the engineer remediates and re-invokes
-    case (b): run round-state.md § Engineer override       # it returns here at (a) when not confirmed
+    case (b): read ${CLAUDE_PLUGIN_ROOT}/skills/review/references/override.md and run it   # it returns here at (a) when not confirmed
     case (d): run round-state.md § Decline with the named findings and reason   # then as (a): the engineer remediates the rest and re-invokes
     case (c): run § Round teardown, then restore_stash(); exit
   NEVER mark a finding resolved without a real fix, a recorded decline or a recorded override
@@ -429,7 +393,16 @@ run § Round teardown, then Phase 7
 
 ## Phase 7 — Output
 
-The round is already on disk (Phase 6 § Persist). Read `${CLAUDE_PLUGIN_ROOT}/skills/review/references/publish.md`, `${CLAUDE_PLUGIN_ROOT}/references/issue-progress-comment.md`, and (for a PR Review with `session.settings.slack.enabled`) `${CLAUDE_PLUGIN_ROOT}/assets/slack-templates.md`, then run publish.md Steps 3–6. Step 6 (`restore_stash()`) always runs.
+The round is already on disk (Phase 6 § Persist). Run in order:
+
+```text
+read ${CLAUDE_PLUGIN_ROOT}/skills/review/references/publish.md; run Step 3
+if session.issue_number and session.review_committed and (session.ac_results or session.ticket_type == "Bug"):
+  read ${CLAUDE_PLUGIN_ROOT}/skills/review/references/publish-issue.md and ${CLAUDE_PLUGIN_ROOT}/references/issue-progress-comment.md; run Steps 3.5 and 3.6
+if review_type == "PR Review" and (output_path is not null or session.settings.slack.enabled):
+  read ${CLAUDE_PLUGIN_ROOT}/skills/review/references/publish-pr.md (and ${CLAUDE_PLUGIN_ROOT}/assets/slack-templates.md if session.settings.slack.enabled); run Steps 4 and 5
+run publish.md Step 6   # restore_stash(), always
+```
 
 Then, in worktree mode only: if `session.gate == "Gate 2"` (it wrote nothing into the worktree) or `session.review_committed`, run worktree-isolation.md's Teardown procedure (it prompts, defaults to KEEP, and removes only on explicit confirmation); otherwise ⚠️ keep the worktree — its review doc is not pushed yet.
 
