@@ -78,8 +78,10 @@ plugins/
       assets/                   # Templates
       scripts/                  # CLI the skill invokes
       tests/                    # Stdlib test suites
+    evals/                      # Behaviour evals for `claude plugin eval` (sdlc); run by hand, not in CI
 docs/
   code-reviews/                 # Review records, pinned to a SHA
+  evals/                        # Eval baselines
   plans/                        # Live design work
 changelog.d/                    # One fragment per unreleased PR
 scripts/
