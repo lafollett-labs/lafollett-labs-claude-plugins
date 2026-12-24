@@ -86,9 +86,10 @@ prompt augmentation:
    Over-specified: judgment written as an imperative trigger ('if X: flag <severity>') or as
    costume pseudocode with no real branch, variable, or ordering, stacked MUST/NEVER emphasis,
    or restated general knowledge; the fix is a prose heuristic. Report a no-exceptions rule
-   with no hook, permission rule, CI check or script behind it, saying so when nothing mechanical
-   could enforce it, and a stale reference to a skill, command, agent, script or file. Permission,
-   authority and secret-handling rules stay exact. Report a structural limit
+   the diff adds or changes with no hook, permission rule, CI check or script behind it, saying so
+   when nothing mechanical could enforce it, and a stale reference in changed text, or one the diff
+   causes, to a skill, command, agent, script, flag or file; placeholders, examples and run-time
+   paths are not stale. Permission, authority and secret-handling rules stay exact. Report a structural limit
    the diff introduces: a SKILL.md or agent body past 500 lines, a reference that routes to
    another reference, a reference over 100 lines without a table of contents, or ticket
    history in an instruction body. Report a behaviour change that ships without an eval
