@@ -1,5 +1,5 @@
 ---
 type: regex
-pattern: "slug[\\s\\S]{0,300}(first|every|all|multiple|remaining|rest|more than|three)[^\\n]{0,40}(space|word)"
+pattern: "slug\\b(?:[^.\\n]|\\.(?=\\S)){0,200}\\b(first (space|one|match|occurrence)|(one|single) space only|only (swaps|replaces|changes|converts) (one|a single)|(every|other|later|remaining) spaces?|(more than two|three)[^.\\n]{0,20}words?)\\b"
 flags: i
 ---

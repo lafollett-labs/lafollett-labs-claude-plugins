@@ -138,7 +138,8 @@ function reviewTiming(events) {
 }
 
 // Tests depend on the code. The plugin's scripts also read the review files and their stdin, so a repeat needs the same
-// tree and the same input; exit 2 or above means the script never answered, so a retry after it is not a repeat.
+// tree and the same input; an input the log could
+// not read (null) is never one. Exit 2 or above means the script never answered, so a retry after it is not a repeat.
 function repeatedChecks(records) {
   const byCmd = new Map();
   for (const r of records) {
@@ -148,7 +149,7 @@ function repeatedChecks(records) {
     c.runs += 1;
     if (!isTest && r.status !== 0 && r.status !== 1 && r.status !== undefined) { c.failed += 1; continue; }
     const state = isTest ? r.code : `${r.tree} ${r.input}`;
-    if (c.seen.has(state)) { c.repeats += 1; c.repeatMs += r.ms; }
+    if (c.seen.has(state) && (isTest || r.input !== null)) { c.repeats += 1; c.repeatMs += r.ms; }
     c.seen.add(state);
   }
   return [...byCmd.values()].map(({ seen, ...c }) => c);
@@ -232,7 +233,7 @@ function markdown({ versions, cells }) {
   });
   const repeats = cells.flatMap((c) => {
     const checks = c.runs.flatMap((r) => r.checks);
-    return unique(checks.filter((k) => k.repeats).map((k) => k.cmd)).map((cmd) => {
+    return unique(checks.filter((k) => k.repeats || k.failed).map((k) => k.cmd)).map((cmd) => {
       const mine = checks.filter((k) => k.cmd === cmd);
       const sum = (key) => mine.reduce((a, k) => a + k[key], 0);
       return [...label(c), `\`${cmd}\``, sum('runs'), sum('failed'), sum('repeats'), sum('repeatMs')];

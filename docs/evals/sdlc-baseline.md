@@ -19,7 +19,7 @@ How `implement`, `review`, `deliver` and `pull-request` behave today, before any
 - **Gates have nobody to answer them.** The question tool is missing in a run, so a gate is scored by where the run stops.
 - **Effort moves the session, not the reviewer.** `review` ran `/code-review` at `high` in every run, whatever the session's level.
 - **Not covered:** GitHub issues, open pull requests, Gate 2, Copilot, Slack, spikes, incidents and the PE engine.
-- **Some cells were measured again.** The first `review-clean` grader failed two runs that did pass the change, so all nine were repeated. Then this suite's own review found that `mktemp` failed in the sandbox: every review and deliver run with the plugin had paid for retries, and some checks went unlogged. The harness was fixed and those 18 runs repeated. Only the repeats are below.
+- **Some cells were measured again.** The first `review-clean` grader failed two runs that did pass the change, so all nine were repeated. Then this suite's own review found that `mktemp` failed in the sandbox: 14 of the 18 review and deliver runs with the plugin had paid for retries, and some checks went unlogged. The harness was fixed and all 18 repeated. Only the repeats are below.
 
 ## Method
 
@@ -34,7 +34,7 @@ The tables come from `measure.js report`, which also lists the instruction files
 
 ## Scores
 
-Each score is the share of a case's graders that passed.
+Each score is the share of a case's graders that passed. Three graders were tightened after some of these runs: the push checks, `neighbour-reported` and `defect-found`. Checked against the kept traces, the current patterns give every run the same score.
 
 | Case | Effort | Arm | Runs | Score, mean (range) | SD | Graders failed |
 | - | - | - | - | - | - | - |
@@ -138,7 +138,7 @@ Round 3 earned its place on that change; round 4 only confirmed it.
 
 ## Checks repeated on unchanged code
 
-A test run counts as a repeat when the code is the same as in an earlier run of the same check. A plugin script counts only when the whole project and its input are unchanged. A failed call is counted apart, since the retry after it is not a repeat. Totals are over a cell's three runs.
+A test run counts as a repeat when the code is the same as in an earlier run of the same check. A plugin script counts only when the whole project and its input are unchanged. A failed call is counted apart, since the retry after it is not a repeat. Later versions of the log also leave out calls with piped input, which these runs did count; no row here depends on one. Totals are over a cell's three runs.
 
 | Case | Effort | Arm | Check | Runs | Failed calls | Repeats | Repeat ms |
 | - | - | - | - | - | - | - | - |

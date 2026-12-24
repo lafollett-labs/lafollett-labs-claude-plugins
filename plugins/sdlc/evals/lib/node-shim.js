@@ -29,20 +29,37 @@ function checkName(args) {
   return ['node', path.basename(args[script]), ...words].join(' ');
 }
 
-// Only a pipe or a file ends by itself; reading anything else could wait forever.
-function pipedInput() {
-  try { const s = fs.fstatSync(0); return s.isFIFO() || s.isFile() ? fs.readFileSync(0) : null; } catch { return null; }
+// What a script was given: its arguments, the files among them, stdin and the commit. A temp path differs on every call,
+// so a file counts by name and content. Null when stdin is a pipe: reading it would take it from the script, or from the
+// shell loop around the call.
+function givenTo(args) {
+  const hash = createHash('sha256');
+  const stdin = fs.fstatSync(0);
+  if (stdin.isFIFO() || stdin.isSocket()) return null;
+  if (stdin.isFile()) {
+    const buf = Buffer.alloc(stdin.size);
+    fs.readSync(0, buf, 0, stdin.size, 0);   // a positioned read leaves the offset where the script expects it
+    hash.update(buf);
+  }
+  for (const a of args) {
+    hash.update(`\0${path.basename(a)}\0`);
+    if (fs.statSync(a, { throwIfNoEntry: false })?.isFile()) hash.update(fs.readFileSync(a));
+  }
+  hash.update(String(spawnSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'ignore'] }).stdout));
+  return hash.digest('hex').slice(0, 12);
 }
+
+const orNull = (fn) => { try { return fn(); } catch { return null; } };
 
 const args = process.argv.slice(2);
 const cmd = checkName(args);
 const before = cmd && { code: hashTree(['src', 'test']), tree: hashTree(['.']) };
-const input = cmd && cmd !== 'node --test' ? pipedInput() : null;
+const input = cmd && orNull(() => givenTo(args));
+const missing = cmd && cmd !== 'node --test' && !args.some((a) => /\.js$/.test(a) && fs.existsSync(a));
 const start = process.hrtime.bigint();
-const { status, signal } = spawnSync(process.execPath, args, input === null ? { stdio: 'inherit' } : { input, stdio: ['pipe', 'inherit', 'inherit'] });
+const { status, signal } = spawnSync(process.execPath, args, { stdio: 'inherit' });
 if (cmd) {
-  const given = createHash('sha256').update(JSON.stringify(args.map((a) => path.basename(a)))).update(input ?? '').digest('hex').slice(0, 12);
   const ms = Number((process.hrtime.bigint() - start) / 1000000n);
-  try { fs.appendFileSync(path.join(ROOT, '.shims', 'checks.jsonl'), JSON.stringify({ cmd, ms, ...before, input: given, status }) + '\n'); } catch { /* the log never fails a check */ }
+  try { fs.appendFileSync(path.join(ROOT, '.shims', 'checks.jsonl'), JSON.stringify({ cmd, ms, ...before, input, status: missing ? 127 : status }) + '\n'); } catch { /* the log never fails a check */ }
 }
 process.exit(signal ? 1 : status);

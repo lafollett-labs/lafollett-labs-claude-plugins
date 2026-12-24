@@ -29,6 +29,9 @@ export PATH="$SHIMS:$PATH"
 # shellcheck source=/dev/null
 ( source "$LIB/catalog.sh" && start_catalog ) >/dev/null 2>&1; check "a case scaffolds with the shims first on PATH" 0 $?
 LOG="$RUN/.shims/checks.jsonl"
+cat > skills/x/bin/args.js <<'J'
+process.stdout.write('ran ');
+J
 cat > skills/x/bin/probe.js <<'J'
 let s = ''; process.stdin.on('data', (d) => { s += d; }).on('end', () => { process.stdout.write(s.trim()); process.exit(s.includes('bad') ? 2 : 0); });
 J
@@ -45,12 +48,21 @@ done
 check "every gh call is logged" 4 $(($(grep -c '^api user' "$RUN/.shims/gh-data/calls")))
 
 cd "$RUN" || exit 1
-good="$(last .input)"
-printf bad | node skills/x/bin/probe.js run >/dev/null; check "a script's exit code passes through" 2 $?
+printf good > "$TMPDIR/in"; node skills/x/bin/probe.js run < "$TMPDIR/in" >/dev/null; good="$(last .input)"
+printf bad > "$TMPDIR/bad"; node skills/x/bin/probe.js run < "$TMPDIR/bad" >/dev/null; check "a script's exit code passes through" 2 $?
 check "a failed call is logged with its exit code" 2 "$(last .status)"
 check "different stdin is a different input" yes "$([ "$good" != "$(last .input)" ] && echo yes)"
-printf good > "$TMPDIR/in"; node skills/x/bin/probe.js run < "$TMPDIR/in" >/dev/null
-check "the same stdin from a file is the same input" "$good" "$(last .input)"
+node skills/x/bin/probe.js run < "$TMPDIR/in" >/dev/null; check "the same stdin is the same input" "$good" "$(last .input)"
+printf good | node skills/x/bin/probe.js run >/dev/null; check "piped stdin is left unread, so its input is unknown" null "$(last .input)"
+printf 'a\nb\nc\n' > "$TMPDIR/list"
+check "a loop reading a file runs every time" "ran ran ran " "$(while read -r l; do node skills/x/bin/args.js "$l"; done < "$TMPDIR/list")"
+check "a loop reading a pipe runs every time" "ran ran ran " "$(cat "$TMPDIR/list" | while read -r l; do node skills/x/bin/args.js "$l"; done)"
+
+same() { node skills/x/bin/args.js parse "$TMPDIR/in" >/dev/null < /dev/null; last .input; }
+one="$(same)"; check "the same call is the same input" "$one" "$(same)"
+printf changed > "$TMPDIR/in"; two="$(same)"; check "a changed argument file is a different input" yes "$([ "$one" != "$two" ] && echo yes)"
+git commit -q --allow-empty -m "chore: next"; check "a new commit is a different input" yes "$([ "$two" != "$(same)" ] && echo yes)"
+node skills/y/bin/args.js parse >/dev/null 2>&1; check "a script that is not there is a failed call" 127 "$(last .status)"
 node --test >/dev/null 2>&1; check "the suite runs through the shim" '["node --test",0]' "$(last '[.cmd, .status]')"
 
 d="$(mktemp -d)"; check "mktemp -d lands in TMPDIR" "$TMPDIR" "$(dirname "$d")"
