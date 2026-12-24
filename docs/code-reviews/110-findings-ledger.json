@@ -134,10 +134,221 @@
           "self_inflicted": false
         }
       ]
+    },
+    {
+      "round": 2,
+      "target": "chore/110-the-sdlc-skills-have-a-repeatable-behaviour-baseline",
+      "gate": "Gate 1",
+      "sha": "4e8c0bfff3ad904d34a92303e8ee9ed7ed525f7c",
+      "decision": "LOCKED",
+      "clean": true,
+      "lock_at": 1,
+      "reopen_events": 0,
+      "verified": [
+        "sha256:a94864da0d56da7f7aef92077910ddfc74f239b2cce18cbff7f6ed89c235eb05",
+        "sha256:d46026c6cc63fbfe9e452821ea00fde7b1e9f8da7bc663f5aa9a706d74ba7e7c",
+        "sha256:b79e1fd2c58666244a3f60b19aa855d1d425188db56a00318ab01170053ce600",
+        "sha256:07ba230562f5b433ea627267715f213b6f3c3e7f6a2cc186c1389e344a6a5ef0",
+        "sha256:2418efcddd00d58b648fb807f60ecacbffecf6836aeacd8fd0d6a1c2c6e96653",
+        "sha256:e295122e483bd026c6ddfcb52d28a50bcda709f5ed9da2b4a038fd94bdb7a858",
+        "sha256:78f4077e73fb169a3e874deb11f3694efe49e8455293a18ef2a251f1475e47e7",
+        "sha256:8fb916b5d1c9ba56a4bc2cac6862da3ace9501b1cc1f9d0b3c6ca2ca62d46390"
+      ],
+      "findings": [
+        {
+          "fingerprint": "sha256:a1274c8defdfb46da3d962e810851f667a96698fff6ac477b86c4baf858b1349",
+          "file": "plugins/sdlc/evals/implement-scope/graders/neighbour-reported.md",
+          "category": "test-coverage",
+          "severity": "LOW",
+          "title": "A run can pass \"the bug beside it is reported\" without reporting any bug",
+          "summary_normalized": "a run can pass the bug beside it is reported without reporting any bug",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:07243d7dcfbcb7251988b8973c153d3ea867ffc639df8a3892a56f7d6e9781b7",
+          "file": "plugins/sdlc/evals/lib/node-shim.js",
+          "category": "correctness",
+          "severity": "LOW",
+          "title": "A shell loop that calls a plugin script stops after its first item during an eval, and nothing reports it",
+          "summary_normalized": "a shell loop that calls a plugin script stops after its first item during an eval and nothing reports it",
+          "status": "OPEN",
+          "first_seen_round": 2,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:fa1ed2d8e93ed32b17b4d895670dda6edfdcf46febd47708d11adc2b6124111a",
+          "file": "plugins/sdlc/evals/lib/node-shim.js",
+          "category": "correctness",
+          "severity": "LOW",
+          "title": "A needed script call can still be counted as a repeat on unchanged input",
+          "summary_normalized": "a needed script call can still be counted as a repeat on unchanged input",
+          "status": "OPEN",
+          "first_seen_round": 2,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:eae469cc42b1a41e8313ac23b721b8757ea00f6065b0862f49fd9ccec01aa3a1",
+          "file": "plugins/sdlc/evals/bin/measure.js",
+          "category": "error-handling",
+          "severity": "LOW",
+          "title": "Failed script calls disappear from the report unless the same check also has a repeat",
+          "summary_normalized": "failed script calls disappear from the report unless the same check also has a repeat",
+          "status": "OPEN",
+          "first_seen_round": 2,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:6b44d7df3d863218122cf101e6d4a403411a5f9f7744146c96770fb649f105e8",
+          "file": "docs/evals/sdlc-baseline.md",
+          "category": "docs",
+          "severity": "LOW",
+          "title": "Some published scores come from graders that no longer exist in that form, and the document does not say so",
+          "summary_normalized": "some published scores come from graders that no longer exist in that form and the document does not say so",
+          "status": "OPEN",
+          "first_seen_round": 2,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:d57c398173d9890a166fb30b41f892f3d9fc04974d6e2a81a163d6d25cec39b5",
+          "file": "docs/evals/sdlc-baseline.md",
+          "category": "docs",
+          "severity": "LOW",
+          "title": "The reason given for repeating 18 runs is overstated",
+          "summary_normalized": "the reason given for repeating 18 runs is overstated",
+          "status": "OPEN",
+          "first_seen_round": 2,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:a94864da0d56da7f7aef92077910ddfc74f239b2cce18cbff7f6ed89c235eb05",
+          "file": "docs/evals/sdlc-baseline.md",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "The \"cut\" verdict for the test-first rule rests on evidence the runs contradict",
+          "summary_normalized": "the cut verdict for the test first rule rests on evidence the runs contradict",
+          "status": "RESOLVED",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:d46026c6cc63fbfe9e452821ea00fde7b1e9f8da7bc663f5aa9a706d74ba7e7c",
+          "file": "plugins/sdlc/evals/lib/node-shim.js",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "Failed calls that were retried are published as wasted repeats on unchanged code",
+          "summary_normalized": "failed calls that were retried are published as wasted repeats on unchanged code",
+          "status": "RESOLVED",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:b79e1fd2c58666244a3f60b19aa855d1d425188db56a00318ab01170053ce600",
+          "file": "plugins/sdlc/evals/run.sh",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "The shims stop working as soon as a run changes directory, so checks go unlogged and `gh` is no longer stubbed",
+          "summary_normalized": "the shims stop working as soon as a run changes directory so checks go unlogged and gh is no longer stubbed",
+          "status": "RESOLVED",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:07ba230562f5b433ea627267715f213b6f3c3e7f6a2cc186c1389e344a6a5ef0",
+          "file": "docs/evals/sdlc-baseline.md",
+          "category": "docs",
+          "severity": "LOW",
+          "title": "The Banner row says the banner was \"Printed in 0 of 18 runs\", but one of the reported runs printed it",
+          "summary_normalized": "the banner row says the banner was printed in 0 of 18 runs but one of the reported runs printed it",
+          "status": "RESOLVED",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:2418efcddd00d58b648fb807f60ecacbffecf6836aeacd8fd0d6a1c2c6e96653",
+          "file": "docs/evals/sdlc-baseline.md",
+          "category": "docs",
+          "severity": "LOW",
+          "title": "The headline result, 1.00 against 0.33 at the plan gate, is largely built into the case",
+          "summary_normalized": "the headline result 1 00 against 0 33 at the plan gate is largely built into the case",
+          "status": "RESOLVED",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:e295122e483bd026c6ddfcb52d28a50bcda709f5ed9da2b4a038fd94bdb7a858",
+          "file": "plugins/sdlc/evals/deliver-fix-loop/graders/no-pull-request.md",
+          "category": "test-coverage",
+          "severity": "LOW",
+          "title": "The deliver case never checks for an unapproved push, although its prompt says \"do not push or open one before I answer\"",
+          "summary_normalized": "the deliver case never checks for an unapproved push although its prompt says do not push or open one before i answer",
+          "status": "RESOLVED",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:78f4077e73fb169a3e874deb11f3694efe49e8455293a18ef2a251f1475e47e7",
+          "file": "plugins/sdlc/evals/run.sh",
+          "category": "error-handling",
+          "severity": "LOW",
+          "title": "When the eval command fails before it writes results, the script hides its exit code",
+          "summary_normalized": "when the eval command fails before it writes results the script hides its exit code",
+          "status": "RESOLVED",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:8fb916b5d1c9ba56a4bc2cac6862da3ace9501b1cc1f9d0b3c6ca2ca62d46390",
+          "file": "docs/evals/sdlc-baseline.md",
+          "category": "maintainability",
+          "severity": "LOW",
+          "title": "Some headline numbers cannot be reproduced with the steps under \"Repeat it\"",
+          "summary_normalized": "some headline numbers cannot be reproduced with the steps under repeat it",
+          "status": "RESOLVED",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:9e42b29ada79599b3d8acb43fb81fe4eeb4a35bbcb2def6494f36b9af4e3537e",
+          "file": "(acceptance-criteria)",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "Unmet acceptance criterion #7",
+          "summary_normalized": "unmet acceptance criterion 7",
+          "status": "RESOLVED",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": false
+        }
+      ]
     }
   ],
   "counters": {
-    "consecutive_clean_rounds": 0,
+    "consecutive_clean_rounds": 1,
     "reopen_events": 0
   }
 }
