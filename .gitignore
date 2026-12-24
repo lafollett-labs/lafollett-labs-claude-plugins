@@ -43,3 +43,6 @@ bundles/
 
 # Claude
 .claude/scheduled_tasks.lock
+
+# sdlc eval output: traces and reports from local runs
+plugins/*/evals/results/
