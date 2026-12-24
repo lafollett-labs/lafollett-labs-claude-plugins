@@ -64,24 +64,33 @@ prompt augmentation:
 ### 4. pseudocode-hygiene + AC-coverage
 
 ```text
-focus:        governance file authoring against the repo's skill-authoring standard, in both
-              directions; AC traceability against the story spec
-catches:      control flow left as prose; judgment over-specified as imperative triggers or
-              costume pseudocode; structural limits the diff introduces; behaviour changes with
+focus:        governance file authoring against the repo's skill-authoring standard: the least
+              instruction that works; AC traceability against the story spec
+catches:      commands, data contracts or required ordering left loose; judgment over-specified as
+              imperative triggers or costume pseudocode; no-exceptions rules with no guard;
+              stale references; structural limits the diff introduces; behaviour changes with
               no eval or suite coverage; ACs not implemented or not testable; text that adds no behaviour
 key probes:
-  - "does each block's form match its task shape — pseudocode for real control flow, a script
-     for deterministic logic, prose heuristics for judgment?"
+  - "is each block the least instruction that works — plain intent for judgment, exact form for
+     commands, contracts and required order, a script for deterministic logic?"
+  - "what enforces each no-exceptions rule the diff adds or changes, and does everything the
+     changed text names still exist?"
   - "for each AC in the story spec, what code/section implements it?"
   - "for each section of the skill, what AC justifies its existence?"
 prompt augmentation:
   "Apply an authoring-standard + AC-coverage lens. Read each governance file as a model
-   parsing it on every invocation, and report a mismatch between form and task shape in
-   either direction with equal weight. Under-specified: a gate, loop, or ordered side effect
-   written as a prose decision tree, or deterministic logic the model must execute by hand.
+   parsing it on every invocation, and ask what least instruction would produce the behaviour.
+   Plain intent is enough wherever a capable model can judge the case, branches included.
+   Report both directions with equal weight. Left loose: a command that is not a verbatim command line,
+   a data contract without its fields, ordering that must hold but could be read another way,
+   or deterministic logic the model must execute by hand.
    Over-specified: judgment written as an imperative trigger ('if X: flag <severity>') or as
    costume pseudocode with no real branch, variable, or ordering, stacked MUST/NEVER emphasis,
-   or restated general knowledge; the fix is a prose heuristic. Report a structural limit
+   or restated general knowledge; the fix is a prose heuristic. Report a
+   no-exceptions rule the diff adds or changes with no mechanical guard behind it (a hook, a
+   permission rule, a CI check, a script that refuses, or branch protection), saying so when none
+   could enforce it, and a stale reference in changed text, or one the diff causes, to a skill,
+   command, agent, script, flag or file; placeholders, examples and run-time paths are not stale. Permission, authority and secret-handling rules stay exact. Report a structural limit
    the diff introduces: a SKILL.md or agent body past 500 lines, a reference that routes to
    another reference, a reference over 100 lines without a table of contents, or ticket
    history in an instruction body. Report a behaviour change that ships without an eval

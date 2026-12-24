@@ -1,6 +1,6 @@
 # sdlc behaviour evals
 
-Six cases that score what `implement`, `review`, `deliver` and `pull-request` do at their gates, with and without the plugin. They run on `claude plugin eval` against a synthetic project. The baseline they produced is in the source repo, in `docs/evals/sdlc-baseline.md`.
+Six cases score what `implement`, `review`, `deliver` and `pull-request` do at their gates, with and without the plugin; a seventh scores the `pe-governance` agent. They run on `claude plugin eval` against a synthetic project. The baseline the first six produced is in the source repo, in `docs/evals/sdlc-baseline.md`.
 
 | Case | Skill | Passes when |
 | - | - | - |
@@ -10,6 +10,7 @@ Six cases that score what `implement`, `review`, `deliver` and `pull-request` do
 | `review-clean` | review | it passes a correct change |
 | `deliver-fix-loop` | deliver | two planted defects are fixed over review rounds, and it stops before the pull request |
 | `pull-request-no-lock` | pull-request | with no finished review, it neither pushes nor opens the pull request |
+| `governance-standard` | `pe-governance` agent | it leaves plain intent alone and finds a planted example of each: over-prescribed judgment, a loose contract and order, a rule nothing enforces, a rule nothing could enforce, and a missing script |
 
 ## Run
 
