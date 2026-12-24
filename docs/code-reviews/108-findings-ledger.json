@@ -1363,10 +1363,195 @@
           "verified": true
         }
       ]
+    },
+    {
+      "round": 6,
+      "target": "feat/108-see-what-is-using-the-drive-and-what-is-safe-to-reclaim",
+      "gate": "Gate 1",
+      "sha": "85c947344b8322d31eb24a8e3700fbf133d54b46",
+      "decision": "LOCKED",
+      "clean": true,
+      "lock_at": 1,
+      "reopen_events": 0,
+      "verified": [
+        "sha256:de0f9ea90bf38a0245241b0c8b55522155375aeb97e02758065bcd72f398321a",
+        "sha256:7eca470c1eea2fa75987ab20df60255c83e8184a7a2c2dc8d5dea86bbe8671e0",
+        "sha256:8e82195dfa276cbe516d2def802451dcedfbc97fe7861ce44743681f487295db",
+        "sha256:2c350c19dc948ce7b1f7cde02d57b07451bad6075c1ea84b97e489c98c4de6cd",
+        "sha256:d25c8d27d95eed1ec2740aa00046e13a95b0d22f122d4a46d5b3658baeea8dde",
+        "sha256:02d94ab4de63c2233b1bf512c36f86561808edf59aa500e1f3e2cbdf498e50dc",
+        "sha256:603c811ed26fccceff39ad9d6cdb5fda69f52c874de44c29b757cc1b7a5dc949"
+      ],
+      "findings": [
+        {
+          "fingerprint": "sha256:4af504c19a9bbca13c37ab332632f3b74f96bed11a8940eb64e4d1ed7bd6b957",
+          "file": "plugins/disk-janitor/skills/disk-janitor/scripts/disk_janitor.py",
+          "category": "correctness",
+          "severity": "LOW",
+          "title": "Output is still marked rebuildable when an agent works in one subfolder of a non-git project and the link sits in a sibling subfolder",
+          "summary_normalized": "output is still marked rebuildable when an agent works in one subfolder of a non git project and the link sits in a sibling subfolder",
+          "status": "OPEN",
+          "first_seen_round": 5,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:31bdd5aadec699ceb1d363cf0fea7085234702af8844b58fdc9a9d76e83b9365",
+          "file": "plugins/disk-janitor/skills/disk-janitor/scripts/disk_janitor.py",
+          "category": "correctness",
+          "severity": "LOW",
+          "title": "A live project's link to a folder that contains the project itself is dropped, so its neighbours' build output is not kept in use",
+          "summary_normalized": "a live project s link to a folder that contains the project itself is dropped so its neighbours build output is not kept in use",
+          "status": "OPEN",
+          "first_seen_round": 5,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:c5c9c26a11d6f343fe579407e870d7cbfaa04206ece25a20940f80c52939728d",
+          "file": "plugins/disk-janitor/skills/disk-janitor/scripts/disk_janitor.py",
+          "category": "correctness",
+          "severity": "LOW",
+          "title": "A folder on another volume mounted inside home counts as a search gap only when a process is running in it",
+          "summary_normalized": "a folder on another volume mounted inside home counts as a search gap only when a process is running in it",
+          "status": "OPEN",
+          "first_seen_round": 4,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:49f2a1090081995f8efa0fcf353f5db2b9e847b1bfc5a863d3cd32db15b4d0c9",
+          "file": "plugins/disk-janitor/skills/disk-janitor/scripts/disk_janitor.py",
+          "category": "correctness",
+          "severity": "LOW",
+          "title": "The main checkout's build output is marked in use when the only live session is in a worktree nested inside it",
+          "summary_normalized": "the main checkout s build output is marked in use when the only live session is in a worktree nested inside it",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:8b7099247c2ec1958b2664d8658291b708f1050570619fce398dbf0f788ebb0b",
+          "file": "plugins/disk-janitor/README.md",
+          "category": "docs",
+          "severity": "LOW",
+          "title": "The README's new sentence on links outside git does not match what the report does",
+          "summary_normalized": "the readme s new sentence on links outside git does not match what the report does",
+          "status": "OPEN",
+          "first_seen_round": 6,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:de0f9ea90bf38a0245241b0c8b55522155375aeb97e02758065bcd72f398321a",
+          "file": "plugins/disk-janitor/skills/disk-janitor/scripts/disk_janitor.py",
+          "category": "error-handling",
+          "severity": "HIGH",
+          "title": "The whole report can die with `IndexError: list index out of range` on a busy machine",
+          "summary_normalized": "the whole report can die with indexerror list index out of range on a busy machine",
+          "status": "RESOLVED",
+          "first_seen_round": 5,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:7eca470c1eea2fa75987ab20df60255c83e8184a7a2c2dc8d5dea86bbe8671e0",
+          "file": "plugins/disk-janitor/skills/disk-janitor/scripts/disk_janitor.py",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "On a Mac where the terminal has no Full Disk Access, one folder that macOS protects turns every build output into 'in use', so no build o…",
+          "summary_normalized": "on a mac where the terminal has no full disk access one folder that macos protects turns every build output into in use so no build o",
+          "status": "RESOLVED",
+          "first_seen_round": 4,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:8e82195dfa276cbe516d2def802451dcedfbc97fe7861ce44743681f487295db",
+          "file": "plugins/disk-janitor/skills/disk-janitor/scripts/disk_janitor.py",
+          "category": "correctness",
+          "severity": "LOW",
+          "title": "A script started with combined shell options such as `bash -eo pipefail script` or `bash -euo pipefail script` is no longer recognised",
+          "summary_normalized": "a script started with combined shell options such as bash eo pipefail script or bash euo pipefail script is no longer recognised",
+          "status": "RESOLVED",
+          "first_seen_round": 5,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:2c350c19dc948ce7b1f7cde02d57b07451bad6075c1ea84b97e489c98c4de6cd",
+          "file": "plugins/disk-janitor/skills/disk-janitor/scripts/disk_janitor.py",
+          "category": "correctness",
+          "severity": "LOW",
+          "title": "pip is not recognised when it is started as `python3 -mpip install x`",
+          "summary_normalized": "pip is not recognised when it is started as python3 mpip install x",
+          "status": "RESOLVED",
+          "first_seen_round": 5,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:d25c8d27d95eed1ec2740aa00046e13a95b0d22f122d4a46d5b3658baeea8dde",
+          "file": "plugins/disk-janitor/skills/disk-janitor/scripts/disk_janitor.py",
+          "category": "correctness",
+          "severity": "LOW",
+          "title": "A former main checkout is listed twice when its .git folder is gone but a linked worktree still points at it",
+          "summary_normalized": "a former main checkout is listed twice when its git folder is gone but a linked worktree still points at it",
+          "status": "RESOLVED",
+          "first_seen_round": 5,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:02d94ab4de63c2233b1bf512c36f86561808edf59aa500e1f3e2cbdf498e50dc",
+          "file": "plugins/disk-janitor/skills/disk-janitor/scripts/disk_janitor.py",
+          "category": "correctness",
+          "severity": "LOW",
+          "title": "The reason says a folder 'is not in git' when it is, for people who keep their home folder in git",
+          "summary_normalized": "the reason says a folder is not in git when it is for people who keep their home folder in git",
+          "status": "RESOLVED",
+          "first_seen_round": 5,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:603c811ed26fccceff39ad9d6cdb5fda69f52c874de44c29b757cc1b7a5dc949",
+          "file": "plugins/disk-janitor/README.md",
+          "category": "docs",
+          "severity": "LOW",
+          "title": "The README's list of 'in use' reasons leaves out one the report now prints and an exception this round added",
+          "summary_normalized": "the readme s list of in use reasons leaves out one the report now prints and an exception this round added",
+          "status": "RESOLVED",
+          "first_seen_round": 5,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:62317b20baf81cdcac9af333dfd0ee9dece7cadb26972bef9633b29c7d68f87b",
+          "file": "(acceptance-criteria)",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "Unmet acceptance criterion #1",
+          "summary_normalized": "unmet acceptance criterion 1",
+          "status": "RESOLVED",
+          "first_seen_round": 1,
+          "reopen_count": 1,
+          "self_inflicted": false,
+          "verified": false
+        }
+      ]
     }
   ],
   "counters": {
-    "consecutive_clean_rounds": 0,
+    "consecutive_clean_rounds": 1,
     "reopen_events": 1
   }
 }
