@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "target": "fix/111-the-governance-reviewer-rewards-judgment-over-prescription",
+  "rounds": [
+    {
+      "round": 1,
+      "target": "fix/111-the-governance-reviewer-rewards-judgment-over-prescription",
+      "gate": "Gate 1",
+      "sha": "8ed0f2d9fa0f990e103e36366fa5f291cc788942",
+      "decision": "LOCKED",
+      "clean": true,
+      "lock_at": 1,
+      "reopen_events": 0,
+      "verified": [],
+      "findings": [
+        {
+          "fingerprint": "sha256:5dfaaf4dea3ed39095c22d838c86d686384d184c246a365121e24923c9cf7d50",
+          "file": "plugins/sdlc/agents/pe-governance.md",
+          "category": "correctness",
+          "severity": "LOW",
+          "title": "A no-exceptions rule that is enforced outside the repo can still be reported as unenforced",
+          "summary_normalized": "a no exceptions rule that is enforced outside the repo can still be reported as unenforced",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:3cc0136bd83cd3b8118288e85e427d8a75db2d91279f0af7b97dab383e369b89",
+          "file": "plugins/sdlc/skills/review/references/dispatch-playbook.md",
+          "category": "maintainability",
+          "severity": "LOW",
+          "title": "Lens 4 asks for every no-exceptions rule without enforcement, not only the ones the diff touches",
+          "summary_normalized": "lens 4 asks for every no exceptions rule without enforcement not only the ones the diff touches",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:8aa03f80c5006d569d5c18cbca8cfece5e0e038dd9d916daf482ca1403b527b1",
+          "file": "plugins/sdlc/agents/pe-governance.md",
+          "category": "maintainability",
+          "severity": "LOW",
+          "title": "A stale command flag has no severity of its own",
+          "summary_normalized": "a stale command flag has no severity of its own",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        }
+      ]
+    }
+  ],
+  "counters": {
+    "consecutive_clean_rounds": 1,
+    "reopen_events": 0
+  }
+}
