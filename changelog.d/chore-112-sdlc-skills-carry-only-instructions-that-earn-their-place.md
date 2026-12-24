@@ -1,2 +1,0 @@
-### Changed
-- **sdlc** `implement`, `review`, `deliver` and `pull-request` load less: repeated output rules and summary templates are gone, and rare paths (pull request checkout, Gate 2 rounds, overrides, spikes, unattended consent) load only when they apply. A review reads about 30% less instruction text. `implement` presents one recommended plan and no longer spawns architect agents. Approval gates, merge guards and record formats are unchanged (`sdlc`).
