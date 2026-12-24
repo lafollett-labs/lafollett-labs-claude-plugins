@@ -67,13 +67,14 @@ prompt augmentation:
 focus:        governance file authoring against the repo's skill-authoring standard: the least
               instruction that works; AC traceability against the story spec
 catches:      commands, data contracts or required ordering left loose; judgment over-specified as
-              imperative triggers or costume pseudocode; no-exceptions rules nothing enforces;
+              imperative triggers or costume pseudocode; no-exceptions rules with no guard;
               stale references; structural limits the diff introduces; behaviour changes with
               no eval or suite coverage; ACs not implemented or not testable; text that adds no behaviour
 key probes:
   - "is each block the least instruction that works — plain intent for judgment, exact form for
      commands, contracts and required order, a script for deterministic logic?"
-  - "what enforces each no-exceptions rule, and does everything the text names still exist?"
+  - "what enforces each no-exceptions rule the diff adds or changes, and does everything the
+     changed text names still exist?"
   - "for each AC in the story spec, what code/section implements it?"
   - "for each section of the skill, what AC justifies its existence?"
 prompt augmentation:
@@ -85,11 +86,11 @@ prompt augmentation:
    or deterministic logic the model must execute by hand.
    Over-specified: judgment written as an imperative trigger ('if X: flag <severity>') or as
    costume pseudocode with no real branch, variable, or ordering, stacked MUST/NEVER emphasis,
-   or restated general knowledge; the fix is a prose heuristic. Report a no-exceptions rule
-   the diff adds or changes with no hook, permission rule, CI check or script behind it, saying so
-   when nothing mechanical could enforce it, and a stale reference in changed text, or one the diff
-   causes, to a skill, command, agent, script, flag or file; placeholders, examples and run-time
-   paths are not stale. Permission, authority and secret-handling rules stay exact. Report a structural limit
+   or restated general knowledge; the fix is a prose heuristic. Report a
+   no-exceptions rule the diff adds or changes with no mechanical guard behind it (a hook, a
+   permission rule, a CI check, a script that refuses, or branch protection), saying so when none
+   could enforce it, and a stale reference in changed text, or one the diff causes, to a skill,
+   command, agent, script, flag or file; placeholders, examples and run-time paths are not stale. Permission, authority and secret-handling rules stay exact. Report a structural limit
    the diff introduces: a SKILL.md or agent body past 500 lines, a reference that routes to
    another reference, a reference over 100 lines without a table of contents, or ticket
    history in an instruction body. Report a behaviour change that ships without an eval

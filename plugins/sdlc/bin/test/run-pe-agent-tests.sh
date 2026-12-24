@@ -431,12 +431,24 @@ check_governance_standard() {
   # an unenforced rule is reported either way: MEDIUM when something mechanical could enforce it, else LOW
   printf '%s\n' "$s" | LC_ALL=C grep -E '^\|[^|]*MEDIUM' | grep -qF 'no-exceptions rule' \
     || echo "pe-governance: an enforceable no-exceptions rule is not MEDIUM"
-  printf '%s\n' "$s" | LC_ALL=C grep -E '^\|[^|]*LOW' | grep -qF 'no-exceptions rule that nothing mechanical could enforce' \
+  printf '%s\n' "$s" | LC_ALL=C grep -E '^\|[^|]*LOW' | grep -qF 'no-exceptions rule that no mechanical guard could enforce' \
     || echo "pe-governance: an unenforceable no-exceptions rule is not LOW"
   for want in '500 lines' 'table of contents' 'one level deep' 'ticket' 'eval' 'costume' 'prose heuristic' \
               'plain intent' 'verbatim command' 'data contract' 'ordering that must hold' 'no-exceptions rule' 'stale reference'; do
     section "$f" '^## Pass 2' | grep -qi -- "$want" || echo "pe-governance: authoring check missing: $want"
   done
+  # the agent and lens 4 state one rule: the same guards, only what the diff touches, the same kinds of stale target
+  for want in "$f" "$pb"; do
+    [ -f "$want" ] || continue
+    s="$(section "$want" '^## (Pass 2|Lens Definitions)' | tr -s ' \n' ' ')"
+    for row in 'no-exceptions rule the diff adds or changes' 'script, flag or file' \
+               'a hook, a permission rule, a CI check, a script that refuses, or branch protection'; do
+      printf '%s\n' "$s" | grep -qF -- "$row" || echo "$(basename "$want" .md): unenforced-rule or stale-reference scope missing: $row"
+    done
+  done
+  s="$(section "$f" '^## Severity Definitions')"
+  printf '%s\n' "$s" | LC_ALL=C grep -E '^\|[^|]*MEDIUM' | grep -qF 'script, flag or file' \
+    || echo "pe-governance: a stale flag has no severity"
   # the least-instruction standard never loosens the security checks
   section "$f" '^## Pass 2' | grep -qF 'never relaxes Pass 3' || echo "pe-governance: plain intent can relax the security checks"
   p3="$(section "$f" '^## Pass 3')"
@@ -910,7 +922,7 @@ mutant governance-unenforced-rule-dropped \
   'grep -v "^- \*\*Unenforced" agents/pe-governance.md > t && mv t agents/pe-governance.md' \
   'pe-governance: authoring check missing: no-exceptions rule'
 mutant governance-unenforceable-rule-silent \
-  'sed "s/a no-exceptions rule that nothing mechanical could enforce[^;|]*; //" agents/pe-governance.md > t && mv t agents/pe-governance.md' \
+  'sed "s/a no-exceptions rule that no mechanical guard could enforce[^;|]*; //" agents/pe-governance.md > t && mv t agents/pe-governance.md' \
   'pe-governance: an unenforceable no-exceptions rule is not LOW'
 mutant governance-stale-ref-dropped \
   'grep -v "^- \*\*Stale reference" agents/pe-governance.md > t && mv t agents/pe-governance.md' \
@@ -924,6 +936,18 @@ mutant governance-tool-check-dropped \
 mutant governance-security-relaxed \
   'sed "s/never relaxes Pass 3/applies everywhere/" agents/pe-governance.md > t && mv t agents/pe-governance.md' \
   'pe-governance: plain intent can relax the security checks'
+mutant governance-rule-scope-dropped \
+  'sed "s/no-exceptions rule the diff adds or changes/no-exceptions rule/" agents/pe-governance.md > t && mv t agents/pe-governance.md' \
+  'pe-governance: unenforced-rule or stale-reference scope missing: no-exceptions rule the diff adds'
+mutant lens4-rule-scope-dropped \
+  'sed "s/no-exceptions rule the diff adds or changes/no-exceptions rule/" skills/review/references/dispatch-playbook.md > t && mv t skills/review/references/dispatch-playbook.md' \
+  'dispatch-playbook: unenforced-rule or stale-reference scope missing: no-exceptions rule the diff adds'
+mutant lens4-guard-list-drifts \
+  'sed "s/, or branch protection)/)/" skills/review/references/dispatch-playbook.md > t && mv t skills/review/references/dispatch-playbook.md' \
+  'dispatch-playbook: unenforced-rule or stale-reference scope missing: a hook, a permission rule'
+mutant governance-stale-flag-unrated \
+  'LC_ALL=C awk "/^\\|[^|]*MEDIUM/{sub(/script, flag or file/, \"script or file\")} {print}" agents/pe-governance.md > t && mv t agents/pe-governance.md' \
+  'pe-governance: a stale flag has no severity'
 mutant lens4-stale-ref-dropped \
   'sed "s/[Ss]tale reference/reference/" skills/review/references/dispatch-playbook.md > t && mv t skills/review/references/dispatch-playbook.md' \
   'playbook: lens 4 missing: stale reference'

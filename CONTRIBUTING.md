@@ -32,7 +32,7 @@ Plugin agents and skills are markdown files loaded into model context on every i
 
 - **Least instruction that works** — state the goal, the limits and what good looks like wherever a capable model can judge the case, branches included
 - **Exact form where it must hold** — verbatim commands, schemas for data contracts (file trees, templates, input contracts), and pseudocode or numbered steps for ordering that must hold (gates, loops, side effects)
-- **Enforce no-exceptions rules** with a hook, permission rule, CI check or script; prose alone does not hold
+- **Enforce no-exceptions rules** with a hook, permission rule, CI check, script that refuses, or branch protection; prose alone does not hold
 - **No stale references** — a rename or removal updates every file that names the skill, command or file
 - **Cut filler** — "Why X" justifications, "Note:" paragraphs, summaries restating the steps above them, trailing "Important:" footers, redundant cross-references
 - **Test before keeping a line:** if removing it does NOT change what the model does, cut it
