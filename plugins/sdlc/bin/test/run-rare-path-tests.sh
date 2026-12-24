@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016  # single-quoted text is the literal skill text under test
 # The rare paths no eval case reaches (Gate 2, engineer override, PR checkout, stash restore, spikes, unattended
-# consent) live in files loaded only when they apply. For each: the SKILL.md trigger still names the file, the file
+# consent, plan gaps, explorers, warnings and flakes, issue comments) live in files loaded only when they apply. For each: the SKILL.md trigger still names the file, the file
 # exists, and it still holds the guard text word for word. Mutation cases prove each kind of check fires.
 # No npm packages. Exit 0 = all cases pass, 1 = any fail.
 set -u
@@ -71,9 +71,27 @@ deliver_spike() { path_ok "$1" deliver 'a spike is never reviewed and never gets
 auto_consent() { path_ok "$1" deliver 'which discloses the unattended chain before' skills/deliver/references/auto-consent.md \
   'this banner makes that approval informed consent.' \
   '> I will HALT and hand back if:'; }
+planning_gaps() { path_ok "$1" implement 'the scout returned no areas' skills/implement/references/planning-gaps.md \
+  '🛑 Hard stop — scope scout returned no areas' \
+  'do NOT plan with empty scope' \
+  'HARD STOP — present the gate block below' \
+  'do NOT proceed past this gate until the user responds'; }
+planning_explorers() { path_ok "$1" implement 'the scout found shared infrastructure' skills/implement/references/planning-explorers.md \
+  'for name in the Explorers column for this size:' \
+  'explorer_aspect = EXPLORER_ASPECTS[name]' \
+  'treat as unconfirmed; do NOT plan on them as facts'; }
+warnings_and_flakes() { path_ok "$1" implement 'when a pre-commit build or lint warns' skills/implement/references/warnings-and-flakes.md \
+  'new_warnings must be ZERO' \
+  're-run the test 3 times in isolation' \
+  'do NOT silently retry-until-pass'; }
+publish_issue() { path_ok "$1" review 'run Steps 3.5 and 3.6' skills/review/references/publish-issue.md \
+  'prior_same = [r for r in session.rounds_now[:-1] if same_code(r.reviewed_sha, session.head_sha)]' \
+  'skip Step 3.5                 # this code was already handled in an earlier round' \
+  'if session.ticket_type != "Bug" OR session.ticket_key is null OR not session.review_committed:'; }
 
 PATHS="gate2_prerequisite gate2_ci pr_verdict review_override deliver_override pr_metadata pr_checkout review_stash \
-review_stash_last implement_stash implement_spike deliver_spike auto_consent"
+review_stash_last implement_stash implement_spike deliver_spike auto_consent \
+planning_gaps planning_explorers warnings_and_flakes publish_issue"
 for p in $PATHS; do
   out="$("$p" "$PLUGIN")"
   # shellcheck disable=SC2001
@@ -96,6 +114,9 @@ seed; drop $R/publish-pr.md 'if session.ci_hold';                 fires "approva
 seed; drop $R/checkout.md 'unsafe to pass to a shell; STOP';      fires "unsafe branch name accepted" pr_metadata 'guard text missing'
 seed; drop $R/checkout.md 'kept — {here} has uncommitted';        fires "stash popped over uncommitted changes" review_stash 'guard text missing'
 seed; sed -i.bak 's/deliver\/references\/spike\.md/deliver\/references\/gone.md/' "$P/skills/deliver/SKILL.md"; fires "spike trigger names another file" deliver_spike 'does not name'
+seed; rm "$P/skills/implement/references/planning-gaps.md";       fires "plan-gap file removed" planning_gaps 'file missing'
+seed; drop skills/implement/references/warnings-and-flakes.md 'retry-until-pass'; fires "flake gate dropped" warnings_and_flakes 'guard text missing'
+seed; drop skills/review/references/publish-issue.md 'prior_same = ';             fires "once-per-code dedupe dropped" publish_issue 'guard text missing'
 
 echo "$total checks, $fails failed"
 [ "$fails" -eq 0 ]
