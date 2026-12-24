@@ -9,6 +9,13 @@ from the `changelog.d/` fragments: the heading is the marketplace version, and
 **Plugins** lists the plugin versions it bumped. Unreleased work lives in
 `changelog.d/`; never edit this file by hand.
 
+## [1.36.3] — 2026-12-24
+
+**Plugins:** sdlc 1.7.4
+
+### Changed
+- **sdlc** `implement`, `review`, `deliver` and `pull-request` load less: repeated output rules and summary templates are gone, and rare paths (pull request checkout, Gate 2 rounds, overrides, spikes, unattended consent) load only when they apply. A review reads about 30% less instruction text. `implement` presents one recommended plan and no longer spawns architect agents. Approval gates, merge guards and record formats are unchanged (`sdlc`).
+
 ## [1.36.2] — 2026-12-24
 
 **Plugins:** disk-janitor 0.2.0
