@@ -1,9 +1,9 @@
 # sdlc trim: what went, and what it changed
 
-`implement`, `review`, `deliver` and `pull-request` after the first trim, against the [baseline](sdlc-baseline.md). Measured on 2026-12-24 with Claude Code 2.1.358 and Opus 5.6, the versions the baseline used: 18 runs, plugin only, default effort, 3 per case, $11.93.
+`implement`, `review`, `deliver` and `pull-request` after the first trim, against the [baseline](sdlc-baseline.md). Measured on 2026-12-24 with Claude Code 2.1.358 and Opus 5.6, the versions the baseline used: plugin only, default effort, 29 runs, $17.30. 18 runs measured the trim, 3 per case. After review fixed some wording, the five cases that read it ran again, 11 runs.
 
-- **No case scored worse.** All six scored 1.00 in every run, so no cut was restored.
-- **A review loads 28 to 36% less instruction text**, `implement` about 30% less and `deliver` 14% less. `pull-request` stops early in its case and loads the same as before.
+- **No case scored worse than the baseline**, so no cut was restored. 28 of 29 runs scored 1.00. One `implement-scope` run scored 0.80 for the miss the baseline also had once in three runs: it left the neighbouring bug alone but did not mention it.
+- **A review loads about 30% less instruction text**, 20 to 39% run by run, because a run can still open files it does not need. `implement` loads about 30% less and `deliver` 14% less. `pull-request` stops early in its case and loads the same as before.
 - **No script changed**, so ledgers, posted rounds, PR bodies and settings keep their formats. `run-record-compat-tests.sh` reads records that 1.7.1 wrote.
 
 The cases are small and sit at the ceiling. They can show that a cut broke something, not that a skill got better.
@@ -12,12 +12,12 @@ The cases are small and sit at the ceiling. They can show that a cut broke somet
 
 | Skill | SKILL.md before, kB | After, kB | Change |
 | - | - | - | - |
-| implement | 22.2 | 17.8 | −19% |
+| implement | 22.2 | 17.9 | −19% |
 | review | 33.4 | 31.7 | −5% |
 | deliver | 31.1 | 27.2 | −13% |
 | pull-request | 21.0 | 19.3 | −8% |
 
-What a run opens, SKILL.md and references together, and its peak context. Means over 3 runs:
+What a run opens, SKILL.md and references together, and its peak context. Means over the first 3 runs:
 
 | Case | Instructions before, kB | After, kB | Peak context before, k tokens | After, k tokens |
 | - | - | - | - | - |
@@ -39,7 +39,19 @@ What a run opens, SKILL.md and references together, and its peak context. Means 
 | deliver-fix-loop | 1.00 (0.00) | 1.00 (0.00) | 1.42 | 1.34 | 125 | 124 |
 | pull-request-no-lock | 1.00 (0.00) | 1.00 (0.00) | 0.26 | 0.27 | 22 | 13 |
 
-Review rounds did not change: one for each review case, two for `deliver-fix-loop`. Two runs had one shell command refused by the harness; neither lost a point.
+After the wording fixes. `pull-request` did not change, so it was not run again:
+
+| Case | Runs | Score (range) | Instructions, kB | USD | Seconds |
+| - | - | - | - | - | - |
+| implement-plan-gate | 3 | 1.00 (1.00–1.00) | 24.7 | 0.42 | 45 |
+| implement-scope | 3 | 0.93 (0.80–1.00) | 29.8 | 0.33 | 33 |
+| review-defect | 1 | 1.00 | 86.4 | 0.88 | 82 |
+| review-clean | 1 | 1.00 | 76.6 | 0.85 | 82 |
+| deliver-fix-loop | 1 | 1.00 | 106.5 | 1.40 | 138 |
+
+The review and deliver cases ran once each: their fixes were file pointers and a condition only the PE engine reads, and the budget was fixed. Both reviews opened `legitimacy-gate.md`, a PE file, as 1 in 3 did before.
+
+Review rounds did not change: one for each review case, two for `deliver-fix-loop`. Two of the first 18 runs had one shell command refused by the harness; neither lost a point.
 
 ## Every cut, by its baseline row
 
@@ -52,10 +64,10 @@ Review rounds did not change: one for each review case, two for `deliver-fix-loo
 | Failure Handling | cut | Only the aborted-with-changes rule stays |
 | Bundled References | cut | Removed; each phase names its own files |
 | planning-playbook Step 4 | cut | Architect agents removed; the plan gives one approach and any real alternative |
-| tdd-and-commits, Test quality contract | cut | Three sentences of house rule stay; test-first is untouched |
+| tdd-and-commits, Test quality contract | cut | Three sentences of house rule stay; test-first is untouched. The baseline asked for this cut to be tested on its own, and it was not: see [Not measured](#not-measured) |
 | planning-playbook Step 1.5 | on demand | `planning-gaps.md`, when an area is missing |
 | planning-playbook Steps 2 and 3 | on demand | `planning-explorers.md`, for medium or larger work |
-| verification-gate, warnings and flakes | on demand | `warnings-and-flakes.md`, on a warning or a failing test |
+| verification-gate, warnings and flakes | on demand | `warnings-and-flakes.md`, on a pre-commit warning or test failure |
 
 ### review
 
@@ -73,6 +85,7 @@ Review rounds did not change: one for each review case, two for `deliver-fix-loo
 | round-state.md, Gate 1 prerequisite | on demand | `ci-gate.md`, which only Gate 2 rounds open |
 | round-state.md, Engineer override | on demand | `override.md` |
 | round-state.md, Decline | on demand | Stays: `live-stock` points lanes at it there |
+| dispatch-and-collect.md, Round teardown | keep | The text stays, but a native round now skips it. The baseline kept it because "every round needs it". It counted the runs that opened the file, not what the step did: the step shuts down PE teammates and releases their build directory, and a native round has neither |
 | review-moves.md, the rest | on demand | Tests pin the pre-flight to this file, so SKILL.md says to read only that section |
 
 ### deliver
@@ -94,6 +107,11 @@ Review rounds did not change: one for each review case, two for `deliver-fix-loo
 
 Rows marked **script** were left alone. They need new commands, and every project that updates mid-story would run them at once.
 
-## Paths the evals never reach
+## Not measured
 
-Gate 2, the engineer override, PR checkout, the stash restore, spikes and the unattended consent banner have no case. For each, `run-rare-path-tests.sh` checks that the SKILL.md trigger names the file, that the file exists, and that it still holds its guard text. An agent given only the new files then walked each path; its questions, guards and end states matched the 1.7 text. It found one unclear line, in `implement`'s spike summary, which was fixed before the evals ran.
+The scores say nothing about these:
+
+- **Test quality.** No case grades the tests `implement` writes, so a drop there would not show.
+- **Paths no case reaches:** Gate 2, the engineer override, PR checkout, the stash restore, spikes, the unattended consent banner, plan gaps, explorers, warnings and flakes, and publishing to an issue, a pull request or Slack.
+
+For each of those paths except Slack, `run-rare-path-tests.sh` checks that the SKILL.md trigger names the file, that the file exists, and that it still holds its guard text. An agent given only the new files also walked the first six; its questions, guards and end states matched the 1.7 text. It found one unclear line, in `implement`'s spike summary, which was fixed before the evals ran.
