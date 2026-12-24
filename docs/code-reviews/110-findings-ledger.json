@@ -635,6 +635,111 @@
           "verified": false
         }
       ]
+    },
+    {
+      "round": 5,
+      "target": "chore/110-the-sdlc-skills-have-a-repeatable-behaviour-baseline",
+      "gate": "Gate 1",
+      "sha": "2a417ee2579ad935b77280c3ee902812646e0914",
+      "decision": "CONTINUE",
+      "clean": false,
+      "lock_at": 1,
+      "reopen_events": 0,
+      "verified": [
+        "sha256:0f1ecdc1d7702b08f05a8e3b8ad4faed948895a7bc692d7716a7fe0f92d0d9ea",
+        "sha256:f1350101b847bd88b4bda847867d5ceb132072296d3cbdfb592c86ad29fb3d98",
+        "sha256:ed4910cc3b288ed72a000fca3e7ce34b06a52ea3292e0e586ed69af939ce9fb0"
+      ],
+      "findings": [
+        {
+          "fingerprint": "sha256:4c85648ec99cffed09123cc234b14361e8059e9385510789b72f31a223d219d1",
+          "file": "plugins/sdlc/evals/bin/measure.js",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "`measure.js report` prints false repeat numbers for the baseline's own kept results, with no error",
+          "summary_normalized": "measure js report prints false repeat numbers for the baseline s own kept results with no error",
+          "status": "OPEN",
+          "first_seen_round": 5,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:dedcdd0ae4e44540336bfd002d582240d06588a7644a260a530e4d967d3ef812",
+          "file": "docs/evals/sdlc-baseline.md",
+          "category": "docs",
+          "severity": "LOW",
+          "title": "The Method section says the tables come from `measure.js report` and names only two things read from elsewhere",
+          "summary_normalized": "the method section says the tables come from measure js report and names only two things read from elsewhere",
+          "status": "OPEN",
+          "first_seen_round": 5,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:e5f1fbb4f701c3d7bb4929579b50a6eb00bd18cf32bbb46b4f40dff57316049b",
+          "file": "plugins/sdlc/evals/bin/test/run-shim-tests.sh",
+          "category": "docs",
+          "severity": "LOW",
+          "title": "The test file's header still says the shims must log 'what a check was given and how it ended'",
+          "summary_normalized": "the test file s header still says the shims must log what a check was given and how it ended",
+          "status": "OPEN",
+          "first_seen_round": 5,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:0f1ecdc1d7702b08f05a8e3b8ad4faed948895a7bc692d7716a7fe0f92d0d9ea",
+          "file": "plugins/sdlc/evals/lib/node-shim.js",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "A real repeat of the whole test suite is missed when the first run named the suite's files or folder",
+          "summary_normalized": "a real repeat of the whole test suite is missed when the first run named the suite s files or folder",
+          "status": "RESOLVED",
+          "first_seen_round": 4,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:f1350101b847bd88b4bda847867d5ceb132072296d3cbdfb592c86ad29fb3d98",
+          "file": "plugins/sdlc/evals/bin/measure.js",
+          "category": "correctness",
+          "severity": "LOW",
+          "title": "Two different plugin script calls can be counted as a repeat when the log could not read their arguments",
+          "summary_normalized": "two different plugin script calls can be counted as a repeat when the log could not read their arguments",
+          "status": "RESOLVED",
+          "first_seen_round": 4,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:ed4910cc3b288ed72a000fca3e7ce34b06a52ea3292e0e586ed69af939ce9fb0",
+          "file": "plugins/sdlc/evals/bin/measure.js",
+          "category": "error-handling",
+          "severity": "LOW",
+          "title": "A plugin script killed by a signal is now counted as having answered, so the retry after it shows as a wasted repeat",
+          "summary_normalized": "a plugin script killed by a signal is now counted as having answered so the retry after it shows as a wasted repeat",
+          "status": "RESOLVED",
+          "first_seen_round": 4,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:9e42b29ada79599b3d8acb43fb81fe4eeb4a35bbcb2def6494f36b9af4e3537e",
+          "file": "(acceptance-criteria)",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "Unmet acceptance criterion #7",
+          "summary_normalized": "unmet acceptance criterion 7",
+          "status": "RESOLVED",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": false
+        }
+      ]
     }
   ],
   "counters": {
