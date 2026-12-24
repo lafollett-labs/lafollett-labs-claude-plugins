@@ -62,10 +62,104 @@
           "self_inflicted": false
         }
       ]
+    },
+    {
+      "round": 2,
+      "target": "chore/113-the-herd-skill-loads-its-detail-on-demand",
+      "gate": "Gate 1",
+      "sha": "c0f6f6ff7a5767fd4d0defba9df1680a272dadbc",
+      "decision": "LOCKED",
+      "clean": true,
+      "lock_at": 1,
+      "reopen_events": 0,
+      "verified": [
+        "sha256:a8cf60e0ace83d3691a15eb1c939b15b96e793b61281408d51b6f44600b46999",
+        "sha256:b534a9556b8b2e605cf79f6d7c01324aa8bd8abace7c452c7589c85cbbf3c657",
+        "sha256:0f29b721b5dd999c1d6862bd0af1ccf9beadd17b1b1da79a151ede0490e16ae0",
+        "sha256:80dc3a9cc881c4ae78ef6347adb45f87d6e3ee1716b64b2fe978572e5cd6ab48"
+      ],
+      "findings": [
+        {
+          "fingerprint": "sha256:16d4e5b6717cbc69f987a0cee170899afdb68458aad0df8d90f0377d105b9f6e",
+          "file": "plugins/live-stock/bin/test/fixtures/run-file-0.6.1.md",
+          "category": "test-coverage",
+          "severity": "LOW",
+          "title": "Row #60 of the 0.6.1 run file still holds a state herd's procedures cannot produce, although this round set out to make the fixture consi…",
+          "summary_normalized": "row 60 of the 0 6 1 run file still holds a state herd s procedures cannot produce although this round set out to make the fixture consi",
+          "status": "OPEN",
+          "first_seen_round": 2,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:2e16ba3a6aed97f6b072eec42a39d0bfc2cd611d57a512ae4fd07c6c708ee397",
+          "file": "docs/evals/herd-routing-events.json",
+          "category": "docs",
+          "severity": "LOW",
+          "title": "Someone repeating event R01 cannot find its run file from the published events",
+          "summary_normalized": "someone repeating event r01 cannot find its run file from the published events",
+          "status": "OPEN",
+          "first_seen_round": 2,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:a8cf60e0ace83d3691a15eb1c939b15b96e793b61281408d51b6f44600b46999",
+          "file": "plugins/live-stock/skills/herd/SKILL.md",
+          "category": "maintainability",
+          "severity": "LOW",
+          "title": "The late-answer path for a parked not-converging row starts too far down the procedure",
+          "summary_normalized": "the late answer path for a parked not converging row starts too far down the procedure",
+          "status": "RESOLVED",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:b534a9556b8b2e605cf79f6d7c01324aa8bd8abace7c452c7589c85cbbf3c657",
+          "file": "plugins/live-stock/bin/test/fixtures/run-file-0.6.1.md",
+          "category": "test-coverage",
+          "severity": "LOW",
+          "title": "Two rows of the synthetic 0.6.1 run file hold states herd's procedures do not leave behind",
+          "summary_normalized": "two rows of the synthetic 0 6 1 run file hold states herd s procedures do not leave behind",
+          "status": "RESOLVED",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:0f29b721b5dd999c1d6862bd0af1ccf9beadd17b1b1da79a151ede0490e16ae0",
+          "file": "docs/evals/herd-trim.md",
+          "category": "docs",
+          "severity": "LOW",
+          "title": "The runs that back the on-demand loading claim cannot be repeated from the report",
+          "summary_normalized": "the runs that back the on demand loading claim cannot be repeated from the report",
+          "status": "RESOLVED",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:80dc3a9cc881c4ae78ef6347adb45f87d6e3ee1716b64b2fe978572e5cd6ab48",
+          "file": "docs/evals/herd-routing-events.json",
+          "category": "docs",
+          "severity": "LOW",
+          "title": "The adopt events use a field name the script does not return",
+          "summary_normalized": "the adopt events use a field name the script does not return",
+          "status": "RESOLVED",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        }
+      ]
     }
   ],
   "counters": {
-    "consecutive_clean_rounds": 1,
+    "consecutive_clean_rounds": 2,
     "reopen_events": 0
   }
 }
