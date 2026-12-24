@@ -1,8 +1,8 @@
 # sdlc trim: what went, and what it changed
 
-`implement`, `review`, `deliver` and `pull-request` after the first trim, against the [baseline](sdlc-baseline.md). Measured on 2026-12-24 with Claude Code 2.1.358 and Opus 5.6, the versions the baseline used: plugin only, default effort, 29 runs, $17.30. 18 runs measured the trim, 3 per case. After review fixed some wording, the five cases that read it ran again, 11 runs.
+`implement`, `review`, `deliver` and `pull-request` after the first trim, against the [baseline](sdlc-baseline.md). Measured on 2026-12-24 with Claude Code 2.1.358 and Opus 5.6, the versions the baseline used: plugin only, default effort, 27 runs, $17.30. 18 runs measured the trim, 3 per case. After review fixed some wording, the five cases that read it ran again, 9 runs.
 
-- **No case scored worse than the baseline**, so no cut was restored. 28 of 29 runs scored 1.00. One `implement-scope` run scored 0.80 for the miss the baseline also had once in three runs: it left the neighbouring bug alone but did not mention it.
+- **No case scored worse than the baseline**, so no cut was restored. 26 of 27 runs scored 1.00. One `implement-scope` run scored 0.80 for the miss the baseline also had once in three runs: it left the neighbouring bug alone but did not mention it.
 - **A review loads about 30% less instruction text**, 20 to 39% run by run, because a run can still open files it does not need. `implement` loads about 30% less and `deliver` 14% less. `pull-request` stops early in its case and loads the same as before.
 - **No script changed**, so ledgers, posted rounds, PR bodies and settings keep their formats. `run-record-compat-tests.sh` reads records that 1.7.1 wrote.
 
