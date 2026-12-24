@@ -1,0 +1,227 @@
+{
+  "schema_version": 1,
+  "target": "feat/108-see-what-is-using-the-drive-and-what-is-safe-to-reclaim",
+  "rounds": [
+    {
+      "round": 1,
+      "target": "feat/108-see-what-is-using-the-drive-and-what-is-safe-to-reclaim",
+      "gate": "Gate 1",
+      "sha": "6b5930bf17b461bfc714f863dfc49d23a59f5ca0",
+      "decision": "CONTINUE",
+      "clean": false,
+      "lock_at": 1,
+      "reopen_events": 0,
+      "verified": [],
+      "findings": [
+        {
+          "fingerprint": "sha256:154662821c48528de21f12cabed8a3df67876665b231c8976818fbfcc784f3b7",
+          "file": "plugins/disk-janitor/skills/disk-janitor/scripts/disk_janitor.py",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "A worktree kept under a hidden home folder is listed twice, and its build output is counted twice in 'free after reclaiming'",
+          "summary_normalized": "a worktree kept under a hidden home folder is listed twice and its build output is counted twice in free after reclaiming",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:55cb2ae24d15652d8672f1722a37a888b67d90f96a71a2d9e64c750556457ffe",
+          "file": "plugins/disk-janitor/skills/disk-janitor/scripts/disk_janitor.py",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "node_modules that a live worktree links to is marked rebuildable when the walk runs out of time before reaching that worktree",
+          "summary_normalized": "node modules that a live worktree links to is marked rebuildable when the walk runs out of time before reaching that worktree",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:3f05a032dc156f1c5fdd2acd6e1b0a2c2691ea256833cf4d2ecd68bf4a6a862c",
+          "file": "plugins/disk-janitor/skills/disk-janitor/scripts/disk_janitor.py",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "One stale worktree folder makes a locked worktree look idle and its build output rebuildable",
+          "summary_normalized": "one stale worktree folder makes a locked worktree look idle and its build output rebuildable",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:c5cf1970742776e7329f4029aa103acd5af25e0df646f8949e0f36e744d16b62",
+          "file": "plugins/disk-janitor/skills/disk-janitor/scripts/disk_janitor.py",
+          "category": "performance",
+          "severity": "HIGH",
+          "title": "On a large home folder, games, model stores and VM disks drop out of the ranked list, and package caches read 'at least 0B'",
+          "summary_normalized": "on a large home folder games model stores and vm disks drop out of the ranked list and package caches read at least 0b",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:2280be25b8b7c097d70b2384c34ffea709bca44eee5bb6531d6976d8240cca31",
+          "file": "plugins/disk-janitor/skills/disk-janitor/scripts/disk_janitor.py",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "Untracked work is not seen when the user's git config sets `status.showUntrackedFiles=no`, so the project's build output is marked rebuil…",
+          "summary_normalized": "untracked work is not seen when the user s git config sets status showuntrackedfiles no so the project s build output is marked rebuil",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:bce7d0bcd09c18f09735333aa93a4ab2972374434aab149af8826556ab04b1f2",
+          "file": "plugins/disk-janitor/skills/disk-janitor/scripts/disk_janitor.py",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "On git older than 2.36 every repository is reported as 'worktrees not listed', and locked worktrees are treated as idle",
+          "summary_normalized": "on git older than 2 36 every repository is reported as worktrees not listed and locked worktrees are treated as idle",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:a789c85d4dacaebee9a6d0a0d88624c7a93a686f8c4482d9f5dc4952513458f8",
+          "file": "plugins/disk-janitor/skills/disk-janitor/scripts/disk_janitor.py",
+          "category": "error-handling",
+          "severity": "HIGH",
+          "title": "The text report crashes after the full scan if any listed or skipped path is not valid UTF-8",
+          "summary_normalized": "the text report crashes after the full scan if any listed or skipped path is not valid utf 8",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:7fb184c6edb215afc59b991a8a206632547d4e60c8f007b52a8df2884163da85",
+          "file": "plugins/disk-janitor/skills/disk-janitor/scripts/disk_janitor.py",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "Large files in ~/Library are never listed, yet the report says ~/Library 'was checked only for known caches and large items'",
+          "summary_normalized": "large files in library are never listed yet the report says library was checked only for known caches and large items",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:fddf37823c8a293db7cac867033516608244d2f7e7a256411a42860d3f5d846a",
+          "file": "plugins/disk-janitor/skills/disk-janitor/scripts/disk_janitor.py",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "A package cache is marked rebuildable while its tool is running under a versioned name such as `pip3.11`",
+          "summary_normalized": "a package cache is marked rebuildable while its tool is running under a versioned name such as pip3 11",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:6c3d42aca810cb5e84a0b2c689eb1563c5d6b04fcd1d448be9113cdca6cdd3f7",
+          "file": "plugins/disk-janitor/skills/disk-janitor/scripts/disk_janitor.py",
+          "category": "correctness",
+          "severity": "LOW",
+          "title": "Caches are marked in use because a tool's name appears as a word somewhere in an unrelated command line",
+          "summary_normalized": "caches are marked in use because a tool s name appears as a word somewhere in an unrelated command line",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:49f2a1090081995f8efa0fcf353f5db2b9e847b1bfc5a863d3cd32db15b4d0c9",
+          "file": "plugins/disk-janitor/skills/disk-janitor/scripts/disk_janitor.py",
+          "category": "correctness",
+          "severity": "LOW",
+          "title": "The main checkout's build output is marked in use when the only live session is in a worktree nested inside it",
+          "summary_normalized": "the main checkout s build output is marked in use when the only live session is in a worktree nested inside it",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:bc95305ebab8c22acf5c4e8e93e38985728bc0e00bded34c665430857266d09f",
+          "file": "plugins/disk-janitor/skills/disk-janitor/scripts/disk_janitor.py",
+          "category": "correctness",
+          "severity": "LOW",
+          "title": "A library's node_modules is marked rebuildable while a live project uses it through `npm link`",
+          "summary_normalized": "a library s node modules is marked rebuildable while a live project uses it through npm link",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:92ae6a9c409bffee5e78f027645c57aaa31510846e0e30ba85f62807db6091a5",
+          "file": "plugins/disk-janitor/skills/disk-janitor/scripts/disk_janitor.py",
+          "category": "correctness",
+          "severity": "LOW",
+          "title": "Build output that git does not confirm disappears from the report without a word when it sits in a main checkout",
+          "summary_normalized": "build output that git does not confirm disappears from the report without a word when it sits in a main checkout",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:4e791e13f81c9727bceadc7cf09f0ad24b40b0d2cd9d2bf3b2172f48d34880f4",
+          "file": "plugins/disk-janitor/skills/disk-janitor/scripts/disk_janitor.py",
+          "category": "correctness",
+          "severity": "LOW",
+          "title": "A worktree on another volume is listed among this drive's items, and each of its subfolders gets its own 'on another volume' line",
+          "summary_normalized": "a worktree on another volume is listed among this drive s items and each of its subfolders gets its own on another volume line",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:f1834a910ac0fbf91ebed4b0465ca9f38bb293136cfb16fd168a6b51cd0bd74a",
+          "file": "plugins/disk-janitor/skills/disk-janitor/scripts/disk_janitor.py",
+          "category": "maintainability",
+          "severity": "LOW",
+          "title": "The 'in use' reason shows a wrong program name for apps whose path contains a space",
+          "summary_normalized": "the in use reason shows a wrong program name for apps whose path contains a space",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:228fa52fca968fe19e5e8ae4b4d0c7cc1c4b31698d2ac94b1a019b4f2f0a2836",
+          "file": "plugins/disk-janitor/skills/disk-janitor/scripts/disk_janitor.py",
+          "category": "docs",
+          "severity": "LOW",
+          "title": "The README says a folder counts as build output only when 'the project's `.gitignore` covers it', but a `.gitignore` inside the output fo…",
+          "summary_normalized": "the readme says a folder counts as build output only when the project s gitignore covers it but a gitignore inside the output fo",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:62317b20baf81cdcac9af333dfd0ee9dece7cadb26972bef9633b29c7d68f87b",
+          "file": "(acceptance-criteria)",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "Unmet acceptance criterion #1",
+          "summary_normalized": "unmet acceptance criterion 1",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        }
+      ]
+    }
+  ],
+  "counters": {
+    "consecutive_clean_rounds": 0,
+    "reopen_events": 0
+  }
+}
