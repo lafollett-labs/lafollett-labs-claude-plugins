@@ -46,6 +46,9 @@ class HomeCase(unittest.TestCase):
                if not k.startswith("GIT_") and k not in dj.ENV_OVERRIDES}
         env.update(HOME=str(self.home), GIT_CONFIG_GLOBAL="/dev/null",
                    GIT_CONFIG_SYSTEM="/dev/null",
+                   # Else a commit leaves maintenance running that adds and drops a lock.
+                   GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="maintenance.auto",
+                   GIT_CONFIG_VALUE_0="false",
                    GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.com",
                    GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.com")
         self.patch(mock.patch.dict(os.environ, env, clear=True))
@@ -647,22 +650,29 @@ class TestWhatAProcessRuns(HomeCase):
         os.symlink(self.home / "app", link)
         for argv in (["node", f"{app}/run.js"], [f"{app}/.venv/bin/python", "-m", "x"],
                      ["java", "-cp", f"/lib/a.jar:{app}/classes", "Main"],
-                     ["npm", f"--prefix={app}", "start"], ["node", "../home/app/run.js"],
-                     ["node", f"{link}/run.js"], ["node", "--require", f"{app}/a.js", "/x.js"]):
-            cwd = str(self.home.parent / "x")
+                     ["npm", f"--prefix={app}", "start"], ["node", "./app/run.js"],
+                     ["node", f"{link}/run.js"], ["node", "--require", f"{app}/a.js", "/x.js"],
+                     ["node", "app"], ["npm", "--prefix=app", "start"],
+                     ["node", f"{app}/server.js", "--reclaim", "/x"]):
+            cwd = str(self.home)
             with self.subTest(argv=argv):
                 self.assertIn("(pid 9)", dj.Activity([dj.Proc(9, "p", argv, cwd)]).inside(app) or "")
-        for argv in (["claude", "--add-dir", str(self.home)], ["node", f"{app}2/run.js"], ["x", ""]):
+        for argv in (["claude", "--add-dir", str(self.home)], ["node", f"{app}2/run.js"], ["x", ""],
+                     ["uv", "run", "disk_janitor.py", "--reclaim", f"{app}/target"],
+                     ["uv", "run", "disk_janitor.py", f"--reclaim={app}/target"],
+                     ["sh", "-c", f"p={app}/target; python3 disk_janitor.py --reclaim $p"]):
             with self.subTest(argv=argv):
                 self.assertIsNone(dj.Activity([dj.Proc(9, "p", argv, "/")]).inside(app))
 
-    def test_the_programs_that_launched_this_run_do_not_count(self) -> None:
-        code = (f"import sys, os; sys.path.insert(0, {str(SCRIPTS)!r}); import disk_janitor as dj; "
-                "p = {p.pid: p for p in dj.snapshot(20)}[os.getppid()]; "
-                "print(any('/approved' in a for a in p.argv), p.paths)")
-        out = subprocess.run(["/bin/sh", "-c", f'{sys.executable} -B -c "$1"; true', "sh", code,
-                              "/approved/target"], capture_output=True, text=True, cwd="/")
-        self.assertEqual(out.stdout.strip(), "True set()", out.stderr)
+    def test_the_environment_tells_what_a_titled_process_was_started_from(self) -> None:
+        me = os.getpid()
+        env = b"next-server\0\0A=/x\0npm_package_json=/app/package.json\0VIRTUAL_ENV=rel\0"
+        with mock.patch.object(dj, "open_paths", lambda timeout: {me: ("/", []), 9: ("/", [])}), \
+                mock.patch.object(dj, "argv_reader", lambda: lambda pid: (b"next-server", env)), \
+                mock.patch.object(dj, "run_probe", lambda cmd, timeout: b"9 next-server\n"):
+            found = REAL_SNAPSHOT(20)
+        self.assertEqual([p.origins for p in found], [["/app/package.json"]])
+        self.assertIn("(pid 9)", dj.Activity(found).inside("/app"))
 
     def test_a_process_title_is_split_into_words(self) -> None:
         me, title = os.getpid(), "npm install vue pinia"
@@ -671,7 +681,7 @@ class TestWhatAProcessRuns(HomeCase):
             return f"{me} python\n9 {title[:15] if 'comm' in cmd[-1] else title}\n".encode()
         for exact in (b"", title.encode() + b"\0\0\0"):
             with mock.patch.object(dj, "open_paths", lambda timeout: {me: ("/", [])}), \
-                    mock.patch.object(dj, "argv_reader", lambda: lambda pid: exact), \
+                    mock.patch.object(dj, "argv_reader", lambda: lambda pid: (exact, b"")), \
                     mock.patch.object(dj, "run_probe", ps):
                 found = dj.Activity(REAL_SNAPSHOT(20))
             self.assertEqual(found.tool(dj.NPM), "npm is running (pid 9)")
@@ -822,7 +832,7 @@ class ReclaimCase(HomeCase):
 
     def tool(self, name: str, does: str = "") -> None:
         script = self.bin / name
-        script.write_text(f'#!/bin/sh\n{{ printf "%s\\n" "$@"; /usr/bin/env; echo "cwd=$(pwd)"; }} '
+        script.write_text(f'#!/bin/sh\ncase "$1" in *version) exit 0;; esac\n{{ printf "%s\\n" "$@"; /usr/bin/env; echo "cwd=$(pwd)"; }} '
                           f'>> "{self.log}"\n{does}\n')
         script.chmod(0o755)
 
@@ -966,6 +976,12 @@ class TestApprovedItemsAreReclaimed(ReclaimCase):
         self.assertEqual(self.items()[".cache/uv"]["state"], "operator's decision")
         self.assertSkipped(".cache/uv", "uv is not installed")
 
+    def test_a_tool_that_needs_the_operators_home_is_not_offered(self) -> None:
+        """A version manager's stand-in reads there which version to run."""
+        self.write(".npm/_cacache/x", 10)
+        (self.bin / "npm").write_text('#!/bin/sh\n[ -d "$HOME" ] || exit 126\n')
+        self.assertSkipped(".npm/_cacache", "npm is not installed or does not run on its own")
+
     def test_a_tool_with_nothing_to_remove_did_not_fail(self) -> None:
         self.write(".npm/_cacache/blob", 128 * KB)
         done = self.reclaim(".npm/_cacache")[".npm/_cacache"]
@@ -997,6 +1013,24 @@ class TestItemsThatBecameLiveAreSkipped(ReclaimCase):
             seen = [p for p in REAL_SNAPSHOT(20) if p.pid == child.pid]
         self.after_the_search(lambda: self.running.extend(seen))
         self.assertSkipped("app/target", f"was started with a path in here (pid {child.pid})")
+
+    def test_a_module_run_by_a_virtual_environment_from_another_folder(self) -> None:
+        root = self.repo("app", {"pyproject.toml": "x"}, ".venv/\n")
+        # Apple's own Python drops the path it was started with; others may keep it.
+        python = "/usr/bin/python3" if sys.platform == "darwin" else sys.executable
+        subprocess.run([python, "-m", "venv", "--without-pip", str(root / ".venv")], check=True,
+                       env={**os.environ, "PATH": REAL_PATH})
+        self.write("other/sleeper.py", text="import time; time.sleep(60)")
+        self.age()
+        child = subprocess.Popen([str(root / ".venv/bin/python"), "-B", "-m", "sleeper"],
+                                 cwd=self.home / "other")
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        time.sleep(1)
+        with mock.patch.dict(os.environ, PATH=REAL_PATH):
+            seen = [p for p in REAL_SNAPSHOT(20) if p.pid == child.pid]
+        self.after_the_search(lambda: self.running.extend(seen))
+        self.assertSkipped("app/.venv", f"was started with a path in here (pid {child.pid})")
 
     def test_a_session_in_a_project_that_links_to_it(self) -> None:
         lib = self.repo("lib", {"package.json": "{}"}, "node_modules\n")

@@ -26,6 +26,7 @@ import argparse
 import ctypes
 import fcntl
 import fnmatch
+import itertools
 import json
 import os
 import re
@@ -101,6 +102,7 @@ class Clear:
     args: tuple[str, ...]
     env: tuple[tuple[str, str], ...] = ()
     sub: str = ""                               # the tool adds this to the folder itself
+    trial: str = "--version"                    # does nothing, and shows that it runs
 
 
 @dataclass(frozen=True)
@@ -137,14 +139,14 @@ SHELL_CODE, SHELL_VALUE = r"-[a-z]*c", r"[-+][a-zA-Z]*[oO]|--rcfile|--init-file"
 MEDIA = (".Trash", "Pictures", "Music", "Movies")
 
 CLEAR_NPM = Clear(("npm",), ("cache", "clean", "--force", "--cache={}",
-                             "--logs-max=0", "--no-update-notifier"), sub="_cacache")
-CLEAR_GO_MODULES = Clear(("go",), ("clean", "-modcache"), (("GOMODCACHE", "{}"),))
-CLEAR_GO_BUILD = Clear(("go",), ("clean", "-cache"), (("GOCACHE", "{}"),))
+                             "--logs-dir=/dev/null", "--no-update-notifier"), sub="_cacache")
+CLEAR_GO_MODULES = Clear(("go",), ("clean", "-modcache"), (("GOMODCACHE", "{}"),),
+                         trial="version")
+CLEAR_GO_BUILD = Clear(("go",), ("clean", "-cache"), (("GOCACHE", "{}"),), trial="version")
 CLEAR_PIP = Clear(("pip3", "pip"), ("cache", "purge"), (("PIP_CACHE_DIR", "{}"),))
 CLEAR_UV = Clear(("uv",), ("cache", "clean", "--cache-dir={}"))
 # What a tool may see of the environment: where to find it, never what it is set to do.
-SEEN = ("PATH", "LANG", "LC_ALL", "USER", "LOGNAME", "ASDF_DIR", "ASDF_DATA_DIR", "GOROOT",
-        "MISE_DATA_DIR", "PYENV_ROOT", "VOLTA_HOME")
+SEEN = ("PATH", "LANG", "LC_ALL", "USER", "LOGNAME", "GOROOT", "PYENV_ROOT", "VOLTA_HOME")
 
 PLACES = (
     Place("npm cache", ".npm/_cacache", "npm_config_cache", "_cacache", NPM, CLEAR_NPM),
@@ -824,16 +826,18 @@ class Proc:
     argv: list[str]
     cwd: str = ""
     files: list[str] = field(default_factory=list)
-    launched_this: bool = False     # its arguments may name what is being removed
+    origins: list[str] = field(default_factory=list)    # from its environment; see ORIGINS
 
     @cached_property
     def paths(self) -> set[str]:
-        """Every path in its arguments, `--name=/a:/b` included, as given and resolved."""
-        if self.launched_this:
-            return set()
-        given = {os.path.normpath(os.path.join(self.cwd or "/", part))
-                 for arg in self.argv for part in (arg, *re.split("[=:,;]", arg)) if "/" in part}
-        return given | {canonical(path) for path in given if "\0" not in path}
+        """Every path it was started with, `--name=/a:/b` included, as given and resolved."""
+        # What follows `--reclaim` is to be removed: this run, or whatever launched it.
+        args = itertools.takewhile(lambda arg: "--reclaim" not in arg, self.argv)
+        parts = {part for arg in args for part in (arg, *re.split("[=:,;]", arg)) if part}
+        given = {os.path.normpath(os.path.join(self.cwd or "/", part)) for part in parts
+                 if "/" in part or self.cwd and os.path.lexists(os.path.join(self.cwd, part))}
+        given.update(self.origins)
+        return given | {canonical(path) for path in given}
 
     @cached_property
     def programs(self) -> list[str]:
@@ -936,25 +940,32 @@ def open_paths(timeout: float) -> dict[int, tuple[str, list[str]]]:
     return found
 
 
-def argv_reader() -> Callable[[int], bytes]:
-    """Reads a process's arguments apart, which `ps` runs together with spaces."""
+def argv_reader() -> Callable[[int], tuple[bytes, bytes]]:
+    """Reads a process's arguments apart, which `ps` runs together, and its environment."""
     if os.path.isdir("/proc/self/fd"):
-        return lambda pid: Path(f"/proc/{pid}/cmdline").read_bytes()
+        def from_proc(pid: int) -> tuple[bytes, bytes]:
+            args = Path(f"/proc/{pid}/cmdline").read_bytes()
+            try:
+                return args, Path(f"/proc/{pid}/environ").read_bytes()
+            except OSError:         # stricter than cmdline: another user's, or a guarded one
+                return args, b""
+        return from_proc
     try:
         sysctl = ctypes.CDLL(None, use_errno=True).sysctl
     except (AttributeError, OSError):
-        return lambda pid: b""
+        return lambda pid: (b"", b"")
     buf = ctypes.create_string_buffer(os.sysconf("SC_ARG_MAX"))
 
-    def read(pid: int) -> bytes:
+    def read(pid: int) -> tuple[bytes, bytes]:
         size = ctypes.c_size_t(len(buf))
         name = (ctypes.c_int * 3)(1, 49, pid)       # CTL_KERN, KERN_PROCARGS2
         if sysctl(name, 3, buf, ctypes.byref(size), None, ctypes.c_size_t(0)):
-            return b""
+            return b"", b""
         # The count, the program's path, padding, the arguments, the environment.
         raw = ctypes.string_at(buf, size.value)
         rest = raw[4:].partition(b"\0")[2].lstrip(b"\0")
-        return b"\0".join(rest.split(b"\0")[:int.from_bytes(raw[:4], sys.byteorder)])
+        # A title the process gave itself blurs where the environment starts.
+        return b"\0".join(rest.split(b"\0")[:int.from_bytes(raw[:4], sys.byteorder)]), rest
     return read
 
 
@@ -970,24 +981,33 @@ def snapshot(timeout: float) -> list[Proc]:
         rows = (os.fsdecode(line).strip().partition(" ") for line in out.splitlines())
         return {int(pid): value.strip() for pid, _, value in rows}
     # The name has its own column: a path with a space in it cannot be split back out.
-    names, commands, parents = column("comm"), column("command"), column("ppid")
-    launchers, pid = set(), str(os.getpid())
-    while (pid := parents.get(int(pid), "")).isdigit() and int(pid) not in launchers:
-        launchers.add(int(pid))
+    names, commands = column("comm"), column("command")
     if not commands:
         raise ProbeError("ps listed no processes")
     exact = argv_reader()
 
-    def words(pid: int) -> list[str]:
+    def started(pid: int) -> tuple[list[str], list[str]]:
         try:
-            args = [os.fsdecode(a) for a in exact(pid).split(b"\0") if a]
+            args, env = exact(pid)
         except OSError:
-            args = []
+            args = env = b""
+        words = [os.fsdecode(a) for a in args.split(b"\0") if a]
+        origins = [os.fsdecode(v.partition(b"=")[2]) for v in env.split(b"\0")
+                   if v.startswith(ORIGINS)]
         # A title such as `npm install vue` replaces them all with one string.
-        return args if len(args) > 1 else commands.get(pid, "").split()
-    return [Proc(pid, process_name(names.get(pid, "")) or "a process",
-                 words(pid), *paths.get(pid, ("", [])), pid in launchers)
-            for pid in {*commands, *paths} - {os.getpid()}]
+        return words if len(words) > 1 else commands.get(pid, "").split(), origins
+
+    def process(pid: int) -> Proc:
+        words, origins = started(pid)
+        cwd, files = paths.get(pid, ("", []))
+        return Proc(pid, process_name(names.get(pid, "")) or "a process", words, cwd, files,
+                    [o for o in origins if os.path.isabs(o)])
+    return [process(pid) for pid in {*commands, *paths} - {os.getpid()}]
+
+
+# Variables that name what a process was started from. macOS starts a virtual
+# environment's Python as another program, and a title replaces the arguments.
+ORIGINS = (b"__PYVENV_LAUNCHER__=", b"VIRTUAL_ENV=", b"npm_package_json=")
 
 
 class Activity:
@@ -1205,7 +1225,8 @@ def judge(items: list[Item], checkouts: set[Checkout], links, running: Activity,
         elif i.tools and not i.clear:
             i.reason = f"idle; no {i.tools[0]} command is known to clear only this"
         elif i.clear and not installed(i.clear):
-            i.reason = f"{i.clear.programs[0]} is not installed, and only it may clear this"
+            i.reason = (f"{i.clear.programs[0]} is not installed or does not run on its own, "
+                        "and only it may clear this")
         else:
             i.state = REBUILDABLE
             i.reason = "nothing is using it"
@@ -1368,8 +1389,20 @@ def remove(item: Item, home: str, seconds: float) -> tuple[str, str, int]:
     return "removed", "", gone
 
 
+def bare() -> dict[str, str]:
+    """An environment with nothing of the operator's settings, and no home folder."""
+    return {**{k: os.environ[k] for k in SEEN if k in os.environ}, "HOME": os.devnull}
+
+
 def installed(how: Clear) -> str | None:
-    return next(filter(None, map(shutil.which, how.programs)), None)
+    """The tool, if it runs the way `clear` runs it. A version manager's stand-in may not."""
+    for program in filter(None, map(shutil.which, how.programs)):
+        try:
+            run_probe([program, how.trial], 20, env=bare())
+            return program
+        except ProbeError:
+            continue
+    return None
 
 
 def clear(item: Item) -> str:
@@ -1384,8 +1417,7 @@ def clear(item: Item) -> str:
         folder, name = os.path.split(folder)
         if name != item.clear.sub:
             return f"{item.clear.programs[0]} cannot be pointed at this folder"
-    env = {k: os.environ[k] for k in SEEN if k in os.environ}
-    env.update({k: v.replace("{}", folder) for k, v in item.clear.env}, HOME=os.devnull)
+    env = {**bare(), **{k: v.replace("{}", folder) for k, v in item.clear.env}}
     try:
         run_probe([installed(item.clear) or item.clear.programs[0],
                    *(a.replace("{}", folder) for a in item.clear.args)], CLEARING, env=env)
@@ -1464,7 +1496,8 @@ def reclaim_with(home: str, args: argparse.Namespace) -> int:
 
 def main() -> None:
     ap = argparse.ArgumentParser(
-        description="report what is using the drive and what is safe to reclaim")
+        description="report what is using the drive and what is safe to reclaim",
+        allow_abbrev=False)     # `Proc.paths` looks for --reclaim as it is
     ap.add_argument("--seconds", type=float, default=60.0,
                     help="stop after about this long and name what is left (default 60)")
     ap.add_argument("--json", action="store_true", help="machine-readable report")

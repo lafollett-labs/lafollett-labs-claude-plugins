@@ -30,7 +30,7 @@ You: reclaim the first two
            40.2G  operator's decision  game                  ~/Library/…/common/Some Game
            12.3G  in use               Cargo build output    ~/code/lane-7/target (open claude session (pid 4121))
             8.1G  rebuildable          Cargo build output    ~/code/app/target (nothing is using it)
-            2.4G  rebuildable          Homebrew cache        ~/Library/Caches/Homebrew (nothing is using it)
+            2.4G  rebuildable          uv cache              ~/.cache/uv (nothing is using it)
 
 free now               61.0G of 926.4G
 free after reclaiming  up to 71.5G (10.5G rebuildable)
@@ -82,7 +82,8 @@ single files of 1 GiB or more, plus idle worktrees and the Maven repository,
 which can hold artifacts that exist nowhere else. The Homebrew, Cargo, Gradle,
 CocoaPods, Bun, pnpm, Yarn, NuGet and Playwright caches are here too, because no
 command is known to clear only them: `brew cleanup`, for one, also removes old
-versions of what is installed. So is a cache whose tool is not installed. These
+versions of what is installed. So is a cache whose tool is not installed, or runs only
+through a version manager that needs your home folder. These
 never count toward "free after reclaiming".
 
 ## Tips
@@ -115,7 +116,8 @@ on volumes mounted inside it, and in every worktree of its repository, not
 elsewhere on other volumes. A slow volume can keep that search from finishing,
 and then build output stays in use. Outside git, a link counts when work runs
 anywhere in the same top folder of your home. Work can start a second after a
-check. An agent started in a parent folder is pointed out rather than counted as
+check. A server that replaces its own arguments with a title is seen by its
+working folder and open files, not by the path it was started with. An agent started in a parent folder is pointed out rather than counted as
 live.
 
 **macOS may ask for permission** to read other apps' data the first time. Refuse

@@ -55,7 +55,7 @@ running above an item.
 | - | - |
 | `rebuildable` | a tool can make it again, and every liveness check found it idle |
 | `in use` | live work needs it, or a check could not answer; the reason follows |
-| `operator's decision` | personal, or possibly the only copy |
+| `operator's decision` | personal, possibly the only copy, or a cache no command clears alone |
 
 ## Reclaim what the user approves
 
