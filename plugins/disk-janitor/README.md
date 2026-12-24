@@ -45,7 +45,8 @@ free after reclaiming  up to 71.5G (10.5G rebuildable)
   worktree nested inside it
 - it has uncommitted changes, a merge or rebase under way, or a locked worktree
 - its files changed in the last hour
-- a live project links to it: a shared `node_modules`, or `npm link`
+- a live project links to it, such as a shared `node_modules` or `npm link`, or the
+  search for such links did not finish
 - the tool that owns the cache is running
 - a check failed or ran out of time, or the project is not in git
 
@@ -62,12 +63,13 @@ project's manifest sits beside it, the tool's own files are inside it, a
 it. Recognised today:
 Cargo and Maven `target`, `node_modules`, `.next`, `cdk.out`, `.venv` and .NET
 `obj`. A generic `dist` or `build` is never listed, because those names hold
-source often enough. A folder of 1 GiB or more that fails the test is listed as
-yours to decide.
+source often enough. A folder of 1 GiB or more that has the tool's files but that
+git does not confirm is listed as yours to decide.
 
 **Read the last lines.** A folder it could not read, or did not reach in time, is
 named there and is missing from the totals. Hidden tool folders come last.
-`--seconds 180` gives a full drive longer.
+`--seconds 180` gives a full drive longer. `--root` shortens the list, not the
+search: live work anywhere in your home folder can link to what is in it.
 
 **`~/Library` is only partly covered.** The known caches, games and virtual
 machines in it are measured. Phone backups, mail and other apps' data are not in

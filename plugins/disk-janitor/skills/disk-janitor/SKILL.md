@@ -42,7 +42,7 @@ python3 "$DJ"          # takes about a minute; allow 90 seconds
 
 | Flag | |
 | - | - |
-| `--root <folder>` | report on one folder instead of home and the known places |
+| `--root <folder>` | list one folder only; home is still searched for live work that links to it |
 | `--seconds <n>` | time limit, default 60; what it did not reach is named |
 | `--json` | every field, sizes in bytes |
 

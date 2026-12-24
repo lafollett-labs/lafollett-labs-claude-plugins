@@ -286,31 +286,6 @@ class TestLiveWork(HomeCase):
         self.processes(dj.Proc(74, "claude", ["claude"], str(self.home / "lane")))
         self.assertInUse(self.items()["app/node_modules"], "links to it")
 
-    def test_a_link_from_a_worktree_the_walk_never_reached_still_counts(self) -> None:
-        root = self.repo("app", {"package.json": "{}"}, "node_modules\n")
-        self.write(root / "node_modules/.package-lock.json", text="{}")
-        lane = self.home / ".lanes/lane"
-        self.git(root, "worktree", "add", "-q", str(lane), "-b", "lane")
-        os.symlink(root / "node_modules", lane / "node_modules")
-        self.processes(dj.Proc(78, "claude", ["claude"], str(lane)))
-        real = dj.Walker.run
-
-        def run(walker, jobs, deadline):
-            real(walker, jobs, deadline if any(j.path == str(self.home) for j in jobs) else 0)
-        with mock.patch.object(dj.Walker, "run", run):
-            r = self.report()
-        self.assertIn(str(self.home / ".lanes"), r["unfinished"])
-        item = next(i for i in r["items"] if i["path"].endswith("app/node_modules"))
-        self.assertInUse(item, "links to it")
-
-    def test_packages_of_a_library_a_live_project_links_to_are_in_use(self) -> None:
-        for name in ("app", "lib"):
-            self.repo(name, {"package.json": "{}"}, "node_modules\n")
-            self.write(f"{name}/node_modules/.package-lock.json", text="{}")
-        os.symlink(self.home / "lib", self.home / "app/node_modules/lib")
-        self.processes(dj.Proc(79, "claude", ["claude"], str(self.home / "app")))
-        self.assertInUse(self.items()["lib/node_modules"], "links to it")
-
     def test_a_submodule_is_in_use_while_its_parent_is(self) -> None:
         lib = self.cargo("lib")
         app = self.repo("app", {"README": "x"})
@@ -332,11 +307,15 @@ class TestLiveWork(HomeCase):
     def test_a_tool_is_recognised_under_the_names_it_runs_as(self) -> None:
         self.write(".cache/pip/x", 10)
         self.write(".cache/yarn/x", 10)
+        self.write(".gradle/caches/x", 10)
         for path, name, command in (
             (".cache/pip", "python3.11", "/usr/bin/python3.11 /usr/bin/pip3.11 install x"),
             (".cache/pip", "python3", "python3 -m pip install x"),
             (".cache/pip", "pip", "/home/me/My Tools/pip install x"),
             (".cache/yarn", "node", "node /app/.yarn/releases/yarn-4.1.0.cjs install"),
+            (".cache/yarn", "node", "node --no-warnings -r ./hook.js /x/yarn.js install"),
+            (".gradle/caches", "java", "java -Xmx64m -cp /x/launcher.jar "
+             "org.gradle.launcher.daemon.bootstrap.GradleDaemon 8.5"),
         ):
             with self.subTest(command=command):
                 proc = dj.Proc(80, name, command.split(), "/")
@@ -346,13 +325,96 @@ class TestLiveWork(HomeCase):
     def test_a_tools_name_in_somebody_elses_arguments_does_not_count(self) -> None:
         self.write(".npm/_cacache/blob", 10)
         self.processes(dj.Proc(81, "claude", "claude fix the npm build".split(), "/"),
-                       dj.Proc(82, "zsh", "zsh -c echo npm".split(), "/"))
+                       dj.Proc(82, "zsh", "zsh -c echo npm".split(), "/"),
+                       dj.Proc(83, "node", "node /x/gemini -p fix the npm build".split(), "/"),
+                       dj.Proc(84, "python3", "python3 tool.py --lang npm".split(), "/"))
         self.assertEqual(self.items()[".npm/_cacache"]["state"], "rebuildable")
 
     def test_an_agent_above_the_projects_is_pointed_out(self) -> None:
         self.cargo("work/app")
         self.processes(dj.Proc(77, "claude", ["claude"], str(self.home / "work")))
         self.assertTrue(any("pid 77" in n for n in self.report()["notes"]))
+
+
+class TestLinksFromLiveWork(HomeCase):
+    """Whatever a live project links to is in use, wherever the link is."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.lib = self.node("code/lib")
+
+    def node(self, name: str) -> Path:
+        root = self.repo(name, {"package.json": "{}"}, "node_modules\ndeps\n")
+        self.write(root / "node_modules/.package-lock.json", text="{}")
+        return root
+
+    def link(self, at: Path, to: Path | str) -> None:
+        at.parent.mkdir(parents=True, exist_ok=True)
+        if at.is_dir():
+            shutil.rmtree(at)
+        os.symlink(to, at)
+
+    def lane(self, name: str) -> Path:
+        path = self.home / name
+        self.git(self.lib, "worktree", "add", "-q", str(path), "-b", path.name)
+        return path
+
+    def sources(self):
+        """(what links, the folder live work runs in), each made as it is asked for."""
+        output = self.lib / "node_modules"
+        for name in ("lane", ".lanes/hidden", "../outside"):
+            lane = self.lane(name)
+            self.link(lane / "node_modules", output)
+            yield f"worktree {name}", lane
+        renamed = self.lane("renamed")
+        self.link(renamed / "packages/web/deps", output)
+        yield "a worktree, elsewhere in its tree and under another name", renamed
+        clone = self.repo("clone", {"package.json": "{}"}, "node_modules\n")
+        self.link(clone / "node_modules", output)
+        yield "a separate clone", clone
+        app = self.node("app")
+        self.link(app / "node_modules/lib", self.lib)
+        yield "npm link", app
+        scoped = self.node("scoped")
+        self.link(scoped / "node_modules/@me/lib", self.lib)
+        yield "npm link of a scoped package", scoped
+        mono = self.node("mono")
+        self.link(mono / "packages/web/node_modules/lib", self.lib)
+        yield "a workspace package", mono
+        if (self.home / "CODE").exists():
+            capitals = self.lane("capitals")
+            self.link(capitals / "node_modules", self.home / "CODE/LIB/node_modules")
+            yield "another spelling of the path", capitals
+        # Last: without git, there is no telling that it is idle.
+        self.write("loose/package.json", text="{}")
+        self.link(self.home / "loose/node_modules", output)
+        yield "a folder without git", self.home / "loose"
+
+    def test_every_kind_of_link_counts_in_every_mode(self) -> None:
+        for what, live in self.sources():
+            live = Path(os.path.realpath(live))
+            self.processes(dj.Proc(78, "claude", ["claude"], str(live)))
+            for mode, options in (("home", {}), ("--root", {"root": self.lib})):
+                with self.subTest(what=what, mode=mode):
+                    item = self.items(**options)["code/lib/node_modules"]
+                    self.assertEqual((item["state"], item["reason"]),
+                                     ("in use", f"live work in {live.name} links to it"))
+
+    def test_an_idle_project_linking_to_it_does_not_count(self) -> None:
+        self.link(self.node("app") / "node_modules/lib", self.lib)
+        self.assertEqual(self.items()["code/lib/node_modules"]["state"], "rebuildable")
+
+    def test_an_unfinished_search_counts_as_in_use(self) -> None:
+        (self.home / "work/deep").mkdir(parents=True)
+        real = dj.Walker.run
+        self.patch(mock.patch.object(dj, "GRACE", 0.1))
+        self.patch(mock.patch.object(dj.Walker, "run", lambda walker, jobs, deadline:
+                                     real(walker, jobs, time.monotonic() + 1)))
+        for options in ({}, {"root": self.lib}):
+            with self.subTest(options=options), slow("/work", 3):
+                item = self.items(**options)["code/lib/node_modules"]
+                self.assertEqual((item["state"], item["reason"]),
+                                 ("in use", "could not finish checking what links to it"))
 
 
 class TestUnknownLivenessCountsAsInUse(HomeCase):
@@ -619,7 +681,6 @@ class TestTimeLimit(HomeCase):
 
     def test_a_partly_measured_item_is_in_use_and_reads_at_least(self) -> None:
         root = self.cargo("app", 512 * KB)
-        (self.home / ".hidden").mkdir()
         with slow("app/target/debug", 3), mock.patch.object(dj, "GRACE", 0.1):
             r = self.report(seconds=1.0)
             out = self.run_it(seconds=1.0)
@@ -627,8 +688,7 @@ class TestTimeLimit(HomeCase):
         self.assertFalse(item["complete"])
         self.assertEqual(item["state"], "in use")
         self.assertIn("at least", out)
-        self.assertEqual(r["unfinished"], [str(self.home / ".hidden"),
-                                           str(self.home / "app/target")])
+        self.assertEqual(r["unfinished"], [str(self.home / "app/target")])
 
 
 class TestReadingAFolder(HomeCase):
@@ -702,6 +762,12 @@ class TestCommandLine(HomeCase):
                              env={**os.environ, "PYTHONIOENCODING": "ascii"})
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertIn("target", out.stdout)
+
+    def test_a_process_is_named_as_the_user_knows_it(self) -> None:
+        for comm, name in (("-zsh", "zsh"), ("/Apps/Visual Studio Code.app/Code Helper",
+                                             "Code Helper"),
+                           ("npm exec @scope/tool@latest", "npm exec @scope/tool@latest")):
+            self.assertEqual(dj.process_name(comm), name)
 
     def test_it_runs_as_a_script_and_offers_no_delete_flag(self) -> None:
         self.cargo()
