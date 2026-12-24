@@ -28,7 +28,8 @@ sys.path.insert(0, str(SCRIPTS))
 
 import disk_janitor as dj  # noqa: E402
 
-REAL_SNAPSHOT = dj.snapshot
+REAL_SNAPSHOT, REAL_INSTALLED = dj.snapshot, dj.installed
+REAL_PATH = os.environ["PATH"]
 KB = 1024
 OLD = time.time() - 2 * 86400
 
@@ -49,6 +50,7 @@ class HomeCase(unittest.TestCase):
                    GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.com")
         self.patch(mock.patch.dict(os.environ, env, clear=True))
         self.patch(mock.patch.object(dj, "SYSTEM_PLACES", ()))
+        self.patch(mock.patch.object(dj, "installed", lambda how: how.programs[0]))
         self.processes()
 
     def patch(self, p):
@@ -638,6 +640,30 @@ class TestWhatAProcessRuns(HomeCase):
         self.assertEqual(found.argv[1:], ["-B", str(script), "two words"])
         self.assertIn("yarn", found.programs)
 
+    def test_every_path_in_the_arguments_counts(self) -> None:
+        app = f"{self.home}/app"
+        link = self.home / "bin"
+        self.write("app/run.js", 1)
+        os.symlink(self.home / "app", link)
+        for argv in (["node", f"{app}/run.js"], [f"{app}/.venv/bin/python", "-m", "x"],
+                     ["java", "-cp", f"/lib/a.jar:{app}/classes", "Main"],
+                     ["npm", f"--prefix={app}", "start"], ["node", "../home/app/run.js"],
+                     ["node", f"{link}/run.js"], ["node", "--require", f"{app}/a.js", "/x.js"]):
+            cwd = str(self.home.parent / "x")
+            with self.subTest(argv=argv):
+                self.assertIn("(pid 9)", dj.Activity([dj.Proc(9, "p", argv, cwd)]).inside(app) or "")
+        for argv in (["claude", "--add-dir", str(self.home)], ["node", f"{app}2/run.js"], ["x", ""]):
+            with self.subTest(argv=argv):
+                self.assertIsNone(dj.Activity([dj.Proc(9, "p", argv, "/")]).inside(app))
+
+    def test_the_programs_that_launched_this_run_do_not_count(self) -> None:
+        code = (f"import sys, os; sys.path.insert(0, {str(SCRIPTS)!r}); import disk_janitor as dj; "
+                "p = {p.pid: p for p in dj.snapshot(20)}[os.getppid()]; "
+                "print(any('/approved' in a for a in p.argv), p.paths)")
+        out = subprocess.run(["/bin/sh", "-c", f'{sys.executable} -B -c "$1"; true', "sh", code,
+                              "/approved/target"], capture_output=True, text=True, cwd="/")
+        self.assertEqual(out.stdout.strip(), "True set()", out.stderr)
+
     def test_a_process_title_is_split_into_words(self) -> None:
         me, title = os.getpid(), "npm install vue pinia"
 
@@ -791,10 +817,13 @@ class ReclaimCase(HomeCase):
         self.log = self.home.parent / "log"
         os.symlink(shutil.which("git"), self.bin / "git")
         self.patch(mock.patch.dict(os.environ, PATH=str(self.bin)))
+        self.patch(mock.patch.object(dj, "installed", REAL_INSTALLED))
+        self.tool("npm")
 
     def tool(self, name: str, does: str = "") -> None:
         script = self.bin / name
-        script.write_text(f'#!/bin/sh\n{{ echo "$0 $*"; /usr/bin/env; }} >> "{self.log}"\n{does}\n')
+        script.write_text(f'#!/bin/sh\n{{ printf "%s\\n" "$@"; /usr/bin/env; echo "cwd=$(pwd)"; }} '
+                          f'>> "{self.log}"\n{does}\n')
         script.chmod(0o755)
 
     def reclaim(self, *paths: str | Path, **kw) -> dict[str, dict]:
@@ -887,7 +916,11 @@ class TestApprovedItemsAreReclaimed(ReclaimCase):
         self.assertEqual(done["outcome"], "removed", done)
         self.assertEqual(done["freed_bytes"], 128 * KB)
 
-    def test_every_tool_is_pointed_at_the_approved_folder(self) -> None:
+    def test_every_tool_knows_of_the_approved_folder_and_no_other(self) -> None:
+        """Settings, variables and folders of the operator's could each send it elsewhere."""
+        hostile = {name: f"{self.home}/elsewhere" for name in (
+            *dj.ENV_OVERRIDES, "NPM_CONFIG_CACHE", "XDG_CACHE_HOME", "XDG_CONFIG_HOME",
+            "TMPDIR", "GOENV", "GOFLAGS", "PIP_CONFIG_FILE", "UV_CONFIG_FILE", "NODE_OPTIONS")}
         for place in dj.PLACES:
             if not place.clear or sys.platform != "darwin" and place.path.startswith("Library"):
                 continue
@@ -896,11 +929,18 @@ class TestApprovedItemsAreReclaimed(ReclaimCase):
                 folder = str(self.home / place.path)
                 for name in place.clear.programs:
                     self.tool(name, f'/bin/rm -r "{folder}"')
-                done = self.reclaim(place.path)[place.path]
+                with mock.patch.object(dj, "place_paths", lambda p, home, walker:
+                                       [folder] if p is place else []), \
+                        mock.patch.dict(os.environ, hostile):
+                    done = self.reclaim(place.path)[place.path]
                 self.assertEqual(done["outcome"], "removed", done)
-                self.assertRegex(self.log.read_text(),
-                                 f"={folder.removesuffix('/' + place.clear.sub)}(\\s|$)")
+                seen = self.log.read_text()
                 self.log.unlink()
+                self.assertIn("\nHOME=/dev/null\n", seen)
+                self.assertIn("\ncwd=/\n", seen)
+                target = folder.removesuffix("/" + place.clear.sub)
+                self.assertRegex(seen, f"(?m)(^|=){target}$")
+                self.assertNotIn(str(self.home), seen.replace(target, ""))
 
     def test_what_a_tool_keeps_is_reported(self) -> None:
         self.write(".npm/_cacache/old", 128 * KB)
@@ -912,12 +952,25 @@ class TestApprovedItemsAreReclaimed(ReclaimCase):
 
     def test_a_cache_no_command_clears_alone_is_the_operators_decision(self) -> None:
         for path in ("Library/Caches/Homebrew", ".cargo/registry", ".cargo/git", ".gradle/caches",
-                     "Library/Caches/CocoaPods"):
+                     "Library/Caches/CocoaPods", ".yarn/berry/cache", ".cache/yarn",
+                     ".bun/install/cache", ".local/share/pnpm/store", ".nuget/packages",
+                     ".cache/ms-playwright"):
             self.write(f"{path}/x", 10)
             with self.subTest(path=path):
                 self.assertEqual(self.items()[path]["state"], "operator's decision")
                 self.assertSkipped(path, "yours to decide")
         self.assertEqual(self.report()["reclaimable_bytes"], 0)
+
+    def test_a_cache_whose_tool_is_not_installed_is_the_operators_decision(self) -> None:
+        self.write(".cache/uv/x", 10)
+        self.assertEqual(self.items()[".cache/uv"]["state"], "operator's decision")
+        self.assertSkipped(".cache/uv", "uv is not installed")
+
+    def test_a_tool_with_nothing_to_remove_did_not_fail(self) -> None:
+        self.write(".npm/_cacache/blob", 128 * KB)
+        done = self.reclaim(".npm/_cacache")[".npm/_cacache"]
+        self.assertEqual((done["outcome"], done["reason"]),
+                         ("skipped", "npm ran and found nothing it could remove"))
 
 
 class TestItemsThatBecameLiveAreSkipped(ReclaimCase):
@@ -930,6 +983,20 @@ class TestItemsThatBecameLiveAreSkipped(ReclaimCase):
         self.after_the_search(lambda: self.running.append(
             dj.Proc(71, "claude", ["claude"], str(self.home / "lane"))))
         self.assertSkipped("lane/target", "open claude session (pid 71)")
+
+    def test_a_server_started_by_path_from_another_folder(self) -> None:
+        root = self.cargo()
+        script = self.write(root / "server.py", text="import time; time.sleep(60)")
+        self.git(root, "add", "-A")
+        self.git(root, "commit", "-qm", "server")
+        self.age()
+        child = subprocess.Popen([sys.executable, "-B", str(script)], cwd="/")
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        with mock.patch.dict(os.environ, PATH=REAL_PATH):
+            seen = [p for p in REAL_SNAPSHOT(20) if p.pid == child.pid]
+        self.after_the_search(lambda: self.running.extend(seen))
+        self.assertSkipped("app/target", f"was started with a path in here (pid {child.pid})")
 
     def test_a_session_in_a_project_that_links_to_it(self) -> None:
         lib = self.repo("lib", {"package.json": "{}"}, "node_modules\n")
@@ -1104,29 +1171,34 @@ class TestAFailedRemovalIsReported(ReclaimCase):
 
         def fwalk(top, topdown, onerror):
             if "stuck" in top:
-                onerror(PermissionError(13, "Permission denied", "debug"))
                 raise OSError(5, "Input/output error")
             return real(top, topdown=topdown, onerror=onerror)
         with mock.patch.object(dj.os, "fwalk", fwalk):
             done = self.reclaim("stuck/target", "next/target")
         self.assertEqual((done["stuck/target"]["outcome"], done["stuck/target"]["reason"]),
-                         ("failed", "Permission denied: debug"))
+                         ("failed", "Input/output error: ."))
         self.assertEqual(done["next/target"]["outcome"], "removed")
+
+    @unittest.skipIf(os.geteuid() == 0, "root opens everything")
+    def test_only_a_folder_that_stays_is_a_failure(self) -> None:
+        root = self.cargo()
+        (self.home / "private").mkdir(mode=0)
+        os.symlink(self.home / "private", root / "target/ref")
+        self.assertEqual(dj.delete(dj.Item(str(root / "target"), "x")), "")
+        self.build(root)
+        (root / "target/debug").chmod(0)
+        self.assertEqual(dj.delete(dj.Item(str(root / "target"), "x")),
+                         "Permission denied: debug")
 
     def test_a_tool_that_cannot_clear_its_cache(self) -> None:
         blob = self.write(".npm/_cacache/blob", 128 * KB)
-        for does, reason in ((None, "npm is not installed"),
-                             ("echo no such cache >&2; exit 3", "exit 3: no such cache"),
-                             ("", "npm ran but freed nothing")):
-            if does is not None:
-                self.tool("npm", does)
-            with self.subTest(reason=reason):
-                self.cargo(f"next{len(reason)}")
-                done = self.reclaim(".npm/_cacache", f"next{len(reason)}/target")
-                self.assertEqual(done[".npm/_cacache"]["outcome"], "failed")
-                self.assertIn(reason, done[".npm/_cacache"]["reason"])
-                self.assertEqual(done[f"next{len(reason)}/target"]["outcome"], "removed")
-                self.assertTrue(blob.exists())
+        self.tool("npm", "echo no such cache >&2; exit 3")
+        self.cargo("next")
+        done = self.reclaim(".npm/_cacache", "next/target")
+        self.assertEqual(done[".npm/_cacache"]["outcome"], "failed")
+        self.assertIn("exit 3: no such cache", done[".npm/_cacache"]["reason"])
+        self.assertEqual(done["next/target"]["outcome"], "removed")
+        self.assertTrue(blob.exists())
 
 
 class TestBuildOutputNeedsProof(HomeCase):

@@ -63,6 +63,7 @@ running above an item.
 after the report: ask which rebuildable items may go, naming path and size; then stop
 approved = the items the user named after seeing the report    # "clean it up" before a report approves nothing
 if approved is empty: done
+resolve $DJ again with the block above, without its last line    # a new shell has lost it
 python3 "$DJ" --reclaim <each approved path, quoted, as --json gives it>
     # it searches the drive again, then works through the list: run it in the background when long
 report every outcome with its reason, the bytes freed, and free space before and after

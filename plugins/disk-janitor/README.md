@@ -54,8 +54,9 @@ idle is skipped with the reason. A failure is reported and the rest continue.
 
 - **Build output** is deleted. A link inside it is removed, never followed, and
   an item with another volume mounted inside it is skipped.
-- **A package cache** is cleared by its own tool: npm, pnpm, Yarn, Bun, Go, pip,
-  uv, .NET or Playwright. pnpm removes only packages no project uses.
+- **A package cache** is cleared by its own tool: npm, Go, pip or uv. The tool
+  runs without a home folder, so none of your settings can point it at another
+  cache.
 - **Everything else stays**: worktrees, source, and anything marked the
   operator's decision.
 
@@ -65,8 +66,8 @@ idle is skipped with the reason. A failure is reported and the rest continue.
 
 **in use**: at least one of these holds, and the report says which:
 
-- a process is running in the project or has a file open there, including in a
-  worktree nested inside it
+- a process is running in the project, has a file open there or was started with
+  a path in it, including in a worktree nested inside it
 - it has uncommitted changes, a merge or rebase under way, or a locked worktree
 - its files changed in the last hour
 - live work links to it, such as a shared `node_modules` or `npm link`, or the
@@ -78,9 +79,10 @@ idle is skipped with the reason. A failure is reported and the rest continue.
 
 **operator's decision**: games, applications, model stores, virtual machines and
 single files of 1 GiB or more, plus idle worktrees and the Maven repository,
-which can hold artifacts that exist nowhere else. The Homebrew, Cargo, Gradle and
-CocoaPods caches are here too, because no command is known to clear only them:
-`brew cleanup`, for one, also removes old versions of what is installed. These
+which can hold artifacts that exist nowhere else. The Homebrew, Cargo, Gradle,
+CocoaPods, Bun, pnpm, Yarn, NuGet and Playwright caches are here too, because no
+command is known to clear only them: `brew cleanup`, for one, also removes old
+versions of what is installed. So is a cache whose tool is not installed. These
 never count toward "free after reclaiming".
 
 ## Tips

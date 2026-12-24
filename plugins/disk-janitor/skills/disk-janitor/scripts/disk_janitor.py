@@ -34,7 +34,6 @@ import stat
 import struct
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -95,8 +94,8 @@ OUTPUT_NAMES = {o.name for o in OUTPUTS}
 class Clear:
     """A tool's own command for clearing its cache.
 
-    `{}` is the approved folder, less `sub`. It has to win over the tool's own
-    settings, or the command would clear a folder nobody approved.
+    `{}` is the approved folder, less `sub`. It has to win over settings made for
+    the whole machine; the operator's own are out of the tool's sight. See `clear`.
     """
     programs: tuple[str, ...]                   # the first one installed is used
     args: tuple[str, ...]
@@ -112,7 +111,9 @@ class Place:
     env: str = ""                   # variable that moves the tool's folder
     env_sub: str = ""               # the place's path inside that folder
     tools: tuple[str, ...] = ()     # programs that use it; set only for caches
-    clear: Clear | None = None      # none: no command is known to clear only this
+    # None where no command clears only this: `bun pm cache rm` empties other folders
+    # too, and `brew cleanup` removes old versions of what is installed.
+    clear: Clear | None = None
 
 
 # Program names without a version or script ending; see `program`.
@@ -135,31 +136,24 @@ SHELL_CODE, SHELL_VALUE = r"-[a-z]*c", r"[-+][a-zA-Z]*[oO]|--rcfile|--init-file"
 # macOS refuses these to a terminal without permission, and nobody builds in them.
 MEDIA = (".Trash", "Pictures", "Music", "Movies")
 
-CLEAR_NPM = Clear(("npm",), ("cache", "clean", "--force", "--cache={}"), sub="_cacache")
-CLEAR_PNPM = Clear(("pnpm",), ("store", "prune", "--store-dir={}"))
-# Yarn 2 and later would otherwise clear its shared cache instead.
-CLEAR_YARN = Clear(("yarn",), ("cache", "clean", "--all"),
-                   (("YARN_CACHE_FOLDER", "{}"), ("YARN_ENABLE_GLOBAL_CACHE", "false"),
-                    ("YARN_ENABLE_MIRROR", "false")))
-CLEAR_BUN = Clear(("bun",), ("pm", "cache", "rm"), (("BUN_INSTALL_CACHE_DIR", "{}"),))
+CLEAR_NPM = Clear(("npm",), ("cache", "clean", "--force", "--cache={}",
+                             "--logs-max=0", "--no-update-notifier"), sub="_cacache")
 CLEAR_GO_MODULES = Clear(("go",), ("clean", "-modcache"), (("GOMODCACHE", "{}"),))
 CLEAR_GO_BUILD = Clear(("go",), ("clean", "-cache"), (("GOCACHE", "{}"),))
 CLEAR_PIP = Clear(("pip3", "pip"), ("cache", "purge"), (("PIP_CACHE_DIR", "{}"),))
 CLEAR_UV = Clear(("uv",), ("cache", "clean", "--cache-dir={}"))
-CLEAR_NUGET = Clear(("dotnet",), ("nuget", "locals", "global-packages", "--clear"),
-                    (("NUGET_PACKAGES", "{}"),))
-CLEAR_PLAYWRIGHT = Clear(("playwright",), ("uninstall", "--all"),
-                         (("PLAYWRIGHT_BROWSERS_PATH", "{}"),))
+# What a tool may see of the environment: where to find it, never what it is set to do.
+SEEN = ("PATH", "LANG", "LC_ALL", "USER", "LOGNAME", "ASDF_DIR", "ASDF_DATA_DIR", "GOROOT",
+        "MISE_DATA_DIR", "PYENV_ROOT", "VOLTA_HOME")
 
 PLACES = (
     Place("npm cache", ".npm/_cacache", "npm_config_cache", "_cacache", NPM, CLEAR_NPM),
-    Place("pnpm store", "Library/pnpm/store", tools=("pnpm", "pnpx"), clear=CLEAR_PNPM),
-    Place("pnpm store", ".local/share/pnpm/store", tools=("pnpm", "pnpx"), clear=CLEAR_PNPM),
-    Place("Yarn cache", "Library/Caches/Yarn", "YARN_CACHE_FOLDER", tools=YARN,
-          clear=CLEAR_YARN),
-    Place("Yarn cache", ".cache/yarn", tools=YARN, clear=CLEAR_YARN),
-    Place("Yarn cache", ".yarn/berry/cache", tools=YARN, clear=CLEAR_YARN),
-    Place("Bun cache", ".bun/install/cache", tools=("bun", "bunx"), clear=CLEAR_BUN),
+    Place("pnpm store", "Library/pnpm/store", tools=("pnpm", "pnpx")),
+    Place("pnpm store", ".local/share/pnpm/store", tools=("pnpm", "pnpx")),
+    Place("Yarn cache", "Library/Caches/Yarn", "YARN_CACHE_FOLDER", tools=YARN),
+    Place("Yarn cache", ".cache/yarn", tools=YARN),
+    Place("Yarn cache", ".yarn/berry/cache", tools=YARN),
+    Place("Bun cache", ".bun/install/cache", tools=("bun", "bunx")),
     Place("Cargo registry", ".cargo/registry", "CARGO_HOME", "registry", CARGO),
     Place("Cargo git cache", ".cargo/git", "CARGO_HOME", "git", CARGO),
     Place("Go modules", "go/pkg/mod", "GOMODCACHE", tools=GO, clear=CLEAR_GO_MODULES),
@@ -170,17 +164,15 @@ PLACES = (
     Place("pip cache", "Library/Caches/pip", "PIP_CACHE_DIR", tools=("pip",), clear=CLEAR_PIP),
     Place("pip cache", ".cache/pip", tools=("pip",), clear=CLEAR_PIP),
     Place("uv cache", ".cache/uv", "UV_CACHE_DIR", tools=("uv", "uvx"), clear=CLEAR_UV),
-    # `brew cleanup` also removes old versions of what is installed.
     Place("Homebrew cache", "Library/Caches/Homebrew", "HOMEBREW_CACHE",
           tools=("brew",)),
     Place("Gradle cache", ".gradle/caches", "GRADLE_USER_HOME", "caches", GRADLE),
     Place("NuGet packages", ".nuget/packages", "NUGET_PACKAGES",
-          tools=("dotnet", "nuget", "msbuild"), clear=CLEAR_NUGET),
+          tools=("dotnet", "nuget", "msbuild")),
     Place("CocoaPods cache", "Library/Caches/CocoaPods", tools=("pod",)),
     Place("Playwright browsers", "Library/Caches/ms-playwright",
-          "PLAYWRIGHT_BROWSERS_PATH", tools=("playwright",), clear=CLEAR_PLAYWRIGHT),
-    Place("Playwright browsers", ".cache/ms-playwright", tools=("playwright",),
-          clear=CLEAR_PLAYWRIGHT),
+          "PLAYWRIGHT_BROWSERS_PATH", tools=("playwright",)),
+    Place("Playwright browsers", ".cache/ms-playwright", tools=("playwright",)),
     # `mvn install` puts artifacts here that exist nowhere else.
     Place("Maven repository", ".m2/repository"),
     Place("game", "Library/Application Support/Steam/steamapps/common/*"),
@@ -832,6 +824,16 @@ class Proc:
     argv: list[str]
     cwd: str = ""
     files: list[str] = field(default_factory=list)
+    launched_this: bool = False     # its arguments may name what is being removed
+
+    @cached_property
+    def paths(self) -> set[str]:
+        """Every path in its arguments, `--name=/a:/b` included, as given and resolved."""
+        if self.launched_this:
+            return set()
+        given = {os.path.normpath(os.path.join(self.cwd or "/", part))
+                 for arg in self.argv for part in (arg, *re.split("[=:,;]", arg)) if "/" in part}
+        return given | {canonical(path) for path in given if "\0" not in path}
 
     @cached_property
     def programs(self) -> list[str]:
@@ -877,12 +879,12 @@ def process_name(comm: str) -> str:
     return clean(os.path.basename(comm) if comm.startswith("/") else comm.lstrip("-"))
 
 
-def run_probe(cmd: list[str], timeout: float, ok: tuple[int, ...] = (0,), cwd: str = "/",
+def run_probe(cmd: list[str], timeout: float, ok: tuple[int, ...] = (0,),
               env: dict[str, str] | None = None) -> bytes:
     name = os.path.basename(cmd[0])
     try:
         # From /, so the probe itself never looks like work in this folder.
-        r = subprocess.run(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+        r = subprocess.run(cmd, cwd="/", env=env, stdin=subprocess.DEVNULL,
                            capture_output=True, timeout=max(0.1, timeout))
     except subprocess.TimeoutExpired:
         raise ProbeError(f"{name} did not finish in time") from None
@@ -968,7 +970,10 @@ def snapshot(timeout: float) -> list[Proc]:
         rows = (os.fsdecode(line).strip().partition(" ") for line in out.splitlines())
         return {int(pid): value.strip() for pid, _, value in rows}
     # The name has its own column: a path with a space in it cannot be split back out.
-    names, commands = column("comm"), column("command")
+    names, commands, parents = column("comm"), column("command"), column("ppid")
+    launchers, pid = set(), str(os.getpid())
+    while (pid := parents.get(int(pid), "")).isdigit() and int(pid) not in launchers:
+        launchers.add(int(pid))
     if not commands:
         raise ProbeError("ps listed no processes")
     exact = argv_reader()
@@ -981,7 +986,7 @@ def snapshot(timeout: float) -> list[Proc]:
         # A title such as `npm install vue` replaces them all with one string.
         return args if len(args) > 1 else commands.get(pid, "").split()
     return [Proc(pid, process_name(names.get(pid, "")) or "a process",
-                 words(pid), *paths.get(pid, ("", [])))
+                 words(pid), *paths.get(pid, ("", [])), pid in launchers)
             for pid in {*commands, *paths} - {os.getpid()}]
 
 
@@ -999,6 +1004,10 @@ class Activity:
         for p in procs:
             for path in p.files:
                 self._mark(path, f"{p.agent or p.name} has files open here (pid {p.pid})")
+        for p in procs:
+            for path in p.paths:
+                self._mark(path, f"{p.agent or p.name} was started with a path in here "
+                                 f"(pid {p.pid})")
 
     def _mark(self, path: str, why: str) -> None:
         while path not in self.why:
@@ -1195,6 +1204,8 @@ def judge(items: list[Item], checkouts: set[Checkout], links, running: Activity,
             i.reason = "idle; its files may be wanted"
         elif i.tools and not i.clear:
             i.reason = f"idle; no {i.tools[0]} command is known to clear only this"
+        elif i.clear and not installed(i.clear):
+            i.reason = f"{i.clear.programs[0]} is not installed, and only it may clear this"
         else:
             i.state = REBUILDABLE
             i.reason = "nothing is using it"
@@ -1352,29 +1363,33 @@ def remove(item: Item, home: str, seconds: float) -> tuple[str, str, int]:
         return "failed", why, gone
     if item.clear and left.bytes:
         if left.bytes >= item.bytes:
-            return "failed", f"{item.tools[0]} ran but freed nothing", 0
+            return "skipped", f"{item.tools[0]} ran and found nothing it could remove", 0
         return "removed", f"{item.tools[0]} kept {human(left.bytes)}", gone
     return "removed", "", gone
 
 
+def installed(how: Clear) -> str | None:
+    return next(filter(None, map(shutil.which, how.programs)), None)
+
+
 def clear(item: Item) -> str:
-    """Have its tool clear a cache. Returns why it did not, if it did not."""
-    program = next(filter(None, map(shutil.which, item.clear.programs)), None)
-    if not program:
-        return f"{item.clear.programs[0]} is not installed, and only it may clear this"
+    """Have its tool clear a cache. Returns why it did not, if it did not.
+
+    The approved folder is the only one of the operator's the tool is told of. It
+    has no home folder, so no setting can send it elsewhere, and it runs from /:
+    tools read settings from every folder above, and anyone may write in /tmp.
+    """
     folder = item.path
     if item.clear.sub:
         folder, name = os.path.split(folder)
         if name != item.clear.sub:
             return f"{item.clear.programs[0]} cannot be pointed at this folder"
-    env = {**os.environ, **{k: v.replace("{}", folder) for k, v in item.clear.env}}
+    env = {k: os.environ[k] for k in SEEN if k in os.environ}
+    env.update({k: v.replace("{}", folder) for k, v in item.clear.env}, HOME=os.devnull)
     try:
-        # A folder of its own, so no project's settings apply. Bun wants a package.json.
-        with tempfile.TemporaryDirectory() as cwd:
-            Path(cwd, "package.json").write_text("{}")
-            run_probe([program, *(a.replace("{}", folder) for a in item.clear.args)],
-                      CLEARING, cwd=cwd, env=env)
-    except (ProbeError, OSError) as e:
+        run_probe([installed(item.clear) or item.clear.programs[0],
+                   *(a.replace("{}", folder) for a in item.clear.args)], CLEARING, env=env)
+    except ProbeError as e:
         return str(e)
     return ""
 
@@ -1400,9 +1415,10 @@ def delete(item: Item) -> str:
 
 def delete_with(item: Item, failed: list[str], note: Callable[[OSError | str, str], None]) -> None:
     device = os.stat(os.path.dirname(item.path)).st_dev
-    # The error names only the last part of the path.
-    for folder, dirs, files, fd in os.fwalk(item.path, topdown=False, onerror=lambda e: note(
-            e, os.path.join(item.path, os.fsdecode(e.filename or "")))):
+    # Not a failure yet: it also tries what a link leads to, and a link can still go.
+    unopened: dict[str, OSError] = {}
+    for folder, dirs, files, fd in os.fwalk(item.path, topdown=False, onerror=lambda e:
+                                            unopened.update({os.path.basename(e.filename): e})):
         if os.fstat(fd).st_dev != device:
             note("on another volume", folder)
             continue
@@ -1421,7 +1437,7 @@ def delete_with(item: Item, failed: list[str], note: Callable[[OSError | str, st
             except FileNotFoundError:
                 continue
             except OSError as e:
-                note(e, os.path.join(folder, name))
+                note(unopened.get(name, e), os.path.join(folder, name))
     if not failed:
         os.rmdir(item.path)
 
