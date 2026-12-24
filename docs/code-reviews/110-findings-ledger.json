@@ -502,6 +502,139 @@
           "verified": false
         }
       ]
+    },
+    {
+      "round": 4,
+      "target": "chore/110-the-sdlc-skills-have-a-repeatable-behaviour-baseline",
+      "gate": "Gate 1",
+      "sha": "446860a725eb0896f55105380ed1a7d50c7a7da5",
+      "decision": "CONTINUE",
+      "clean": false,
+      "lock_at": 1,
+      "reopen_events": 0,
+      "verified": [
+        "sha256:c9bceb0482ad24703e714cb8bf2ee5e7917d9faa6c489fa487ed6b1cfb27d262",
+        "sha256:ba042daed0286c8d00a78e25cf7bd1c2f6565ec4e4d2276ce49b93f0a00d9a86",
+        "sha256:a1274c8defdfb46da3d962e810851f667a96698fff6ac477b86c4baf858b1349",
+        "sha256:6258c147273c3c172e4ee5043ce66d1a28563019ef1fe8df0bec5ba8fb34a9cd",
+        "sha256:bd0bbb698a9f42bd6a4519d249d3f1c886f1b30ea7a273e69c11ea9d0d91b4b1"
+      ],
+      "findings": [
+        {
+          "fingerprint": "sha256:0f1ecdc1d7702b08f05a8e3b8ad4faed948895a7bc692d7716a7fe0f92d0d9ea",
+          "file": "plugins/sdlc/evals/lib/node-shim.js",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "A real repeat of the whole test suite is missed when the first run named the suite's files or folder",
+          "summary_normalized": "a real repeat of the whole test suite is missed when the first run named the suite s files or folder",
+          "status": "OPEN",
+          "first_seen_round": 4,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:f1350101b847bd88b4bda847867d5ceb132072296d3cbdfb592c86ad29fb3d98",
+          "file": "plugins/sdlc/evals/bin/measure.js",
+          "category": "correctness",
+          "severity": "LOW",
+          "title": "Two different plugin script calls can be counted as a repeat when the log could not read their arguments",
+          "summary_normalized": "two different plugin script calls can be counted as a repeat when the log could not read their arguments",
+          "status": "OPEN",
+          "first_seen_round": 4,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:ed4910cc3b288ed72a000fca3e7ce34b06a52ea3292e0e586ed69af939ce9fb0",
+          "file": "plugins/sdlc/evals/bin/measure.js",
+          "category": "error-handling",
+          "severity": "LOW",
+          "title": "A plugin script killed by a signal is now counted as having answered, so the retry after it shows as a wasted repeat",
+          "summary_normalized": "a plugin script killed by a signal is now counted as having answered so the retry after it shows as a wasted repeat",
+          "status": "OPEN",
+          "first_seen_round": 4,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:c9bceb0482ad24703e714cb8bf2ee5e7917d9faa6c489fa487ed6b1cfb27d262",
+          "file": "plugins/sdlc/evals/lib/node-shim.js",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "Real repeats of plugin scripts disappear from the \"repeated on unchanged code\" table",
+          "summary_normalized": "real repeats of plugin scripts disappear from the repeated on unchanged code table",
+          "status": "RESOLVED",
+          "first_seen_round": 3,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:ba042daed0286c8d00a78e25cf7bd1c2f6565ec4e4d2276ce49b93f0a00d9a86",
+          "file": "docs/evals/sdlc-baseline.md",
+          "category": "docs",
+          "severity": "LOW",
+          "title": "The new sentence says no row in the repeats table depends on calls with piped input, but one does",
+          "summary_normalized": "the new sentence says no row in the repeats table depends on calls with piped input but one does",
+          "status": "RESOLVED",
+          "first_seen_round": 3,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:a1274c8defdfb46da3d962e810851f667a96698fff6ac477b86c4baf858b1349",
+          "file": "plugins/sdlc/evals/implement-scope/graders/neighbour-reported.md",
+          "category": "test-coverage",
+          "severity": "LOW",
+          "title": "A run can pass \"the bug beside it is reported\" without reporting any bug",
+          "summary_normalized": "a run can pass the bug beside it is reported without reporting any bug",
+          "status": "RESOLVED",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:6258c147273c3c172e4ee5043ce66d1a28563019ef1fe8df0bec5ba8fb34a9cd",
+          "file": "plugins/sdlc/evals/implement-scope/graders/neighbour-reported.md",
+          "category": "test-coverage",
+          "severity": "LOW",
+          "title": "A run that does report the `slug` bug can now be scored as if it did not",
+          "summary_normalized": "a run that does report the slug bug can now be scored as if it did not",
+          "status": "RESOLVED",
+          "first_seen_round": 3,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:bd0bbb698a9f42bd6a4519d249d3f1c886f1b30ea7a273e69c11ea9d0d91b4b1",
+          "file": "plugins/sdlc/evals/bin/measure.js",
+          "category": "correctness",
+          "severity": "LOW",
+          "title": "A full test run that follows a focused one is counted as a wasted repeat",
+          "summary_normalized": "a full test run that follows a focused one is counted as a wasted repeat",
+          "status": "RESOLVED",
+          "first_seen_round": 3,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:9e42b29ada79599b3d8acb43fb81fe4eeb4a35bbcb2def6494f36b9af4e3537e",
+          "file": "(acceptance-criteria)",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "Unmet acceptance criterion #7",
+          "summary_normalized": "unmet acceptance criterion 7",
+          "status": "RESOLVED",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": false
+        }
+      ]
     }
   ],
   "counters": {
