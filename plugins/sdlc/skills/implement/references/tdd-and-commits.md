@@ -5,7 +5,7 @@ Loaded by Phase 4 on the Standard path, before the first test is written.
 ## Contents
 
 - TDD discipline
-- Test quality contract
+- Test quality
 - Code comments
 - Commit discipline
 - Scope expansion
@@ -22,47 +22,9 @@ for each behavior in plan:
 NEVER batch tests and implementation in one pass
 ```
 
-## Test quality contract
+## Test quality
 
-```text
-every test must satisfy:
-  proves:    a specific input produces a specific output (or observable side effect)
-  isolates:  test asserts on THIS unit's outputs given controlled inputs
-             it does NOT assert on what dependencies receive, store, or compute internally
-             (e.g., assert on what the service returns when the repository returns a known
-              value — NOT on the SQL the repository emitted)
-  survives:  if implementation is swapped (different code, same behavior) → still passes
-             if behavior breaks → fails
-
-write tests for:
-  - observable outcomes from the consumer's perspective
-  - error conditions and boundary cases
-  - contracts between components (what goes in, what comes out)
-  - story acceptance criteria — each AC should map to one or more tests
-
-do NOT write tests for:
-  - private methods or internal data structures
-  - implementation details that could change without affecting behavior
-  - third-party libraries or frameworks already tested upstream
-  - lower-level library code that is tested at its own layer
-  - "constructor sets the property" / "getter returns the value" style busywork
-  - behavior already proven by a test elsewhere — do not duplicate coverage
-
-self-check before writing each test:
-  state the input → expected output contract in ONE sentence
-  if unable:
-    the test is probably busywork — STOP and reconsider what behavior to prove
-  if the sentence describes internal mechanics instead of consumer-visible behavior:
-    rewrite the test to exercise the contract from the outside
-
-unit vs integration boundary:
-  unit test:        isolates the unit; controls dependency inputs; asserts only on
-                    THIS unit's outputs (per the `isolates` contract above)
-  integration test: deliberately exercises real dependencies across a boundary;
-                    asserts on the consumer-visible outcome of the full path
-  pick the lowest layer that proves the behavior — do NOT write an integration
-    test when a unit test would prove the same contract
-```
+Assert what a consumer of the unit observes, never what its dependencies receive, store or compute; a test must survive a rewrite that keeps the behavior. Pick the lowest layer that proves the behavior, map each story acceptance criterion to at least one test, and write none for a getter, a private method, or behavior another test already proves.
 
 ## Code comments
 

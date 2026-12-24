@@ -17,7 +17,7 @@ Takes a ticket from "read" to working, tested, committed code on a properly name
 1. **Read** — `gh issue view`, or the story file under `docs/epics/`. A story that `sdlc:plan` published is linked to its issue.
 2. **Branch** — `<type>/<42 | LT-02>-<slug>` from the base you pick (`feat/`, `fix/`, `chore/`, …; a spike gets `chore/`). If the ticket already has a branch, it asks whether to resume on it or start over.
 3. **Mark it started** — the issue gets `status:in-progress` and a progress comment naming the branch. A story with no issue skips this.
-4. **Plan** — a scope scout plus explorer and architect agents produce a plan, then **hard-stop for your approval**. With `--incident`, the `plan-reviewer` agent answers this gate instead (see Options).
+4. **Plan** — a scope scout (plus explorer agents on larger work) feeds one plan, then **hard-stop for your approval**. With `--incident`, the `plan-reviewer` agent answers this gate instead (see Options).
 5. **Implement (TDD)** — Red → Green → Refactor, with conventional commits.
 6. **Stop** — hands back once the work is committed.
 

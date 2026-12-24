@@ -168,7 +168,7 @@ prompt contract:
 
 ## Judgment Pass
 
-Consumed by SKILL.md § Pre-dispatch judgment. The mechanical glob/path classifier is the deterministic floor; the judgment pass reads the diff CONTENT and refines routing + tier. These are signal *guidance* for genuine reasoning — not an exhaustive deterministic match. Judgment generalizes beyond the listed rows.
+PE engine only; run by SKILL.md § Pre-dispatch judgment, which owns the tier and `CONTENT_RISK_SIGNALS`. The mechanical glob/path classifier is the deterministic floor; this pass reads the diff CONTENT and refines routing: does a file's content reveal a stack the glob missed? These are signal *guidance* for genuine reasoning — not an exhaustive deterministic match. Judgment generalizes beyond the listed rows.
 
 `CONTENT_STACK_SIGNALS` — stack identity the filename glob can miss; re-route the file to the target PE:
 
@@ -182,18 +182,17 @@ Consumed by SKILL.md § Pre-dispatch judgment. The mechanical glob/path classifi
 | Audio / DSP (outside `audio/`, `dsp/`, `pitch/`, `*worklet*`) | `AudioWorkletProcessor`, `registerProcessor`, `getUserMedia({ audio`, `build_input_stream`/`build_output_stream` | `pe-audio` — a domain PE: add the file to `domain_pes`, keep its stack PE |
 | Server code routed to `pe-vue` by a Stack Map row (not `*.config.*`, `*.spec.*`, `*.test.*`, or Nitro `server/` beside `nuxt.config.*`) | imports `http`, `https`, `net`, `child_process` or `fs` (bare or `node:`), `express`, `fastify`, `koa`, `hono`, `@nestjs/*`, `pg`, `mysql2`, `prisma`, `mongoose`, `knex`, `drizzle-orm`, `typeorm`, `sequelize`, `ioredis`, `ws`, or another HTTP server, database or cache driver, or ORM | `pe-general-purpose` — the only move out of a Stack Map row |
 
-`CONTENT_RISK_SIGNALS` — risk carried in VALUES, not the path; floor the tier to STANDARD (mirrors the security-path floor in `bin/scope.js`, but content-detected):
-
 ```text
-secrets/credentials:  {{resolve:ssm:…}} to a secret ARN | SecretString | ValueFrom a secret |
-                      *_SECRET / *_TOKEN / *_KEY / *_PASSWORD env wiring | credential-shaped literals
-iam / authz:          inline Action:/Effect:/Principal: policy statements | role/permission grants |
-                      [Authorize]/auth-middleware/authz-decision logic
-data integrity:       embedded schema/DDL, data migrations, money/financial calculations
+routing_baseline = copy(session.routing); domain_baseline = copy(session.domain_pes)
+
+# ROUTING — additive only
+for file whose content reveals a specialist the glob missed (a file in stack_map_routed only per the CONTENT_STACK_SIGNALS server-code row): session.routing[file] = that specialist; a domain: add it to session.domain_pes[pe].files (kind: domain), routing unchanged
+session.matched_pes = unique((session.routing.values() if session.routing else session.matched_pes) + keys(session.domain_pes))   # Ad-hoc: keep scope.js's pe-general-purpose
+assert every changed_file maps to exactly one stack PE; every glob-matched specialist is still matched; every file in stack_map_routed keeps routing_baseline[file] unless the server-code row moved it; every domain_baseline key and file is still in session.domain_pes; matched_pes non-empty
 ```
 
 Rules:
 
-- **Routing is additive / coverage-preserving** — re-route or ADD a specialist; never drop a glob-matched PE, never remove a file from review. Every changed file stays mapped to exactly one PE. (Merge pseudocode + asserts: SKILL.md § Pre-dispatch judgment.)
+- **Routing is additive / coverage-preserving** — re-route or ADD a specialist; never drop a glob-matched PE, never remove a file from review. Every changed file stays mapped to exactly one PE.
 - **Tier floor is one-directional** — content risk can only raise the tier (or hold it at STANDARD); judgment never lowers a tier below the `security_path`/`content_risk`/`deps_or_schema` floor.
 - **Determinism + rationale** — the mechanical baseline is the recorded reference; any judgment deviation records a one-line rationale (`tier_source`, `routing_rationale`). Given identical inputs, the rationale must explain the deviation.

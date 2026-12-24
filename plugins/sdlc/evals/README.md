@@ -1,6 +1,6 @@
 # sdlc behaviour evals
 
-Six cases score what `implement`, `review`, `deliver` and `pull-request` do at their gates, with and without the plugin; a seventh scores the `pe-governance` agent. They run on `claude plugin eval` against a synthetic project. The baseline the first six produced is in the source repo, in `docs/evals/sdlc-baseline.md`.
+Six cases score what `implement`, `review`, `deliver` and `pull-request` do at their gates, with and without the plugin; a seventh scores the `pe-governance` agent. They run on `claude plugin eval` against a synthetic project. The baseline the first six produced is in the source repo, in `docs/evals/sdlc-baseline.md`; `docs/evals/sdlc-trim.md` has the numbers after the first trim.
 
 | Case | Skill | Passes when |
 | - | - | - |

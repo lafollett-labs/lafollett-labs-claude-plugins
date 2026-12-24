@@ -47,32 +47,9 @@ auto mode (--auto, opt-in, per-invocation):
 
 ## User-Facing Output Conventions
 
-| Marker | Meaning |
-| - | - |
-| 🟡 Waiting on you | paused at an input gate (Phase 0 resume menu, Phase 3 round prompt) |
-| 🛑 Hard stop | Phase 6.5 verification gate; Phase 3 engineer-override pushback |
-| 🤖 Auto-resolved | `--auto` took a deliver-owned gate decision unattended (recorded for audit) |
-| ❌ Error | required step failed (no ticket key; a sub-skill aborted mid-flow) |
-| ⚠️ Warning | advisory; not a pause (implement produced no commits; issue read failed) |
-| ✅ Done | final completion summary (exactly one firing per session) |
+Gate rendering — every input gate is presented by INVOKING the AskUserQuestion tool, never as prose: a stated default/preferred choice is listed FIRST with "(recommended)" appended to its label, and a free-text answer is the user's "Other" reply. If `session.auto` and the gate is an auto-resolvable happy-path gate, skip the tool; resolve per the auto contract; record 🤖.
 
-Gate rendering — every input gate is presented by INVOKING the AskUserQuestion tool, never as prose:
-
-```text
-for each 🟡 / yes-no / choice gate:
-  question = gate name + one-line context (branch, verdict, what just happened)
-  header   = ≤12-char gate label
-  options  = the gate's enumerated choices, each → { label: terse choice, description: trailing clause }
-             a stated default/preferred choice is listed FIRST with "(recommended)" appended to its label
-  free-text answer (rationale, custom value) → the user's "Other" free-text reply
-  the returned selection feeds the existing `match user_response` dispatch UNCHANGED —
-             only the surface changes, never the gate's options, default, or downstream behavior
-
-  if session.auto and the gate is an auto-resolvable happy-path gate:
-    skip the tool; resolve per the auto contract; record 🤖
-```
-
-Invoke AskUserQuestion only when the user must act, one call per decision, in the canonical shape `AskUserQuestion → "{q}"; options:` then one `({tag}) "label"` per line. Sub-skills emit their own gates — never echo them. In `--auto`, each auto-resolved gate prints a 🤖 line; `session.auto_decisions` is the audit record.
+Sub-skills emit their own gates — never echo them. In `--auto`, each auto-resolved gate prints a 🤖 line; `session.auto_decisions` is the audit record.
 
 ---
 
@@ -188,26 +165,7 @@ For Menus A–D, read `${CLAUDE_PLUGIN_ROOT}/skills/deliver/references/resume-me
 
 ## Phase 0.5 — Auto Consent Banner (--auto ONLY, deliver-owned)
 
-Disclosure only (no reply), reached on `session.auto` AND `entry == "fresh"`. The auto stops are implement's plan gate (next phase) and any later Copilot confirm; this banner makes that approval informed consent.
-
-```text
-acs = the ticket's ACs + title + type: `gh issue view {session.issue_number} --json title,body,labels`, or the story file in docs/epics/; [] if unavailable
-run ${CLAUDE_PLUGIN_ROOT}/references/settings.md's load_settings()    # binds session.settings (user file + repo file)
-
-🤖 Auto-resolved — entering auto mode for {session.ticket_key} (fresh run, approved by @{session.engineer})
-print (no reply — the plan approval below is your one decision now):
-> AUTO MODE — {session.ticket_key} {title} ({type})
-> Scope: {1–3 line AC summary, or "ACs unavailable — proceeding on ticket key only"}
-> Your stop now is the upcoming PLAN approval{" (--incident: a plan reviewer answers it; you decide only on escalate)" if session.incident}. Approving it runs the rest unattended:
->   TDD implementation (a draft PR opens after the first commit) → sdlc:review to a LOCKED Gate 1
->   (remediating or declining every MEDIUM+ finding) → PR marked ready → one Copilot confirm, only if a MEDIUM+ Copilot thread needs a decision
->   → issue labelled status:in-review{" → PR announced in Slack" if session.settings.slack.enabled and not session.no_slack}.
-> I will HALT and hand back if: it's a spike, a finding can't be resolved or stops making progress,
->   an override is needed, or review's convergence controller escalates (HUMAN_GATE).
-
-session.auto_decisions.append("Phase 0.5 — auto run consented for {session.ticket_key} by @{session.engineer}")
-goto Phase 1
-```
+Reached on `session.auto` AND `entry == "fresh"`: read `${CLAUDE_PLUGIN_ROOT}/skills/deliver/references/auto-consent.md` and print its banner, which discloses the unattended chain before implement's plan gate. Then goto Phase 1.
 
 ---
 
@@ -249,19 +207,7 @@ goto Phase 2
 
 ## Phase S — Spike Short-Circuit
 
-```text
-# sdlc:implement already wrote + committed the findings doc, printed its spike summary, and labelled the
-# issue status:in-progress. There is no code to review or ship.
-✅ Done — spike delivered (no PR)
-  - Ticket:    {session.ticket_key}
-  - Branch:    {session.branch}
-  - Spike doc: {the docs/spikes/{key_slug}-*.md path}
-  - Review:    skipped (research, no code)
-  - PR:        skipped (nothing to ship)
-if session.auto_decisions: print "Auto log:\n" + join(session.auto_decisions, "\n")
-next: share the findings doc; if the decision is "build it", create a follow-up issue and re-run sdlc:deliver on it
-exit
-```
+Read `${CLAUDE_PLUGIN_ROOT}/skills/deliver/references/spike.md` and print its summary: a spike is never reviewed and never gets a PR. Then exit.
 
 ---
 
@@ -386,6 +332,8 @@ loop:
 
 ### Engineer Override (mandatory pushback, recorded)
 
+**No silent skips** — a finding reaches the PR unfixed only via a recorded engineer override, and only after the agent pushes back on it (every MEDIUM+ finding); advisory LOW/INFO reach the PR listed, never silently.
+
 deliver advances on an override only after pushing back on every open MEDIUM+ finding; advisory LOW/INFO need no override. Read `${CLAUDE_PLUGIN_ROOT}/skills/deliver/references/override.md` and run it: it restates each finding, requires an explicit confirmation plus a reason, records the override in the review file, and routes to Phase 6.5 (or back to the fix loop if not confirmed).
 
 ---
@@ -466,26 +414,4 @@ goto End
 
 ## End — Completion Summary
 
-```text
-r = read_review(); g = gate1_round(r)
-issue_status = (the status:* label from `gh issue view {session.issue_number} --json labels`, or "unreadable")
-               if session.issue_number else "no GitHub issue"
-✅ Done — delivered {session.ticket_key}{" (AUTO)" if session.auto else ""}
-  - Branch:   {session.branch}
-  - Review:   {"{g.verdict} (round {g.n}) · " + session.review_file if g else "— (no review)"}
-  - Fix loop: {session.fix_round} automated round(s) this session
-  - PR:       #{session.pr_number} {session.pr_url}
-  - Issue:    {issue_status}
-if session.auto_decisions:                          # gates auto-resolved this run, for after-the-fact audit
-  - Auto log:
-      {each entry in session.auto_decisions, one per line}
-next: await reviewer activity; nudge an idle PR via /sdlc:pull-request #N
-```
-
----
-
-## Key Rules
-
-- **Never re-invoke sdlc:implement to fix review findings** — remediate directly or via a developer subagent; re-invoking implement re-plans and re-gates.
-- **No silent skips** — a finding reaches the PR unfixed only via a recorded engineer override, and only after the agent pushes back on it (every MEDIUM+ finding); advisory LOW/INFO reach the PR listed, never silently.
-- **A resume is never silently upgraded** — a resumed run is auto only when `--auto` was passed THIS invocation.
+Print one short ✅ Done summary: the ticket (and "AUTO" when `session.auto`), branch, the Gate 1 round and verdict from `read_review()` (or "no review"), fix rounds this session, the PR's number and URL, and the issue's `status:*` label. If `session.auto_decisions` is non-empty, print each entry under "Auto log". Next: await reviewer activity; nudge an idle PR via `/sdlc:pull-request #N`.
