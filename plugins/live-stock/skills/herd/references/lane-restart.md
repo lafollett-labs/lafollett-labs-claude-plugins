@@ -9,7 +9,7 @@
 | Lane gone after a herdr or laptop restart (herdr restored its pane unnamed) | Adopt |
 | Lane gone (crash, exit, pane reset) with work left | `restart --lane <n> --pane <pane> --resume <newest session>` with lane-prompts "resume" |
 | Lane wedged: status `unknown`, or idle and not answering prompts | `restart --lane <n>` with lane-prompts "fresh restart" |
-| Stand-in wants the same conversation back | `restart --lane <n> --resume <newest session>` |
+| Stand-in wants the same conversation back | `restart --lane <n> --resume <newest session>` with lane-prompts "resume" |
 
 ## Adopt
 

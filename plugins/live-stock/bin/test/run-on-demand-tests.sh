@@ -31,6 +31,7 @@ path_ok() {
 
 restart_when() { path_ok "$1" 'when a lane is wedged' lane-restart.md \
   '| Lane wedged: status `unknown`, or idle and not answering prompts | `restart --lane <n>` with lane-prompts "fresh restart" |' \
+  '| Stand-in wants the same conversation back | `restart --lane <n> --resume <newest session>` with lane-prompts "resume" |' \
   'a running turn is interrupted, then `/exit` and the lane flags with `--resume`'; }
 restart_adopt() { path_ok "$1" '| `lane_gone` | otherwise |' lane-restart.md \
   'r = herd-lane.js adopt --lane <n> --session <newest session> --model <row model> --effort <row effort>' \
