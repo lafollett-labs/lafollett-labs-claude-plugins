@@ -41,10 +41,11 @@ free after reclaiming  up to 71.5G (10.5G rebuildable)
 
 **in use**: at least one of these holds, and the report says which:
 
-- a process is running in the project or has a file open there
+- a process is running in the project or has a file open there, including in a
+  worktree nested inside it
 - it has uncommitted changes, a merge or rebase under way, or a locked worktree
 - its files changed in the last hour
-- a live worktree links to it
+- a live project links to it: a shared `node_modules`, or `npm link`
 - the tool that owns the cache is running
 - a check failed or ran out of time, or the project is not in git
 
@@ -56,15 +57,21 @@ which can hold artifacts that exist nowhere else. These never count toward
 ## Tips
 
 **A folder's name proves nothing.** `target` is build output only when its
-project's manifest sits beside it, the tool's own files are inside it, the
-project's `.gitignore` covers it, and git tracks nothing in it. Recognised today:
+project's manifest sits beside it, the tool's own files are inside it, a
+`.gitignore` in the project or in the folder covers it, and git tracks nothing in
+it. Recognised today:
 Cargo and Maven `target`, `node_modules`, `.next`, `cdk.out`, `.venv` and .NET
 `obj`. A generic `dist` or `build` is never listed, because those names hold
-source often enough.
+source often enough. A folder of 1 GiB or more that fails the test is listed as
+yours to decide.
 
 **Read the last lines.** A folder it could not read, or did not reach in time, is
-named there and is missing from the totals. Projects are measured first and
-hidden tool folders last. `--seconds 180` gives a full drive longer.
+named there and is missing from the totals. Hidden tool folders come last.
+`--seconds 180` gives a full drive longer.
+
+**`~/Library` is only partly covered.** The known caches, games and virtual
+machines in it are measured. Phone backups, mail and other apps' data are not in
+the report.
 
 **"Up to" is meant.** Sizes are the blocks files occupy, and a hard-linked file
 counts only when its last link would go. APFS clones and local snapshots can

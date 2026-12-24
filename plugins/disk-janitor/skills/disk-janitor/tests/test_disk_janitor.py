@@ -175,6 +175,31 @@ class TestRankedReport(HomeCase):
         self.cargo(".lanes/app")
         self.assertEqual(self.items()[".lanes/app/target"]["state"], "rebuildable")
 
+    def test_a_worktree_in_a_hidden_folder_is_counted_once(self) -> None:
+        root = self.cargo("app", 512 * KB)
+        for lane in (".lanes/one", ".lanes/one/nested"):
+            self.git(root, "worktree", "add", "-q", str(self.home / lane),
+                     "-b", lane.replace("/", "-").strip("."))
+            self.build(self.home / lane, 512 * KB)
+        paths = [i["path"] for i in self.report()["items"]]
+        self.assertEqual(len(paths), 5)
+        self.assertEqual(len(set(paths)), 5)
+
+    def test_worktrees_are_found_past_a_leftover_folder(self) -> None:
+        root = self.cargo("app")
+        away = self.home.parent / "elsewhere"
+        self.git(root, "worktree", "add", "-q", "../zz-stale", "-b", "stale")
+        self.git(root, "worktree", "add", "-q", str(away), "-b", "lane")
+        self.build(away)
+        shutil.rmtree(root / ".git/worktrees/zz-stale")
+        self.assertIn("../elsewhere/target", self.items())
+
+    def test_a_large_folder_git_does_not_confirm_is_the_operators_decision(self) -> None:
+        root = self.repo("app", {"Cargo.toml": "x"})
+        self.build(root, 512 * KB)
+        with mock.patch.object(dj, "LARGE", 100 * KB):
+            self.assertEqual(self.items()["app/target"]["state"], "operator's decision")
+
     def test_a_root_limits_the_report_to_that_folder(self) -> None:
         self.cargo("in/app")
         self.cargo("out/app")
@@ -228,6 +253,12 @@ class TestLiveWork(HomeCase):
         self.write(root / "notes.md", text="draft")
         self.assertInUse(self.items()["app/target"], "uncommitted changes")
 
+    def test_an_untracked_file_is_seen_whatever_the_users_settings_say(self) -> None:
+        root = self.cargo()
+        self.git(root, "config", "status.showUntrackedFiles", "no")
+        self.write(root / "notes.md", text="draft")
+        self.assertInUse(self.items()["app/target"], "uncommitted changes")
+
     def test_a_merge_in_progress_marks_it_in_use(self) -> None:
         root = self.cargo()
         head = self.git(root, "rev-parse", "HEAD")
@@ -237,6 +268,8 @@ class TestLiveWork(HomeCase):
     def test_a_locked_worktree_is_in_use(self) -> None:
         root = self.cargo()
         self.git(root, "worktree", "add", "-q", "--lock", "../lane", "-b", "lane")
+        self.git(root, "worktree", "add", "-q", "../zz-stale", "-b", "stale")
+        shutil.rmtree(root / ".git/worktrees/zz-stale")
         self.assertInUse(self.items()["lane"], "locked")
 
     def test_a_build_written_in_the_last_hour_marks_it_in_use(self) -> None:
@@ -252,6 +285,31 @@ class TestLiveWork(HomeCase):
         os.symlink(root / "node_modules", self.home / "lane/node_modules")
         self.processes(dj.Proc(74, "claude", ["claude"], str(self.home / "lane")))
         self.assertInUse(self.items()["app/node_modules"], "links to it")
+
+    def test_a_link_from_a_worktree_the_walk_never_reached_still_counts(self) -> None:
+        root = self.repo("app", {"package.json": "{}"}, "node_modules\n")
+        self.write(root / "node_modules/.package-lock.json", text="{}")
+        lane = self.home / ".lanes/lane"
+        self.git(root, "worktree", "add", "-q", str(lane), "-b", "lane")
+        os.symlink(root / "node_modules", lane / "node_modules")
+        self.processes(dj.Proc(78, "claude", ["claude"], str(lane)))
+        real = dj.Walker.run
+
+        def run(walker, jobs, deadline):
+            real(walker, jobs, deadline if any(j.path == str(self.home) for j in jobs) else 0)
+        with mock.patch.object(dj.Walker, "run", run):
+            r = self.report()
+        self.assertIn(str(self.home / ".lanes"), r["unfinished"])
+        item = next(i for i in r["items"] if i["path"].endswith("app/node_modules"))
+        self.assertInUse(item, "links to it")
+
+    def test_packages_of_a_library_a_live_project_links_to_are_in_use(self) -> None:
+        for name in ("app", "lib"):
+            self.repo(name, {"package.json": "{}"}, "node_modules\n")
+            self.write(f"{name}/node_modules/.package-lock.json", text="{}")
+        os.symlink(self.home / "lib", self.home / "app/node_modules/lib")
+        self.processes(dj.Proc(79, "claude", ["claude"], str(self.home / "app")))
+        self.assertInUse(self.items()["lib/node_modules"], "links to it")
 
     def test_a_submodule_is_in_use_while_its_parent_is(self) -> None:
         lib = self.cargo("lib")
@@ -270,6 +328,26 @@ class TestLiveWork(HomeCase):
         items = self.items()
         self.assertInUse(items[".npm/_cacache"], "npm is running (pid 76)")
         self.assertEqual(items[".cargo/registry"]["state"], "rebuildable")
+
+    def test_a_tool_is_recognised_under_the_names_it_runs_as(self) -> None:
+        self.write(".cache/pip/x", 10)
+        self.write(".cache/yarn/x", 10)
+        for path, name, command in (
+            (".cache/pip", "python3.11", "/usr/bin/python3.11 /usr/bin/pip3.11 install x"),
+            (".cache/pip", "python3", "python3 -m pip install x"),
+            (".cache/pip", "pip", "/home/me/My Tools/pip install x"),
+            (".cache/yarn", "node", "node /app/.yarn/releases/yarn-4.1.0.cjs install"),
+        ):
+            with self.subTest(command=command):
+                proc = dj.Proc(80, name, command.split(), "/")
+                with mock.patch.object(dj, "snapshot", lambda timeout: [proc]):
+                    self.assertInUse(self.items()[path], "is running (pid 80)")
+
+    def test_a_tools_name_in_somebody_elses_arguments_does_not_count(self) -> None:
+        self.write(".npm/_cacache/blob", 10)
+        self.processes(dj.Proc(81, "claude", "claude fix the npm build".split(), "/"),
+                       dj.Proc(82, "zsh", "zsh -c echo npm".split(), "/"))
+        self.assertEqual(self.items()[".npm/_cacache"]["state"], "rebuildable")
 
     def test_an_agent_above_the_projects_is_pointed_out(self) -> None:
         self.cargo("work/app")
@@ -313,22 +391,26 @@ class TestUnknownLivenessCountsAsInUse(HomeCase):
                 REAL_SNAPSHOT(20)
 
 
-class unreadable:
-    """scandir refuses one folder; chmod would not stop a root test run."""
+def unreadable(path: Path):
+    """Refuse one folder; chmod would not stop a test run by root."""
+    real = dj.listing
 
-    def __init__(self, path: Path):
-        self.path, self.real = str(path), os.scandir
+    def listing(p, failed):
+        if p == str(path):
+            raise PermissionError(13, "Permission denied", p)
+        return real(p, failed)
+    return mock.patch.object(dj, "listing", listing)
 
-    def __enter__(self):
-        def scandir(p):
-            if os.fspath(p) == self.path:
-                raise PermissionError(13, "Permission denied", self.path)
-            return self.real(p)
-        self.patch = mock.patch.object(dj.os, "scandir", scandir)
-        self.patch.start()
 
-    def __exit__(self, *exc):
-        self.patch.stop()
+def slow(where: str, seconds: float):
+    """Make reading any folder whose path contains `where` take a while."""
+    real = dj.listing
+
+    def listing(p, failed):
+        if where in p:
+            time.sleep(seconds)
+        return real(p, failed)
+    return mock.patch.object(dj, "listing", listing)
 
 
 class TestLargePersonalItems(HomeCase):
@@ -517,17 +599,28 @@ class TestTimeLimit(HomeCase):
         self.assertIn("did not finish", out)
         self.assertEqual(r["reclaimable_bytes"], 0)
 
+    def test_a_large_place_not_reached_in_time_stays_in_the_list(self) -> None:
+        self.write(".ollama/models/blob", 10)
+        r = self.report(seconds=0.0)
+        self.assertEqual([(i["kind"], i["complete"]) for i in r["items"]],
+                         [("model store", False)])
+
+    def test_known_places_are_measured_while_a_big_home_is_searched(self) -> None:
+        self.write(".npm/_cacache/blob", 64 * KB)
+        self.cargo("data/app")
+        for n in range(200):
+            self.write(f"data/app/target/debug/d{n}/x", 10)
+        for n in range(200):
+            (self.home / f"data/d{n}").mkdir(parents=True)
+        with slow("/data", 0.05):
+            r = self.report(seconds=1.0)
+        self.assertTrue(r["unfinished"])
+        self.assertEqual([i["complete"] for i in r["items"] if "_cacache" in i["path"]], [True])
+
     def test_a_partly_measured_item_is_in_use_and_reads_at_least(self) -> None:
         root = self.cargo("app", 512 * KB)
-        self.cargo(".hidden/app")
-        slow, real = str(root / "target/debug"), os.scandir
-
-        def scandir(p):
-            if os.fspath(p) == slow:
-                time.sleep(3)
-            return real(p)
-        with mock.patch.object(dj.os, "scandir", scandir), \
-                mock.patch.object(dj, "GRACE", 0.1):
+        (self.home / ".hidden").mkdir()
+        with slow("app/target/debug", 3), mock.patch.object(dj, "GRACE", 0.1):
             r = self.report(seconds=1.0)
             out = self.run_it(seconds=1.0)
         item = next(i for i in r["items"] if i["path"].endswith("target"))
@@ -536,6 +629,39 @@ class TestTimeLimit(HomeCase):
         self.assertIn("at least", out)
         self.assertEqual(r["unfinished"], [str(self.home / ".hidden"),
                                            str(self.home / "app/target")])
+
+
+class TestReadingAFolder(HomeCase):
+    @unittest.skipUnless(dj.BULK, "macOS only")
+    def test_the_bulk_read_agrees_with_reading_one_file_at_a_time(self) -> None:
+        self.write("f", 300 * KB)
+        self.write("caf\u00e9 \u65e5\u672c", 10)
+        self.write("empty")
+        self.write("d/inner", 10)
+        os.link(self.home / "f", self.home / "hard")
+        os.symlink("nowhere", self.home / "link")
+        for n in range(5000):
+            (self.home / f"a-name-long-enough-to-need-a-second-buffer-{n:060}").touch()
+
+        def read():
+            device, entries = dj.listing(str(self.home), self.fail)
+            # A folder has no link count or size in the bulk read; neither is used.
+            return device, sorted(e._replace(nlink=0, size=0) if e.kind != "f" else e
+                                  for e in entries)
+        bulk = read()
+        with mock.patch.object(dj, "BULK", None):
+            plain = read()
+        self.assertEqual(len(bulk[1]), 5006)
+        self.assertEqual(bulk[0], plain[0])
+        for a, b in zip(bulk[1], plain[1]):
+            self.assertAlmostEqual(a.mtime, b.mtime, places=5)
+            self.assertEqual(a._replace(mtime=0), b._replace(mtime=0))
+
+    def test_the_plain_read_gives_the_same_report(self) -> None:
+        self.cargo()
+        first = self.items()
+        with mock.patch.object(dj, "BULK", None):
+            self.assertEqual(self.items(fresh=True), first)
 
 
 class TestHonestSizes(HomeCase):
@@ -569,6 +695,14 @@ class TestHonestSizes(HomeCase):
 
 
 class TestCommandLine(HomeCase):
+    def test_a_name_the_terminal_cannot_show_does_not_stop_the_report(self) -> None:
+        self.cargo("caf\u00e9")
+        out = subprocess.run([sys.executable, str(SCRIPTS / "disk_janitor.py"), "--root",
+                              str(self.home)], capture_output=True, text=True,
+                             env={**os.environ, "PYTHONIOENCODING": "ascii"})
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("target", out.stdout)
+
     def test_it_runs_as_a_script_and_offers_no_delete_flag(self) -> None:
         self.cargo()
         self.age()
