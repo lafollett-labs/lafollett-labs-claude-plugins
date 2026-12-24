@@ -94,4 +94,4 @@ One line per decision, in the run file, in time order. The end-of-run summary gr
 
 Example: `- 14:05 | replan | #42 | split the export to a follow-up | the second repo is outside the story | lane report, commit abc1234`
 
-SKILL.md and finish.md quote each line they log without its `- <HH:MM> | ` prefix; write the prefix on every line.
+SKILL.md and the references quote each line they log without its `- <HH:MM> | ` prefix; write the prefix on every line.

@@ -81,7 +81,7 @@ Every script prints one JSON object; exit 2 means `{error}`.
 | `bin/herd-refresh.js` | `run`: the marketplace and plugin updates through the claude CLI, then `/reload-plugins` to each idle or working pane (it queues), the conductor's own pane last |
 | `bin/herd-usage.js` | A lane's input, cache-write, cache-read and output tokens and assistant turns, in total and by model, from its Claude Code transcripts and their subagents. Tokens only, no prices |
 
-Other files: `references/` (lane prompts, gate answers, finish, replanning) and `assets/herd-run-template.md` (run-file template).
+Other files: `references/` (lane prompts, gate answers, finish, replanning; lane restart, not converging and escalation load only when one occurs) and `assets/herd-run-template.md` (run-file template).
 
 Tests:
 

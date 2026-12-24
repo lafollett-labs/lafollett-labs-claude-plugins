@@ -168,13 +168,13 @@ check_plan_result_gates() {  # the line after every sdlc:plan result continues o
 }
 
 check_reviewer_twice() {  # a second changes-requested round from the reviewer parks the row and escalates
-  local f="$1/skills/herd/SKILL.md" want
-  [ -f "$f" ] || { echo "skills/herd/SKILL.md is missing"; return; }
+  local h="$1/skills/herd" want
+  want='if n >= 2 and the row has no "reviewer-changes | <KEY> | allow round <n>" line: Reviewer changes twice (references/escalation.md)'
+  grep -qF -- "$want" "$h/SKILL.md" || echo "SKILL.md lost: $want"
   for want in \
-    'if n >= 2 and the row has no "reviewer-changes | <KEY> | allow round <n>" line: Reviewer changes twice (below)' \
     'State parked; Hold "<KEY> reviewer requested changes twice" (unparks when the stand-in answers)' \
-    '| The reviewer requests changes a second time on the same PR (Merge: Reviewer changes twice) | stand-in |'; do
-    grep -qF -- "$want" "$f" || echo "SKILL.md lost: $want"
+    '| The reviewer requests changes a second time on the same PR (Reviewer changes twice) | stand-in |'; do
+    grep -qF -- "$want" "$h/references/escalation.md" || echo "escalation.md lost: $want"
   done
 }
 
@@ -248,8 +248,8 @@ if [ $# -eq 0 ]; then
   seed; printf 'result = sdlc:plan update --file f --key K\nif result is "Done with errors":\n' >> "$H/references/finish.md"; fires "plan result gate on failure shapes" check_plan_result_gates
   seed; printf 'result = sdlc:plan update --file f --key K\nupdate the row\n' >> "$H/references/finish.md"; fires "plan result with no gate" check_plan_result_gates
   seed; printf 'result = sdlc:plan update --file f --key K\n  if not (result ends with its "✅ Done" line and reports no readback findings):\n' >> "$H/references/finish.md"; silent "plan result gate on the success shape" check_plan_result_gates
-  seed; sed -i.bak '/reviewer requested changes twice" (unparks/d' "$H/SKILL.md";   fires "reviewer-twice Hold removed" check_reviewer_twice
-  seed; sed -i.bak '/The reviewer requests changes a second time on the same PR/d' "$H/SKILL.md"; fires "reviewer-twice escalation removed" check_reviewer_twice
+  seed; sed -i.bak '/reviewer requested changes twice" (unparks/d' "$H/references/escalation.md";   fires "reviewer-twice Hold removed" check_reviewer_twice
+  seed; sed -i.bak '/The reviewer requests changes a second time on the same PR/d' "$H/references/escalation.md"; fires "reviewer-twice escalation removed" check_reviewer_twice
   seed; sed -i.bak 's/fix the class, not the instance/fix it/' "$H/references/lane-prompts.md"; fires "lane class rule removed" check_class_rule
   seed; sed -i.bak '/Lane reports its base red locally/d' "$H/references/gate-answers.md"; fires "red-base gate row removed" check_red_main
   seed; sed -i.bak 's/report "my base is red locally"/report it/' "$H/references/lane-prompts.md"; fires "red-base lane report removed" check_red_main
