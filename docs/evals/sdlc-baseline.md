@@ -22,7 +22,7 @@ How `implement`, `review`, `deliver` and `pull-request` behave today, before any
 
 ## Method
 
-54 runs, $33.19 in all, 4 at a time, 3 per cell. 45 of them are reported below; the other 9 are the first `review-clean` set.
+54 runs, $33.19 in all, 4 at a time, 3 per cell. 45 of them are reported below; the other 9 are the first `review-clean` set. The prompt audit below cost another $3.19.
 
 | Effort | Arms | Cases |
 | - | - | - |
@@ -341,6 +341,25 @@ These are candidates to test one at a time against this baseline, not decisions.
 | references | 90.7 | 3.2 | 108.4 | 33.9 |
 
 About four fifths of the reference text marked "on demand" serves only the deprecated PE engine. The PE agent files, and the `plan`, `init-project` and `copilot-review` skills, are outside this baseline.
+
+## Prompt audit
+
+Claude Code's own prompt audit read the four skills and changed nothing. Its suggestions are candidates to test, like the verdicts above. The first five were checked against the source; no eval covers any of them.
+
+| Candidate | Where | Kind |
+| - | - | - |
+| Four gates list 1, 1, 5 and 6 options, and the question tool takes 2 to 4 | implement (work type, base branch), review Banner, pull-request Base branch | Mismatch |
+| The `--auto` consent banner leaves out stops it can make, such as Gate 2 not passing | deliver, Phase 0.5 | Mismatch |
+| `/code-review` leaves out nits and older bugs unless asked, `native.js` does not ask, and the skill still promises LOW and INFO findings | review, Severity Gating | Mismatch |
+| A comment names a "3-attempt-capped helper" that has no cap | `spike.md` | Stale |
+| "Copilot fixes never re-run Gate 1", yet Gate 2 fails when code changed after the lock | pull-request, Phase 7 | Mismatch |
+| The scout and an architect are spawned for every ticket, however small | `planning-playbook.md`, Steps 1 and 4 | Trim |
+| The test-first rule is stated three times, and the test advice is general knowledge | `tdd-and-commits.md` | Trim |
+| "Feeds the existing dispatch UNCHANGED" describes an older version of the skill | all four | Trim |
+| "Never as prose" leaves no way to ask when the question tool is missing | all four | Trim |
+| PE routing runs before a review that sends out no PE agents | review, Pre-dispatch judgment | Trim |
+
+The audit and the evals agree on three of these: the architect step, the test-first text and the PE routing.
 
 ## Repeat it
 
