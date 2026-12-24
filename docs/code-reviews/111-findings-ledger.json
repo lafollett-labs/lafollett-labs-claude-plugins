@@ -154,10 +154,116 @@
           "verified": true
         }
       ]
+    },
+    {
+      "round": 3,
+      "target": "fix/111-the-governance-reviewer-rewards-judgment-over-prescription",
+      "gate": "Gate 1",
+      "sha": "17aa38fa765c046df835dd99418be604cf947323",
+      "decision": "LOCKED",
+      "clean": true,
+      "lock_at": 1,
+      "reopen_events": 0,
+      "verified": [
+        "sha256:1ba42913a76ce3c86a2b192110f380ebb47a1e90dc5d2208da1117ae63584c19",
+        "sha256:6d56311c5e3c2f1f64e88440b9b55b2f3d632ec6bb2edad8ef98c9b05d6f5b3f",
+        "sha256:2353a01d236fe706c4553fe84eac4e46d1b6e31460f07f80e6587d31d9eb2ebd",
+        "sha256:73b858e1e9a38afb84f6b30c21f7a22d7ff37b991f930eba98b75fb217dc6822"
+      ],
+      "findings": [
+        {
+          "fingerprint": "sha256:b2ac3432481d85bd84649ab4b9361ad44cdb9b214169cb5506b0e91afc1a8d41",
+          "file": "plugins/sdlc/agents/pe-governance.md",
+          "category": "correctness",
+          "severity": "LOW",
+          "title": "A no-exceptions rule that branch protection already enforces can again be reported as unenforced",
+          "summary_normalized": "a no exceptions rule that branch protection already enforces can again be reported as unenforced",
+          "status": "OPEN",
+          "first_seen_round": 3,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:d3548a966869c66418bc03b8d094696b74e08ecb6b04231497fb5deb337685c8",
+          "file": "plugins/sdlc/bin/test/run-pe-agent-tests.sh",
+          "category": "test-coverage",
+          "severity": "LOW",
+          "title": "The new check passes even if lens 4's prompt augmentation loses its \"the diff adds or changes\" scope",
+          "summary_normalized": "the new check passes even if lens 4 s prompt augmentation loses its the diff adds or changes scope",
+          "status": "OPEN",
+          "first_seen_round": 3,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:038b11b6f1a28bc60e4fa8d76ad1512a766d89ad8aaadc9ee0cf6d61171679f1",
+          "file": "plugins/sdlc/bin/test/run-pe-agent-tests.sh",
+          "category": "test-coverage",
+          "severity": "LOW",
+          "title": "No check covers the outcomes this round wrote for a guard the reviewer cannot find",
+          "summary_normalized": "no check covers the outcomes this round wrote for a guard the reviewer cannot find",
+          "status": "OPEN",
+          "first_seen_round": 3,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:1ba42913a76ce3c86a2b192110f380ebb47a1e90dc5d2208da1117ae63584c19",
+          "file": "plugins/sdlc/agents/pe-governance.md",
+          "category": "maintainability",
+          "severity": "LOW",
+          "title": "Below DEEP tier, a reviewer gets two conflicting instructions about branch protection",
+          "summary_normalized": "below deep tier a reviewer gets two conflicting instructions about branch protection",
+          "status": "RESOLVED",
+          "first_seen_round": 2,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:6d56311c5e3c2f1f64e88440b9b55b2f3d632ec6bb2edad8ef98c9b05d6f5b3f",
+          "file": "plugins/sdlc/skills/review/references/dispatch-playbook.md",
+          "category": "maintainability",
+          "severity": "LOW",
+          "title": "Branch protection counts as enforcement in only one of the places that list the guards",
+          "summary_normalized": "branch protection counts as enforcement in only one of the places that list the guards",
+          "status": "RESOLVED",
+          "first_seen_round": 2,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:2353a01d236fe706c4553fe84eac4e46d1b6e31460f07f80e6587d31d9eb2ebd",
+          "file": "plugins/sdlc/skills/review/references/dispatch-playbook.md",
+          "category": "maintainability",
+          "severity": "LOW",
+          "title": "Lens 4's key probe still asks about every no-exceptions rule and every name in the text",
+          "summary_normalized": "lens 4 s key probe still asks about every no exceptions rule and every name in the text",
+          "status": "RESOLVED",
+          "first_seen_round": 2,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:73b858e1e9a38afb84f6b30c21f7a22d7ff37b991f930eba98b75fb217dc6822",
+          "file": "plugins/sdlc/bin/test/run-pe-agent-tests.sh",
+          "category": "test-coverage",
+          "severity": "LOW",
+          "title": "Nothing in the contract suite protects the behaviour this fix round added",
+          "summary_normalized": "nothing in the contract suite protects the behaviour this fix round added",
+          "status": "RESOLVED",
+          "first_seen_round": 2,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        }
+      ]
     }
   ],
   "counters": {
-    "consecutive_clean_rounds": 2,
+    "consecutive_clean_rounds": 3,
     "reopen_events": 0
   }
 }
