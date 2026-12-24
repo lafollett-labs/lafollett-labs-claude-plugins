@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "target": "chore/113-the-herd-skill-loads-its-detail-on-demand",
+  "rounds": [
+    {
+      "round": 1,
+      "target": "chore/113-the-herd-skill-loads-its-detail-on-demand",
+      "gate": "Gate 1",
+      "sha": "beb7db1cbd75b2909d2524fc203866fb0b3e7f9e",
+      "decision": "LOCKED",
+      "clean": true,
+      "lock_at": 1,
+      "reopen_events": 0,
+      "verified": [],
+      "findings": [
+        {
+          "fingerprint": "sha256:a8cf60e0ace83d3691a15eb1c939b15b96e793b61281408d51b6f44600b46999",
+          "file": "plugins/live-stock/skills/herd/SKILL.md",
+          "category": "maintainability",
+          "severity": "LOW",
+          "title": "The late-answer path for a parked not-converging row starts too far down the procedure",
+          "summary_normalized": "the late answer path for a parked not converging row starts too far down the procedure",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:b534a9556b8b2e605cf79f6d7c01324aa8bd8abace7c452c7589c85cbbf3c657",
+          "file": "plugins/live-stock/bin/test/fixtures/run-file-0.6.1.md",
+          "category": "test-coverage",
+          "severity": "LOW",
+          "title": "Two rows of the synthetic 0.6.1 run file hold states herd's procedures do not leave behind",
+          "summary_normalized": "two rows of the synthetic 0 6 1 run file hold states herd s procedures do not leave behind",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:0f29b721b5dd999c1d6862bd0af1ccf9beadd17b1b1da79a151ede0490e16ae0",
+          "file": "docs/evals/herd-trim.md",
+          "category": "docs",
+          "severity": "LOW",
+          "title": "The runs that back the on-demand loading claim cannot be repeated from the report",
+          "summary_normalized": "the runs that back the on demand loading claim cannot be repeated from the report",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:80dc3a9cc881c4ae78ef6347adb45f87d6e3ee1716b64b2fe978572e5cd6ab48",
+          "file": "docs/evals/herd-routing-events.json",
+          "category": "docs",
+          "severity": "LOW",
+          "title": "The adopt events use a field name the script does not return",
+          "summary_normalized": "the adopt events use a field name the script does not return",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        }
+      ]
+    }
+  ],
+  "counters": {
+    "consecutive_clean_rounds": 1,
+    "reopen_events": 0
+  }
+}
