@@ -55,6 +55,10 @@ suites. A `## Stack Map` table (written by `init-project`) routes or skips paths
 built-in patterns. `plan-reviewer` answers
 `implement`'s plan gate under `--incident`.
 
+## Behaviour evals
+
+[`evals/`](evals/README.md) scores the skills at their gates with `claude plugin eval`, with and without the plugin. Run it before and after changing a skill's instructions; it costs real tokens and never runs in CI.
+
 ## Tickets, branches and status
 
 | | |
