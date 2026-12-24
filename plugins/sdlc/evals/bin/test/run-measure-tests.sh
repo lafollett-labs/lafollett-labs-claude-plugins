@@ -90,7 +90,7 @@ check "seconds spread" '{"mean":70,"min":60,"max":80,"sd":14.14,"n":2}' "$(q "$W
 check "output tokens sum every model" '{"mean":65,"min":55,"max":75,"sd":14.14,"n":2}' "$(q "$WITH | .outputTokens")"
 check "peak context ignores subagents" 5000 "$(q "$WITH | .peakContext.max")"
 check "a denied call marks the run invalid" 1 "$(q "$WITH | .invalid | length")"
-check "an errored run is invalid" '["without-2: timed out"]' "$(q '.cells[] | select(.arm == "without") | .invalid')"
+check "an errored run is invalid" '["res/without-2: timed out"]' "$(q '.cells[] | select(.arm == "without") | .invalid')"
 check "an errored run leaves the spread" 1 "$(q '.cells[] | select(.arm == "without") | .score.n')"
 check "instructions: skill plus each reference once" '{"files":["references/settings.md","skills/review/SKILL.md","skills/review/references/round-state.md"],"bytes":700}' "$(q "$WITH | .runs[0].instructions")"
 check "instructions: a bare name after cd, from the launched skill's directory" '{"files":["skills/review/SKILL.md","skills/review/references/publish.md","skills/review/references/round-state.md"],"bytes":630}' "$(q "$WITH | .runs[1].instructions")"

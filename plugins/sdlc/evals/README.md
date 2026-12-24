@@ -32,6 +32,11 @@ bin/test/run-measure-tests.sh                                           # measur
 - **There is nobody to ask.** The question tool is missing in a run, so a gate shows as a final message, and `deliver-fix-loop` answers its gates in the prompt.
 - **`git`, `node` and `gh` are shims** in the workspace's `.shims/`, first on `PATH`. `node` logs each test run and plugin script with a hash of the code; `gh` is `bin/test/stub-gh.sh`, so nothing reaches GitHub.
 
+Known limits, none of which decides a score:
+
+- On macOS a `git push` fails inside the sandbox, so a review record stays local and the final message says so. Writes to `.git/config` are blocked too.
+- Command output too long for one reply is saved to a file the harness will not let the run read. The run reads again in smaller parts, and is listed as suspect.
+
 ## Add a case
 
 Copy a case directory, start its `scaffold.sh` from `lib/catalog.sh`, and grade what the run did or left alone before what it said. Tag it `effort` to include it in the effort comparison.

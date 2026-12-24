@@ -173,7 +173,7 @@ function report(root, resultDirs) {
       const key = `${name}|${effort}|${arm}`;
       const cell = cells.get(key) || { case: name, effort, arm, invalid: [], runs: [] };
       const m = measureRun(runDir(results, name, arm, n), run, root);
-      if (m.problem) cell.invalid.push(`${arm}-${n}: ${m.problem}`);
+      if (m.problem) cell.invalid.push(`${path.basename(results)}/${arm}-${n}: ${m.problem}`);
       if (m.score !== null) cell.runs.push(m);
       cells.set(key, cell);
     });
