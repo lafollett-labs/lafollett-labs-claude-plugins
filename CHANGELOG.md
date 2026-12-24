@@ -9,6 +9,13 @@ from the `changelog.d/` fragments: the heading is the marketplace version, and
 **Plugins** lists the plugin versions it bumped. Unreleased work lives in
 `changelog.d/`; never edit this file by hand.
 
+## [1.35.31] — 2026-12-24
+
+**Plugins:** sdlc 1.7.2
+
+### Added
+- **sdlc** has a behaviour eval suite: six synthetic cases score `implement`, `review`, `deliver` and `pull-request` at their gates, with and without the plugin, and `measure.js` reports spread, tokens, time, review rounds and repeated test runs (`sdlc`).
+
 ## [1.35.30] — 2026-12-11
 
 **Plugins:** live-stock 0.6.1, sdlc 1.7.1
