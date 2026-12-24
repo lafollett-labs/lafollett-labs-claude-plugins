@@ -1,6 +1,6 @@
 # Round State
 
-Loaded by SKILL.md at Phase 2, after scope classification and gate detection. Binds `session.thread_pr` (where a round is posted), `session.read_pr` (whose records are read), the review paths, the round number and the Gate 1 state, and checks the findings ledger before the engine runs. `same_code` and `restore_stash()` are SKILL.md § Shared routines.
+Loaded by SKILL.md at Phase 2, after scope classification and gate detection. Binds `session.thread_pr` (where a round is posted), `session.read_pr` (whose records are read), the review paths, the round number and the Gate 1 state, and checks the findings ledger before the engine runs. `same_code` is SKILL.md § Shared routines; `restore_stash()` is checkout.md § Restore the stash.
 
 ## Contents
 

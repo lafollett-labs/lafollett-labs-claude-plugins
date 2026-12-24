@@ -1,6 +1,6 @@
 # Publish
 
-Loaded by SKILL.md at Phase 7, after the round is persisted: commit and push a Gate 1 review doc, and restore the stash. SKILL.md runs Steps 3.5 to 5 between them from publish-issue.md and publish-pr.md. `same_code` and `restore_stash()` are SKILL.md § Shared routines. Every `gh` call runs from `{session.review_root}`.
+Loaded by SKILL.md at Phase 7, after the round is persisted: commit and push a Gate 1 review doc, and restore the stash. SKILL.md runs Steps 3.5 to 5 between them from publish-issue.md and publish-pr.md. `same_code` is SKILL.md § Shared routines; `restore_stash()` is checkout.md § Restore the stash. Every `gh` call runs from `{session.review_root}`.
 
 ## Step 3 — Commit the Gate 1 review doc
 

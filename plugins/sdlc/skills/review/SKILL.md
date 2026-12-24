@@ -11,7 +11,7 @@ Review orchestrator with a severity-gated verdict and a two-gate model. The buil
 ```text
 phases:
   1 — Scope Analysis       review type, checkout, ticket + ACs, scope.js classify, gate, pre-dispatch judgment, banner
-  2 — Round State          in_scope rule, round number, findings ledger, gate prerequisites   (references/round-state.md)
+  2 — Round State          in_scope rule, round number, findings ledger   (references/round-state.md); Gate 2 prerequisite   (references/ci-gate.md)
   3 — PE Dispatch          one agent per matched PE; lenses + tier contract; collect            (references/dispatch-and-collect.md)
                            native engine: one /code-review call replaces 3–5.5               (references/native-engine.md)
   4 — Validate + De-dup    tier escalation, findings.js validate + dedup, cross-PE, bug-shape grep
@@ -32,7 +32,7 @@ phases:
 | `${CLAUDE_PLUGIN_ROOT}/bin/git-conventions.js` | `branch`, `base` | Phase 1 |
 | `${CLAUDE_PLUGIN_ROOT}/bin/pr-checks.js` | `check` | Phase 6 (Gate 2) |
 
-Every Node script exits 2 with `{error}` on stdout when it fails. On exit 127 (no Node): ❌ Error — sdlc:review needs Node on PATH; STOP. On any other script error: ❌ Error with its message; run `restore_stash()`; STOP — unless the calling step branches on the exit code itself (the Phase 1 worktree notice, `git-conventions.js branch` and `base`, round-state.md's `parse`, `override` and `convergence.js status` branches, Phase 6's `convergence.js record`, `gate2` and `render` (exit 2 tears the round down), ci-gate.md's `pr-checks.js check`, dispatch-and-collect.md's `build-plan.js` plan, detect, and release).
+Every Node script exits 2 with `{error}` on stdout when it fails. On exit 127 (no Node): ❌ Error — sdlc:review needs Node on PATH; STOP. On any other script error: ❌ Error with its message; run `restore_stash()`; STOP — unless the calling step branches on the exit code itself (the Phase 1 worktree notice, `git-conventions.js branch` and `base`, round-state.md's `parse` and `convergence.js status` branches, override.md's `override`, Phase 6's `convergence.js record`, `gate2` and `render` (exit 2 tears the round down), ci-gate.md's `pr-checks.js check`, dispatch-and-collect.md's `build-plan.js` plan, detect, and release).
 
 ## Input Gate Rendering
 
@@ -181,7 +181,7 @@ if session.gate == "Gate 2": session.ledger = false     # a peer round never wri
 
 The scope.js tier is the deterministic baseline and safety floor. Before the banner, read the changeset and refine it the way a human lead would — a logged, overridable refinement, never a coverage reduction. The glob classifier keys on filenames; this pass keys on what the change does.
 
-Read `{diff_cmd}` (the full patch; when `signals.size_large`, read headers for every file plus hunks of the pe-general-purpose residual and any file matching `CONTENT_RISK_SIGNALS`). Decide whether the change is riskier or more novel than its size implies (gate type, blast radius, and secrets/IAM/auth/money/data-integrity/migration semantics carried in values, not paths). With `--engine pe`, first read `${CLAUDE_PLUGIN_ROOT}/skills/review/references/dispatch-playbook.md` and run § Judgment Pass, which refines the routing. Then merge:
+Read `{diff_cmd}` (the full patch; when `signals.size_large`, read headers for every file plus hunks of the pe-general-purpose residual and any file matching `CONTENT_RISK_SIGNALS`). Decide whether the change is riskier or more novel than its size implies (gate type, blast radius, and secrets/IAM/auth/money/data-integrity/migration semantics carried in values, not paths). When `session.engine == "pe"`, first read `${CLAUDE_PLUGIN_ROOT}/skills/review/references/dispatch-playbook.md` and run § Judgment Pass, which refines the routing. Then merge:
 
 `CONTENT_RISK_SIGNALS` — risk carried in VALUES, not the path; floor the tier to STANDARD (mirrors the security-path floor in `bin/scope.js`, but content-detected):
 

@@ -86,7 +86,7 @@ deep_guard(deep_names):                      # deep_names = the PE/teammate name
         session.deep_guard_note = (session.deep_guard_note + " · " + note) if session.deep_guard_note else note
       case stop:
         🛑 stop — restart the session on Opus and re-run
-        restore_stash()                                  # SKILL.md § Shared routines
+        restore_stash()                                  # checkout.md § Restore the stash
         if session.by_name is bound and non-empty: run § Round teardown   # escalation call: reap the live team (teardown invariant); no-op at the initial call, where by_name is not yet bound
         exit
 
