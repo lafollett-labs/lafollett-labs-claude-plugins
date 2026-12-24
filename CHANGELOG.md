@@ -9,6 +9,16 @@ from the `changelog.d/` fragments: the heading is the marketplace version, and
 **Plugins** lists the plugin versions it bumped. Unreleased work lives in
 `changelog.d/`; never edit this file by hand.
 
+## [1.36.4] — 2026-12-24
+
+**Plugins:** live-stock 0.6.2
+
+### Changed
+- **herd** loads its lane restart, not-converging and escalation steps only when one of them occurs, so a run carries about 13% less instruction text from the start. After a compaction that dropped part of its instructions, it reads them again first (`live-stock`).
+
+### Fixed
+- **herd** names the prompt for a lane whose conversation you want back; it named none, and `herd-lane.js restart` refuses an empty one (`live-stock`).
+
 ## [1.36.3] — 2026-12-24
 
 **Plugins:** sdlc 1.7.4
