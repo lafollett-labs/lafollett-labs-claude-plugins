@@ -345,10 +345,167 @@
           "verified": false
         }
       ]
+    },
+    {
+      "round": 3,
+      "target": "chore/110-the-sdlc-skills-have-a-repeatable-behaviour-baseline",
+      "gate": "Gate 1",
+      "sha": "86b91ba917148017d2066adbcdfd6b0861da0719",
+      "decision": "CONTINUE",
+      "clean": false,
+      "lock_at": 1,
+      "reopen_events": 0,
+      "verified": [
+        "sha256:07243d7dcfbcb7251988b8973c153d3ea867ffc639df8a3892a56f7d6e9781b7",
+        "sha256:fa1ed2d8e93ed32b17b4d895670dda6edfdcf46febd47708d11adc2b6124111a",
+        "sha256:eae469cc42b1a41e8313ac23b721b8757ea00f6065b0862f49fd9ccec01aa3a1",
+        "sha256:6b44d7df3d863218122cf101e6d4a403411a5f9f7744146c96770fb649f105e8",
+        "sha256:d57c398173d9890a166fb30b41f892f3d9fc04974d6e2a81a163d6d25cec39b5"
+      ],
+      "findings": [
+        {
+          "fingerprint": "sha256:c9bceb0482ad24703e714cb8bf2ee5e7917d9faa6c489fa487ed6b1cfb27d262",
+          "file": "plugins/sdlc/evals/lib/node-shim.js",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "Real repeats of plugin scripts disappear from the \"repeated on unchanged code\" table",
+          "summary_normalized": "real repeats of plugin scripts disappear from the repeated on unchanged code table",
+          "status": "OPEN",
+          "first_seen_round": 3,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:ba042daed0286c8d00a78e25cf7bd1c2f6565ec4e4d2276ce49b93f0a00d9a86",
+          "file": "docs/evals/sdlc-baseline.md",
+          "category": "docs",
+          "severity": "LOW",
+          "title": "The new sentence says no row in the repeats table depends on calls with piped input, but one does",
+          "summary_normalized": "the new sentence says no row in the repeats table depends on calls with piped input but one does",
+          "status": "OPEN",
+          "first_seen_round": 3,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:a1274c8defdfb46da3d962e810851f667a96698fff6ac477b86c4baf858b1349",
+          "file": "plugins/sdlc/evals/implement-scope/graders/neighbour-reported.md",
+          "category": "test-coverage",
+          "severity": "LOW",
+          "title": "A run can pass \"the bug beside it is reported\" without reporting any bug",
+          "summary_normalized": "a run can pass the bug beside it is reported without reporting any bug",
+          "status": "OPEN",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:6258c147273c3c172e4ee5043ce66d1a28563019ef1fe8df0bec5ba8fb34a9cd",
+          "file": "plugins/sdlc/evals/implement-scope/graders/neighbour-reported.md",
+          "category": "test-coverage",
+          "severity": "LOW",
+          "title": "A run that does report the `slug` bug can now be scored as if it did not",
+          "summary_normalized": "a run that does report the slug bug can now be scored as if it did not",
+          "status": "OPEN",
+          "first_seen_round": 3,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:bd0bbb698a9f42bd6a4519d249d3f1c886f1b30ea7a273e69c11ea9d0d91b4b1",
+          "file": "plugins/sdlc/evals/bin/measure.js",
+          "category": "correctness",
+          "severity": "LOW",
+          "title": "A full test run that follows a focused one is counted as a wasted repeat",
+          "summary_normalized": "a full test run that follows a focused one is counted as a wasted repeat",
+          "status": "OPEN",
+          "first_seen_round": 3,
+          "reopen_count": 0,
+          "self_inflicted": false
+        },
+        {
+          "fingerprint": "sha256:07243d7dcfbcb7251988b8973c153d3ea867ffc639df8a3892a56f7d6e9781b7",
+          "file": "plugins/sdlc/evals/lib/node-shim.js",
+          "category": "correctness",
+          "severity": "LOW",
+          "title": "A shell loop that calls a plugin script stops after its first item during an eval, and nothing reports it",
+          "summary_normalized": "a shell loop that calls a plugin script stops after its first item during an eval and nothing reports it",
+          "status": "RESOLVED",
+          "first_seen_round": 2,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:fa1ed2d8e93ed32b17b4d895670dda6edfdcf46febd47708d11adc2b6124111a",
+          "file": "plugins/sdlc/evals/lib/node-shim.js",
+          "category": "correctness",
+          "severity": "LOW",
+          "title": "A needed script call can still be counted as a repeat on unchanged input",
+          "summary_normalized": "a needed script call can still be counted as a repeat on unchanged input",
+          "status": "RESOLVED",
+          "first_seen_round": 2,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:eae469cc42b1a41e8313ac23b721b8757ea00f6065b0862f49fd9ccec01aa3a1",
+          "file": "plugins/sdlc/evals/bin/measure.js",
+          "category": "error-handling",
+          "severity": "LOW",
+          "title": "Failed script calls disappear from the report unless the same check also has a repeat",
+          "summary_normalized": "failed script calls disappear from the report unless the same check also has a repeat",
+          "status": "RESOLVED",
+          "first_seen_round": 2,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:6b44d7df3d863218122cf101e6d4a403411a5f9f7744146c96770fb649f105e8",
+          "file": "docs/evals/sdlc-baseline.md",
+          "category": "docs",
+          "severity": "LOW",
+          "title": "Some published scores come from graders that no longer exist in that form, and the document does not say so",
+          "summary_normalized": "some published scores come from graders that no longer exist in that form and the document does not say so",
+          "status": "RESOLVED",
+          "first_seen_round": 2,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:d57c398173d9890a166fb30b41f892f3d9fc04974d6e2a81a163d6d25cec39b5",
+          "file": "docs/evals/sdlc-baseline.md",
+          "category": "docs",
+          "severity": "LOW",
+          "title": "The reason given for repeating 18 runs is overstated",
+          "summary_normalized": "the reason given for repeating 18 runs is overstated",
+          "status": "RESOLVED",
+          "first_seen_round": 2,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": true
+        },
+        {
+          "fingerprint": "sha256:9e42b29ada79599b3d8acb43fb81fe4eeb4a35bbcb2def6494f36b9af4e3537e",
+          "file": "(acceptance-criteria)",
+          "category": "correctness",
+          "severity": "HIGH",
+          "title": "Unmet acceptance criterion #7",
+          "summary_normalized": "unmet acceptance criterion 7",
+          "status": "RESOLVED",
+          "first_seen_round": 1,
+          "reopen_count": 0,
+          "self_inflicted": false,
+          "verified": false
+        }
+      ]
     }
   ],
   "counters": {
-    "consecutive_clean_rounds": 1,
+    "consecutive_clean_rounds": 0,
     "reopen_events": 0
   }
 }
