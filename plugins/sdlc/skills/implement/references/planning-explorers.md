@@ -5,12 +5,13 @@ Loaded by SKILL.md Phase 3 when the scope scout found medium or larger work. Jud
 | Size | Scout signal | Explorers |
 | - | - | - |
 | M | A few related files, minor shared concerns | similar_features |
-| L/XL | Many files, shared infrastructure, uncertain architecture, risky patterns | all three |
+| L/XL | Many files, shared infrastructure, uncertain architecture, risky patterns | similar_features, architecture_and_abstractions, testing_patterns |
 
 Spawn each in a single message (parallel when count >= 2):
 
 ```text
-for explorer_aspect in EXPLORER_ASPECTS[size]:
+for name in the Explorers column for this size:
+  explorer_aspect = EXPLORER_ASPECTS[name]
   Agent(
     subagent_type = "Explore",
     description   = explorer_aspect.description,

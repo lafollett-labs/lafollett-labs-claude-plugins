@@ -1,6 +1,6 @@
 # Warnings and Flakes
 
-Loaded by SKILL.md Phase 4 when a build or lint warns on a touched file, or a test fails or errors.
+Loaded by SKILL.md Phase 4 when a pre-commit build or lint warns on a touched file, or a pre-commit test fails or errors.
 
 ## Warnings waive lifecycle
 

@@ -70,9 +70,9 @@ Present this to the user:
                                new files clearly labelled (new)
 4. Test strategy             — Red / Green / Blue TDD discipline
 5. Known risks, assumptions, or scope questions:
-   - Any areas excluded per Step 1.5 (c)         → labelled "assumed out of scope"
-   - Any user-provided specs per Step 1.5 (b)    → labelled "⚠️ unverified: user-provided"
-   - An empty scope confirmed per Step 1.5        → labelled "confirmed docs-only / config-only"
+   - Any areas excluded per planning-gaps.md (c)      → labelled "assumed out of scope"
+   - Any user-provided specs per planning-gaps.md (b) → labelled "⚠️ unverified: user-provided"
+   - An empty scope confirmed per planning-gaps.md     → labelled "confirmed docs-only / config-only"
    - Any cross-project deps not verifiable locally
 6. AC → behavior map         — for each ticket AC, list the behavior(s) and file(s)
                                that will implement it; engineers reference these

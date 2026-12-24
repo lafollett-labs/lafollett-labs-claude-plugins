@@ -354,7 +354,8 @@ if session.spike == true:
 
 Standard path — read `references/tdd-and-commits.md` (TDD, code comments, commit subjects and footers, scope
 expansion) and `references/verification-gate.md` (pre-commit checks, AC progress tracking) before the first test.
-Read `references/warnings-and-flakes.md` when a build or lint warns on a touched file, or a test fails or errors.
+Read `references/warnings-and-flakes.md` when a pre-commit build or lint warns on a touched file, or a pre-commit test
+fails or errors; a red test you just wrote is not one.
 
 Implement sequentially in the primary session, whatever the plan's size: one ticket, one branch,
 one primary agent. Parallel work is one implement run per story, each in its own worktree;
