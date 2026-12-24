@@ -5,8 +5,6 @@ Loaded by Phase 4 on the Standard path, before the first test. Runs before EVERY
 ## Contents
 
 - Pre-commit checks
-- Warnings waive lifecycle
-- Flake handling
 - AC coverage progress
 - Pre-End AC coverage gate
 
@@ -14,54 +12,13 @@ Loaded by Phase 4 on the Standard path, before the first test. Runs before EVERY
 
 ```text
 before EVERY commit (not just the final one):
-  build:        differentiate NEW vs PRE-EXISTING warnings (see lifecycle below)
+  build:        differentiate NEW vs PRE-EXISTING warnings (warnings-and-flakes.md)
   tests:        full suite must pass — not just new tests
   lint:         must pass; same NEW vs PRE-EXISTING discipline applies
   AC coverage:  log progress every commit; gate on the FINAL commit (see AC coverage progress below)
 
-if any check fails (excluding flake — see below):
-  fix it OR follow the waive lifecycle below
+if any check fails or warns: run warnings-and-flakes.md for a warning or a failing test, else fix it
   do NOT commit broken or AC-incomplete code
-```
-
-## Warnings waive lifecycle
-
-Applies to build and lint.
-
-```text
-new_warnings         = warnings on touched files at HEAD but NOT at session.branch_cut
-preexisting_warnings = warnings on touched files at session.branch_cut
-
-before every commit:
-  new_warnings must be ZERO
-  if any (file, line, code) in preexisting_warnings is not in session.waived_warnings.warnings (unset before the first prompt):
-    report the list ONCE in the question context, then:
-    AskUserQuestion → "Pre-existing warnings on touched files — how to handle?"; options:
-      (a) "fix-in-scope — expand plan to fix them"
-      (b) "waive-for-branch — accept for this branch"
-      (c) "waive-and-ticket — open a follow-up issue (sdlc:plan create-standalone), then accept"
-    if (a): expand the plan through the Scope expansion gate (loaded with this file)
-    if (c): open the follow-up issue first
-    session.waived_warnings = {disposition: the chosen option's name, warnings: preexisting_warnings,
-                               followup_ticket: "#<new issue number>" if (c) else null}
-```
-
-## Flake handling
-
-Within the test axis.
-
-```text
-if test outcome on initial run is fail OR error (assertion failure, crash, or timeout):
-  re-run the test 3 times in isolation
-  match outcome_set across 4 runs:
-    case [fail, fail, fail, fail]:  real failure — fix the bug, do NOT treat as flake
-    case anything mixed (≥1 pass AND ≥1 fail across the 4 runs):  flake
-      🟡 Waiting on you — flaky test detected: {test_name}
-      AskUserQuestion → "Flaky test {test_name} — how to proceed?"; options:
-        (a) "Fix the flake before committing (recommended)"
-        (b) "Quarantine — mark skip + open a follow-up issue, then proceed"
-        (c) "Accept and commit anyway — last resort; note flake in commit message"
-      do NOT silently retry-until-pass
 ```
 
 ## AC coverage progress

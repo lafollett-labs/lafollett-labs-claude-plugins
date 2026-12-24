@@ -37,45 +37,11 @@ auto mode (--auto, opt-in, per-invocation):
 
 incident mode (--incident, opt-in, per-invocation; combines with --auto, never implies it):
   sdlc:plan-reviewer answers the Phase 3 PLAN gate; escalate returns it to a person.
-
-user-input gates are visually marked (see User-Facing Output Conventions below)
 ```
 
 ## User-Facing Output Conventions
 
-| Marker | Meaning |
-| - | - |
-| 🟡 Waiting on you | paused at an input gate (existing branch, base branch, dirty tree, plan approval, flake, AC gap, spike deviation) |
-| 🤖 Auto-resolved | `--auto` resolved a happy-path gate unattended (never the plan gate; exceptions HALT) |
-| ⚠️ Warning | advisory gate; needs a choice but not necessarily a pause (multi-area gap, user-provided spec) |
-| 🛑 Hard stop | cannot proceed without out-of-band action (empty scope scout, scope expansion) |
-| ❌ Error | required step failed (gh unauthenticated, pull --ff-only, invalid base / work_type, stash pop) |
-| ✅ Done | the completion summary (exactly one per session; spike OR standard, never both) |
-
-Gate rendering — every input gate is presented by INVOKING the AskUserQuestion tool, never as prose:
-
-```text
-for each 🟡 / yes-no / choice gate:
-  question = gate name + one-line context (branch, verdict, what just happened)
-  header   = ≤12-char gate label
-  options  = the gate's enumerated choices, each → { label: terse choice, description: trailing clause }
-             a stated default/preferred choice is listed FIRST with "(recommended)" appended to its label
-  free-text answer (base branch, ticket key, plan-revision feedback, rationale) → the user's "Other"
-             free-text reply on the AskUserQuestion prompt
-  the returned selection feeds the existing `match user_response` dispatch UNCHANGED —
-             only the surface changes, never the gate's options, default, or downstream behavior
-
-  if session.auto and the gate is an auto-resolvable happy-path gate:
-    skip the tool; resolve per the auto contract; record 🤖 (never the plan gate; exceptions HALT)
-```
-
-```text
-rules:
-  - invoke AskUserQuestion ONLY when the user must act; never wrap normal status prose
-  - canonical shape: `AskUserQuestion → "{q}"; options:` then one `({tag}) "label"` per line (default first + "(recommended)")
-  - don't double-up: TaskCreate already shows phase progress
-  - one AskUserQuestion per pause; a new decision → a new tool call
-```
+Gate rendering — every input gate is presented by INVOKING the AskUserQuestion tool, never as prose: a stated default/preferred choice is listed FIRST with "(recommended)" appended to its label, and a free-text answer is the user's "Other" reply. If `session.auto` and the gate is an auto-resolvable happy-path gate, skip the tool; resolve per the auto contract; record 🤖 (never the plan gate; exceptions HALT).
 
 ## Phase 1 — Establish the Ticket
 
@@ -358,7 +324,10 @@ neither call blocks (each warns on its own failure); continue to Phase 3
 
 Goal: an approved implementation plan.
 
-Load **`references/planning-playbook.md`** and run it.
+Load **`references/planning-playbook.md`** and run it. Two more files load only when its Step 1 scout calls for them:
+
+- `references/planning-gaps.md` — the scout returned no areas, or an area it names is not in the working tree
+- `references/planning-explorers.md` — the scout found shared infrastructure, cross-cutting concerns or more than about 3 files
 
 ```text
 hard rule:
@@ -383,11 +352,11 @@ if session.spike == true:
                                              # with session.spike = false to take the Standard path
 ```
 
-Standard path — read `references/tdd-and-commits.md` (TDD, test quality, code comments, commit
-subjects and footers, scope expansion) and `references/verification-gate.md` (pre-commit checks, warnings lifecycle, flake handling,
-AC progress tracking) before the first test.
+Standard path — read `references/tdd-and-commits.md` (TDD, code comments, commit subjects and footers, scope
+expansion) and `references/verification-gate.md` (pre-commit checks, AC progress tracking) before the first test.
+Read `references/warnings-and-flakes.md` when a build or lint warns on a touched file, or a test fails or errors.
 
-Implement sequentially in the primary session, regardless of `session.plan_size`: one ticket, one branch,
+Implement sequentially in the primary session, whatever the plan's size: one ticket, one branch,
 one primary agent. Parallel work is one implement run per story, each in its own worktree;
 forming an Agent Team for a single story is the engineer's call, never automatic.
 
@@ -401,78 +370,13 @@ Runs ONCE, after the engineer says implementation is complete (not per commit): 
 
 ## End
 
-Goal: cleanly restore any stashed work, compute completion stats, then print exactly ONE summary (spike OR standard, never both).
-
 ```text
 if session.stashed_changes_ref exists:
   read references/stash-restore.md and run its § Restore   # dirty-tree check, then pop by revision
 ```
 
-Compute completion stats inline from git:
-
-```text
-session.commit_count        = `git rev-list --count '{session.branch_cut}..HEAD'`
-session.file_stats          = `git diff --shortstat '{session.branch_cut}..HEAD'`
-                              # parse: "{files} files changed, +{added}/-{removed}"
-session.matched_pes_display = (session.matched_pes from Phase 3
-                               or empty → "(none — sdlc:pe-general-purpose)")
-```
-
-Print exactly ONE completion summary:
-
-```text
-if session.spike == true:
-  print ✅ Done — spike completion summary:
-    - Ticket:      {session.ticket_key} {session.ticket_title}
-    - Branch:      {session.branch_name}
-    - Spike doc:   docs/spikes/{session.key_slug}-{session.slug}.md
-    - Commits:     {session.commit_count}
-
-  next steps:
-    - Share docs/spikes/{session.key_slug}-{session.slug}.md with the team (link it from the issue)
-    - If spike concludes "build it" → create a follow-up issue (sdlc:plan create-standalone)
-    - Push the branch if the spike path did not: `git push -u origin '{session.branch_name}'` (no PR: a spike ships nothing)
-
-else:
-  print ✅ Done — completion summary:
-    - Ticket:      {session.ticket_key} {session.ticket_title}
-    - Branch:      {session.branch_name}
-    - Commits:     {session.commit_count}
-    - Type:        {session.work_type}
-    - Files:       {session.file_stats}
-    - PEs (--engine pe): {session.matched_pes_display}
-
-  next steps:
-    - Run sdlc:review on this branch to verify
-    - Run sdlc:pull-request once Gate 1 locks, to finalize the draft PR opened after the first commit
-    - Or run sdlc:deliver to chain implement → review → PR
-```
+Finish with one short ✅ Done summary: ticket, branch, what was committed, and next steps for the engineer: `sdlc:review`, then `sdlc:pull-request` once Gate 1 locks (`sdlc:deliver` chains all three). For a spike, name the findings doc instead; its next steps are to share it, to push the branch if it is still local (never push it yourself here, and no PR: a spike ships nothing), and a follow-up issue if it concludes "build it" (sdlc:plan create-standalone).
 
 ---
 
-## Failure Handling
-
-Each gate above states its own stop; these cases have no inline home:
-
-| Situation | Action |
-| - | - |
-| Status label or progress comment fails in Phase 2.5 | Warn with the gh error; continue to Phase 3 — the plan gate, not the issue status, is the load-bearing gate. |
-| User rejects plan in Phase 3 | Loop back through the planning playbook with the feedback; never loop to Phase 2. |
-| `git-conventions.js` exits non-zero | ❌ Error with its `error`; never hand-build a branch name or a key. |
-| Skill aborted mid-Phase-4 with uncommitted skill work | Before any stash restore, surface the work (commit-as-WIP / discard / leave-and-skip-pop). Never auto-discard or stash a second time. |
-
-## Bundled References
-
-| Reference | Load when |
-| - | - |
-| `references/existing-branch.md` | Phase 2, when this ticket already has a branch |
-| `references/planning-playbook.md` | Entering Phase 3 |
-| `references/incident-plan-review.md` | Phase 3, `session.incident`, after playbook Step 5 |
-| `references/spike.md` | Phase 4, `session.spike == true` |
-| `references/tdd-and-commits.md` | Phase 4 Standard path, before the first test |
-| `references/verification-gate.md` | Phase 4 Standard path, before the first test; Pre-End |
-| `references/stash-restore.md` | Phase 2, when the tree is dirty; End, when `session.stashed_changes_ref` exists |
-| `${CLAUDE_PLUGIN_ROOT}/references/github-preflight.md` | Phase 1, when the ticket has an issue |
-| `${CLAUDE_PLUGIN_ROOT}/references/issue-status-labels.md` | Phase 2.5 |
-| `${CLAUDE_PLUGIN_ROOT}/references/issue-progress-comment.md` | Phase 2.5; Phase 3 under `--incident` |
-| `${CLAUDE_PLUGIN_ROOT}/bin/git-conventions.js` | Phase 1 `key`; Phase 2 `branch`, `base`, `new`; Phase 4 `commits`; spike path `retype`, `sanitize` |
+If the skill is aborted mid-Phase-4 with uncommitted skill work: before any stash restore, surface the work (commit-as-WIP / discard / leave-and-skip-pop). Never auto-discard or stash a second time.
