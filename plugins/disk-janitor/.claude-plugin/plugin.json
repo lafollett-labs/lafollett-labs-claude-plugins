@@ -1,0 +1,19 @@
+{
+  "name": "disk-janitor",
+  "description": "See what is using the drive and what is safe to reclaim: build output, package caches, worktrees and large personal items ranked by size, with live work marked in use. Reports only; changes nothing",
+  "version": "0.1.0",
+  "author": {
+    "name": "LaFollett Labs LLC",
+    "email": "cali.lafollett@gmail.com"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/lafollett-labs/lafollett-labs-claude-plugins",
+  "keywords": [
+    "claude-code",
+    "disk-space",
+    "build-output",
+    "cache",
+    "worktrees",
+    "maintenance"
+  ]
+}

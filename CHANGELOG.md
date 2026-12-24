@@ -9,6 +9,13 @@ from the `changelog.d/` fragments: the heading is the marketplace version, and
 **Plugins** lists the plugin versions it bumped. Unreleased work lives in
 `changelog.d/`; never edit this file by hand.
 
+## [1.36.0] — 2026-12-24
+
+**Plugins:** disk-janitor 0.1.0 (new)
+
+### Added
+- **disk-janitor** reports what is using the drive, largest first: build output, package caches, linked worktrees, and large games, model stores and virtual machines. Each is marked rebuildable, in use with the reason, or the operator's decision, with free space now and after. It changes nothing on disk (`disk-janitor`).
+
 ## [1.35.31] — 2026-12-24
 
 **Plugins:** sdlc 1.7.2
