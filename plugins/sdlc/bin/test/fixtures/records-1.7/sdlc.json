@@ -1,0 +1,9 @@
+{
+  "pullRequest": { "reviewers": ["octocat", "octo-org/reviewers"], "draft": true },
+  "slack": { "enabled": true, "channel": "#eng" },
+  "review": {
+    "engine": "native", "effort": "high", "maxFindings": "10", "rulesFiles": ["docs/rules.md"], "searchRoots": ["../sibling"],
+    "modelByTier": false, "maxParallelPes": 3, "advisoryThreads": "open", "maxRounds": 5
+  },
+  "merge": { "extraChecks": [{ "name": "receipt", "command": "echo ok", "expect": "ok", "when": "merge" }] }
+}
