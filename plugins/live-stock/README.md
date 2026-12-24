@@ -18,6 +18,7 @@ Tests:
 
 ```bash
 bash bin/test/run-structure-tests.sh
+bash bin/test/run-on-demand-tests.sh
 bash skills/herd/bin/test/run-herd-env-tests.sh   # and the other skills/herd/bin/test/run-*.sh suites
 ```
 

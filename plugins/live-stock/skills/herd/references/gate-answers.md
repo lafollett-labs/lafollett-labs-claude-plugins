@@ -1,13 +1,12 @@
 # Gate answers
 
-The conductor answers a lane's gate as the stand-in would, from the story, its ADRs and the work plan. Read the lane's pane before answering: `herdr agent read <lane> --source recent-unwrapped --lines 120`.
+The conductor answers a lane's gate as the stand-in would, from the story, its ADRs and the work plan. Read the lane's pane before answering: `herdr agent read <lane> --source recent-unwrapped --lines 120`. To escalate, follow SKILL.md Escalate.
 
 ## Contents
 
 - Gate kinds
 - Plan approval
 - Blocked UI
-- Escalation message
 - Answer format
 
 ## Gate kinds
@@ -78,25 +77,6 @@ else: escalate
 ```
 
 Send one key sequence at a time and read the pane again to confirm the prompt cleared. Never send keys from a stale read.
-
-## Escalation message
-
-One question, the options, a recommendation.
-
-| To | Where |
-| - | - |
-| Reviewer | The PR's Slack announcement thread when the row's Announcement is a Slack link; else the reviewer's Slack DM when the run file has their Slack user id and Slack is on; else a top-level PR comment that mentions the reviewer's login |
-| Stand-in, and the answer blocks the loop | AskUserQuestion in this session |
-| Stand-in, otherwise | A line in the run file's "For <stand-in>" list, also said in the conductor's next message |
-
-```text
-<KEY> <project>#<n>: <one-sentence question>
-Options: (a) <option>; (b) <option>
-Recommendation: <a|b>, because <one clause>
-Carrying on with: <what the lane does meanwhile>
-```
-
-Nudge the reviewer at most once per PR per working day. A lane waits only on the item escalated; at a plan gate that item is the whole plan.
 
 ## Answer format
 

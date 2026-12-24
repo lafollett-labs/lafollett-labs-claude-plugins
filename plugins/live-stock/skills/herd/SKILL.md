@@ -8,7 +8,7 @@ license: MIT
 
 Run a work plan's stories as lanes until the run file's Done-when holds. herd decides what runs next, answers lane gates as the stand-in human would, merges, finishes, and logs every decision for the end-of-run summary. Each lane does its own work through `sdlc:implement` → `sdlc:review --auto` → `sdlc:pull-request`.
 
-`<skill-dir>` below is this skill's base directory. Every script prints one JSON object; exit 2 means `{error}`, which is never a go-ahead.
+`<skill-dir>` below is this skill's base directory. Every script prints one JSON object; exit 2 means `{error}`, which is never a go-ahead. When a step names a file under `references/`, read it then, and again whenever its text is no longer in your context.
 
 ## Terms
 
@@ -53,7 +53,6 @@ Run a work plan's stories as lanes until the run file's Done-when holds. herd de
 | `node <skill-dir>/bin/herd-pr.js rerequest --pr <project>#<n> --user <login>` | Re-request a reviewer, keeping every current one |
 | `node <skill-dir>/bin/herd-lane.js start --lane <n> --project <p> --key <KEY> --branch <b> [--base <ref>] [--model m] [--effort e] < prompt` | Worktree (new, or the story's existing branch or worktree adopted), session, first prompt. Without `--base` it cuts a new branch from origin/HEAD's branch and records `branch.<b>.sdlc-base`; `base` is the ref it cut from, or null when it adopted the branch |
 | `node <skill-dir>/bin/herd-lane.js restart --lane <n> [--pane <id>] [--resume <uuid>] [--model m] [--effort e] < prompt` | Fresh or resumed session in the lane's pane |
-| `node <skill-dir>/bin/herd-lane.js adopt --lane <n> --session <newest session> [--model m] [--effort e]` | Take back a lane herdr restored: writes the lane settings and names the pane, then `present` or `renamed` (it already runs the lane flags) or `relaunched` (any other: a running turn is interrupted, then `/exit` and the lane flags with `--resume`); `present` and `renamed` carry the pane's `status`, `relaunched` reports `idle` once claude is up; every result carries `pane_id`; never prompts |
 | `node <skill-dir>/bin/herd-lane.js close --lane <n> --project <p> --key <KEY> --pr <n>` | Exit and remove the worktree, only when worktree-cleanup classifies it `safe` |
 | `node <skill-dir>/bin/herd-refresh.js run [--marketplace <name>]` | `claude plugin marketplace update` and `claude plugin update` for each of its installed plugins, then `/reload-plugins` sent to each idle or working herdr Claude pane with an empty prompt (a working one queues it; blocked panes and drafts skipped), this session's pane last; `panes[]` gives each result |
 | `node <skill-dir>/bin/herd-usage.js --session <uuid> [--session <uuid>]...` | A lane's tokens (input, cache write, cache read, output) and assistant turns, in total and by model, subagents included |
@@ -86,7 +85,7 @@ print: /goal <run.Done-when>        # the engineer sets it; herd stops when it h
 
 ## 2. Reconcile
 
-Runs on entry and after every compaction, before any other action.
+Runs on entry and after every compaction, before any other action. After a compaction, if the Authority section is not in your context, read this file again in full first.
 
 ```text
 snap = herd-watch.js snapshot --lanes '<live lanes>'
@@ -100,13 +99,13 @@ for row in run.lanes where row.State not in (queued, closed):
     row.State in (finishing, parked)                     -> row.State   # finishing resumes per finish.md; parked waits on its Hold
     row.State == finished                                -> finished    # close it if its lane is still open
     pr.state == MERGED                                   -> merged
-    pr.state == CLOSED                                   -> parked; Hold "PR closed unmerged"; escalate (Escalate table)
+    pr.state == CLOSED                                   -> parked; Hold "PR closed unmerged"; escalate (Escalate)
     pr.state == OPEN and pr.isDraft                      -> row.State if row.State in (implementing, reviewing) else reviewing
     pr.state == OPEN                                     -> pr-open
     else                                                 -> row.State
   if state != row.State: set it and log the correction in Decisions
   if row.State not in (finishing, parked, finished, merged) and snap.lanes[row.Lane].status == gone: route as lane_gone (Event routing)
-  if row has a Hold "<KEY> adopted (...)": Adopted Hold (Lane restart)
+  if row has a Hold "<KEY> adopted (...)": Adopted Hold (references/lane-restart.md)
   if state == merged and main_ci is false: Main green (below)
   elif state == merged or (state == parked and the row has a "<KEY> base CI" Hold):
     (base, sha) = (pr.baseRefName, pr.mergeCommit.oid)
@@ -217,7 +216,7 @@ The first matching row wins. For `lane_settled`, match on what the lane's last r
 
 | Event | Condition | Action |
 | - | - | - |
-| `lane_settled` | row has a Hold "<KEY> adopted (...)" | Adopted Hold (Lane restart) |
+| `lane_settled` | row has a Hold "<KEY> adopted (...)" | Adopted Hold ([references/lane-restart.md](references/lane-restart.md)) |
 | `lane_blocked` | any | Answer per [references/gate-answers.md](references/gate-answers.md), or escalate |
 | `review_round` | any | Judge convergence from `ledger` (Model routing: Not converging) |
 | `lane_settled` | lane reports Gate 1 review started | State reviewing; answer any gate per gate-answers |
@@ -229,7 +228,7 @@ The first matching row wins. For `lane_settled`, match on what the lane's last r
 | `lane_settled` | lane reports Gate 2 passed, a merge or a spec gap done, with no open question or gate | Merge (below) |
 | `lane_settled` | lane reports a gate, question or step | Answer per gate-answers; send the next prompt from lane-prompts |
 | `lane_gone` | row State queued or parked | Ignore |
-| `lane_gone` | otherwise | Adopt (Lane restart) |
+| `lane_gone` | otherwise | Adopt ([references/lane-restart.md](references/lane-restart.md)) |
 | `agent_new` | not a lane in the run file, and a lane is gone | Reconcile |
 | `agent_new` | not a lane in the run file | Ignore |
 | `pr_opened` | branch belongs to a lane, `draft` true | Set PR; State unchanged |
@@ -291,7 +290,7 @@ match v.verdict:
                      if no "reviewer-changes | <KEY> | round" line names review <c.review_id>:
                        log "reviewer-changes | <KEY> | round <1 + the row's earlier round lines> | review <c.review_id>"
                      n = the round in the row's newest "reviewer-changes | <KEY> | round" line, else 0
-                     if n >= 2 and the row has no "reviewer-changes | <KEY> | allow round <n>" line: Reviewer changes twice (below)
+                     if n >= 2 and the row has no "reviewer-changes | <KEY> | allow round <n>" line: Reviewer changes twice (references/escalation.md)
                      else: lane-prompts "fix findings"
                  "checks at the head are failed|incomplete|none"   -> lane-prompts "fix checks"
                  "branch is not mergeable: need_rebase|conflicts"  -> lane-prompts "merge main"
@@ -307,12 +306,6 @@ Spec check:                                     # the conductor's own, never del
   read the full story (criteria, scope, out of scope, key rules, scenarios) and the ADRs it names
   compare gh pr diff <n> and the PR body at <head> with them
   gap = a criterion unmet or unevidenced, work outside scope, a key rule or scenario broken, an ADR contradicted
-Reviewer changes twice:                         # no further fix round without the stand-in
-  if the row already has the Hold below: nothing
-  State parked; Hold "<KEY> reviewer requested changes twice" (unparks when the stand-in answers)
-  escalate to the stand-in once (Escalation message) with the reviewer's reviews from each round and the findings still open;
-    options: one more fix round, the stand-in takes the PR over, or rescope or drop the story
-  on "one more fix round": log "reviewer-changes | <KEY> | allow round <n> | stand-in's call"; drop the Hold; State pr-open; lane-prompts "fix findings"
 Close the lane:
   r = herd-lane.js close --lane <n> --project <p> --key <KEY> --pr <n>
   if r.closed: State closed
@@ -323,51 +316,9 @@ Close the lane:
 
 ## Lane restart
 
-| Situation | Command |
-| - | - |
-| Lane gone after a herdr or laptop restart (herdr restored its pane unnamed) | Adopt (below) |
-| Lane gone (crash, exit, pane reset) with work left | `restart --lane <n> --pane <pane> --resume <newest session>` with lane-prompts "resume" |
-| Lane wedged: status `unknown`, or idle and not answering prompts | `restart --lane <n>` with lane-prompts "fresh restart" |
-| Stand-in wants the same conversation back | `restart --lane <n> --resume <newest session>` |
-
-Adopt:
-
-```text
-r = herd-lane.js adopt --lane <n> --session <newest session> --model <row model> --effort <row effort>
-if r.pane_id: set the row's Session cell pane id to r.pane_id
-tries = the n of a "(retry n)" Hold the row held, else 0
-if r.error and `herdr agent get <n>` shows it working or blocked and tries < 3:
-  Hold "<KEY> adopted (retry <tries + 1>) since <now>"
-elif r.error:
-  restart --lane <n> --pane <the row's pane> --resume <newest session> with lane-prompts "resume"
-  if that fails:
-    State parked; Hold "<KEY> lane lost: <error>" (unparks when the stand-in restarts the lane or clears it)
-    add it to the "For <stand-in>" list; escalate once (Escalation message)
-else:
-  match r.status:
-    working     -> nothing; its next settle routes as usual
-    blocked     -> answer per gate-answers
-    unknown     -> Hold "<KEY> adopted (unknown) since <now>"
-    idle | done -> lane-prompts "adopted"; Hold "<KEY> adopted (asked) since <now>"
-```
+Read [references/lane-restart.md](references/lane-restart.md) and run it when Event routing or Reconcile names Adopt or Adopted Hold, when a lane is wedged (status `unknown`, or idle and not answering prompts), and when the stand-in wants a lane's conversation back. A row parked with a "<KEY> lane lost: <error>" Hold waits for the stand-in.
 
 A row has at most one "<KEY> adopted" Hold; setting one replaces it. Its lane still gets every other prompt.
-
-Adopted Hold (from a `lane_settled` on the row, or Reconcile):
-
-```text
-match the Hold:
-  "(retry n)" -> on lane_settled, or once older than 5 min: drop it; Adopt
-  "(unknown)" -> lane idle or done: drop it; lane-prompts "adopted"; Hold "<KEY> adopted (asked) since <now>"
-                 still unknown and older than 5 min: drop it; restart --lane <n> --resume <newest session> with lane-prompts "resume"
-  "(asked)"   -> on lane_settled (the reply):
-                   drop it
-                   route the report through the lane_settled rows, skipping each row whose effect the run file
-                     already records (PR, Announcement, State, a rerequest logged for that review)
-                   if row State == pr-open: Merge, unless routing ran it
-                   elif no prompt was sent and row State in (implementing, reviewing): lane-prompts "resume"
-                 on Reconcile, lane idle or done and Hold older than 10 min: lane-prompts "adopted" again; set its since to now
-```
 
 Every restart passes the row's model and effort as `--model` and `--effort`, fills `<reviewers-flag>` from the row's reviewers, and appends `r.session_id` to the row's Session cell, also when it exits 2 with one; then read the pane and answer per gate-answers before sending the prompt again. `restart` refuses a lane that is working or blocked; answer or interrupt it first.
 
@@ -433,36 +384,11 @@ Judge convergence on each `review_round` event, which `herd-watch.js wait` raise
 
 ```text
 counted = the lane's finished rounds from the one named in its latest `rung` entry in Decisions that carries one, else from 1   # a running round never counts
-if fewer than 2 rounds are counted, or either of the last two converged toward a Gate 1 lock: return   # else the red flag, whoever chose the rung
-finish routing the current batch of events for other lanes first      # the question holds the loop until it is answered
-interrupt the lane if it is working
-State parked; Hold "<KEY> not converging"
-usage = herd-usage.js --session <each session id in the row's Session cell>
-log "red-flag | <KEY> | <Model/effort cell> not converging | rounds <a>-<b>, in-scope MEDIUM+ per round, open findings, usage tokens"
-up = rung+1's model and effort, capped by the Lane ceiling
-options = [restart one rung up at <up> (left out at rung 4, when the lane has no rung, or when <up> raises neither the model nor the effort of the lane's current pair),
-           restart at a model and effort the stand-in names,
-           run one more review round at the current rung, keep it parked for the stand-in to take over]
-AskUserQuestion to the stand-in with that evidence and options; mark the first recommended unless the evidence points to another
-reviewers = the answer's reviewers if it names them, else the row's; reviewers suffix = ", reviewers by tier" if reviewers is by tier else ""
-match answer:
-  one rung up ->
-    (m, e) = up; cell = R<rung+1> <m>/<e><reviewers suffix>, as Lane ceiling writes it
-  a named model and effort ->
-    (m, e) = the model and effort in the answer's text; if either is missing, ask the stand-in for it
-    cell = R<k> <m>/<e><reviewers suffix> when rung k's row has that pair, else <m>/<e><reviewers suffix> (no rung)
-  one more round ->
-    send lane-prompts "resume" with `herdr agent prompt <lane> <text> --wait --until working`; State reviewing; drop the Hold
-    log "rung | <KEY> | one more round | stand-in's call"        # the count does not restart: one more failing round raises the flag again
-    return
-  keep parked ->
-    add "<KEY> not converging, parked for you" to the "For <stand-in>" list
-    log "rung | <KEY> | keep parked | stand-in's call"
-    return
-restart --lane <n> --model <m> --effort <e> with lane-prompts "fresh restart"        # <reviewers-flag> from the row's reviewers
-Model/effort = cell; State reviewing; drop the Hold
-log "rung | <KEY> | <cell> from round <next round> | stand-in's call"
+if fewer than 2 rounds are counted, or either of the last two converged toward a Gate 1 lock: return
+read references/not-converging.md and run it   # else the red flag, whoever chose the rung
 ```
+
+When the stand-in answers for a row with a "<KEY> not converging" Hold, read [references/not-converging.md](references/not-converging.md), recompute `up` and `reviewers`, then run its `match answer`.
 
 ### Conductor tasks
 
@@ -474,7 +400,7 @@ Move a conductor task to a smaller model only when it is fully specified, a scri
 | - | - |
 | SDLC | Every code change goes `sdlc:implement` (a draft PR) → `sdlc:review --auto` to a Gate 1 lock → `sdlc:pull-request` (Gate 2, ready) → the conductor's spec check → herd's merge on sdlc's merge readiness. A human's review comments feed the lane through "fix findings"; no human approval gates a merge unless the run file names an Approver |
 | Review | Never approve, self-approve, bypass approvals, merge with `--admin`, or change branch protection, rulesets, code owners or registry settings |
-| Reviewer | Ask the reviewer only what blocks and only they can settle: one question, options, a recommendation, where gate-answers' Escalation message routes it. At most one nudge per PR per working day |
+| Reviewer | Ask the reviewer only what blocks and only they can settle: one question, options, a recommendation, where references/escalation.md's Escalation message routes it. At most one nudge per PR per working day |
 | Repos | Code repos: PRs only unless the config's `main_push` is `direct`. Never force-push except `--force-with-lease` to the lane's own branch after a rebase. Sibling repos: worktrees only; never switch branches in a shared checkout. Never put a CI skip token in a commit |
 | PR replies | Answer a reviewer's review comment with a new top-level PR comment |
 | Issues | Bodies only through `sdlc:plan` (create, create-standalone or update, which publish the file and read the issue back). Finish closes an issue as completed, never as not planned |
@@ -484,17 +410,13 @@ Move a conductor task to a smaller model only when it is fully specified, a scri
 
 ## Escalate
 
-| Situation | To | How |
-| - | - | - |
-| Scope, design or review dispute the reviewer can settle | reviewer | Escalation message: one question, options, a recommendation; carry on meanwhile |
-| Credentials, settings, production access | stand-in | Park the item; note it on the PR or issue and in the "For <stand-in>" list |
-| finish stopped short of a closed issue (finish.md failure exit) | stand-in | The row is parked with a Hold; tell the stand-in once (Escalation message) |
-| Base CI failed, stalled or missing after a merge (Park on main) | stand-in | The row is parked with a Hold; tell the stand-in once (Escalation message) |
-| A lane's PR closed without merging | stand-in | One question: reopen, rescope or drop the story; then Close the lane (Merge) |
-| A right-column replanning item | reviewer or stand-in, per the item | As above; the lane waits on that item only |
-| A lane stops converging in review (Model routing: Not converging) | stand-in | The lane is parked; AskUserQuestion with the evidence and the Not converging choices |
-| The reviewer requests changes a second time on the same PR (Merge: Reviewer changes twice) | stand-in | The row is parked with a Hold; tell the stand-in once (Escalation message) with the reviewer's rounds and open findings |
-| A lane reports a secret finding, or asks to run a force-push (other than `--force-with-lease` to its own branch), a settings change or production access | stand-in | Stop that item; tell the stand-in now (Escalation message) |
+When a step says escalate, names the Escalation message or nudges the reviewer, or one of these comes up, read [references/escalation.md](references/escalation.md) and act on its row:
+
+- A scope, design or review dispute the reviewer can settle, or a right-column replanning item
+- Credentials, settings or production access
+- A lane's PR closed without merging
+- The stand-in's answer for a row with a "<KEY> reviewer requested changes twice" Hold
+- A lane reports a secret finding, or asks to run a force-push (other than `--force-with-lease` to its own branch), a settings change or production access: stop that item, then tell the stand-in now
 
 ## Authority
 
