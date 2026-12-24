@@ -142,6 +142,7 @@ function repeatedTests(records) {
   const seen = new Set();
   const out = { runs: records.length, repeats: 0, repeatMs: 0 };
   for (const { command, code, ms } of records) {
+    if (!command) throw new UsageError('a checks.jsonl record has no command: these results come from an older version of the suite');
     const key = `${code} ${command}`;
     if (seen.has(key)) { out.repeats += 1; out.repeatMs += ms; }
     seen.add(key);

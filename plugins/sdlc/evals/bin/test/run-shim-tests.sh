@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Tests for lib/make-shims.sh and lib/node-shim.js: the shims must find their run from any directory, log what a check
-# was given and how it ended, and never let a call reach the real gh. Offline.
+# Tests for lib/make-shims.sh and lib/node-shim.js: the shims must find their run from any directory, log each
+# `node --test` with its directory, time and code hash, and never let a call reach the real gh. Offline.
 # Exit 0 = all checks pass, 1 = any fail.
 set -u
 

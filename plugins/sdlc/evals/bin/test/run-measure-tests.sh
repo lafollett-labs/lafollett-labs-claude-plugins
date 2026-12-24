@@ -121,6 +121,9 @@ check "markdown has one table per question" 7 "$(printf '%s\n' "$MD" | grep -c '
 check "repeats are reported as a lower bound" 1 "$(printf '%s\n' "$MD" | grep -c '^| review-defect | default | with | 6 | 2 | 240 |$')"
 check "separators use the house form" 0 "$(printf '%s\n' "$MD" | grep -c -- '---')"
 node "$CLI" report --plugin "$P" "$W/nowhere" >/dev/null 2>&1; check "a missing results directory exits 2" 2 $?
+mkdir -p "$W/old"; cp -R "$W/res/." "$W/old/"
+echo '{"cmd":"node --test","ms":1,"code":"aaa"}' > "$W/old/runs/review-defect/with-1/checks.jsonl"
+node "$CLI" report --plugin "$P" "$W/old" >/dev/null 2>&1; check "a check log in the older format exits 2" 2 $?
 node "$CLI" bogus >/dev/null 2>&1; check "an unknown command exits 2" 2 $?
 
 echo "measure.js: $total checks, $fails failed"

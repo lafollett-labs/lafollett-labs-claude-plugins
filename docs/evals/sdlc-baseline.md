@@ -25,7 +25,7 @@ How `implement`, `review`, `deliver` and `pull-request` behave today, before any
 
 72 runs, $53.38 in all, up to 8 at a time, 3 per cell. 45 of them are reported below; the other 27 were replaced, as explained above. The prompt audit below cost another $3.19.
 
-The tables come from `measure.js report`, which also lists the instruction files each run opened. Two things it does not count were read from the commands in the traces: throwaway scripts, and what a run printed or did by hand. The section evidence uses both.
+The tables come from `measure.js report`, which also lists the instruction files each run opened. The table of repeated checks is the exception: it was worked out from older logs, as described there. Two things the report does not count were read from the commands in the traces: throwaway scripts, and what a run printed or did by hand. The section evidence uses both.
 
 | Effort | Arms | Cases |
 | - | - | - |
