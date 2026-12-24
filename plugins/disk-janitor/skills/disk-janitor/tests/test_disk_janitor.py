@@ -1,0 +1,584 @@
+#!/usr/bin/env python3
+"""Tests for disk_janitor. Stdlib and git only:
+
+    python3 -m unittest discover -s tests -v
+
+Everything runs in a disposable home; nothing outside it is scanned.
+"""
+
+from __future__ import annotations
+
+import argparse
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+sys.dont_write_bytecode = True
+SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+
+import disk_janitor as dj  # noqa: E402
+
+REAL_SNAPSHOT = dj.snapshot
+KB = 1024
+OLD = time.time() - 2 * 86400
+
+
+class HomeCase(unittest.TestCase):
+    """A fake home whose files are two days old and where no process runs."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(self.wipe, tmp)
+        self.home = Path(os.path.realpath(tmp)) / "home"
+        self.home.mkdir()
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith("GIT_") and k not in dj.ENV_OVERRIDES}
+        env.update(HOME=str(self.home), GIT_CONFIG_GLOBAL="/dev/null",
+                   GIT_CONFIG_SYSTEM="/dev/null",
+                   GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.com",
+                   GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.com")
+        self.patch(mock.patch.dict(os.environ, env, clear=True))
+        self.patch(mock.patch.object(dj, "SYSTEM_PLACES", ()))
+        self.processes()
+
+    def patch(self, p):
+        p.start()
+        self.addCleanup(p.stop)
+
+    @staticmethod
+    def wipe(tmp: str) -> None:
+        for root, _dirs, _files in os.walk(tmp):
+            os.chmod(root, 0o700)
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    def processes(self, *procs: dj.Proc) -> None:
+        self.patch(mock.patch.object(dj, "snapshot", lambda timeout: list(procs)))
+
+    def write(self, path: str | Path, size: int = 0, text: str = "") -> Path:
+        p = self.home / path
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(text.encode() if text else b"x" * size)
+        return p
+
+    def git(self, cwd: Path, *args: str) -> str:
+        return subprocess.run(["git", "-C", str(cwd), *args], check=True,
+                              capture_output=True, text=True).stdout
+
+    def age(self) -> None:
+        for root, dirs, files in os.walk(self.home.parent):
+            for name in dirs + files:
+                p = os.path.join(root, name)
+                if not os.path.islink(p):
+                    os.utime(p, (OLD, OLD))
+
+    def repo(self, name: str, files: dict[str, str], ignore: str = "") -> Path:
+        root = self.home / name
+        root.mkdir(parents=True)
+        self.git(root, "init", "-q")
+        for rel, text in {**files, **({".gitignore": ignore} if ignore else {})}.items():
+            self.write(root / rel, text=text or "x")
+        self.git(root, "add", "-A", "-f")
+        self.git(root, "commit", "-qm", "init")
+        return root
+
+    def cargo(self, name: str = "app", size: int = 64 * KB) -> Path:
+        root = self.repo(name, {"Cargo.toml": "[package]"}, "target/\n")
+        self.build(root, size)
+        return root
+
+    def build(self, root: Path, size: int = 64 * KB) -> Path:
+        self.write(root / "target/.rustc_info.json", text="{}")
+        self.write(root / "target/debug/app", size)
+        return root / "target"
+
+    def run_it(self, *, fresh: bool = False, **kw) -> str:
+        if not fresh:
+            self.age()
+        opts = dict(root=None, seconds=60.0, json=False)
+        opts.update(kw)
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            dj.main_with(argparse.Namespace(**opts))
+        return buf.getvalue()
+
+    def report(self, **kw) -> dict:
+        return json.loads(self.run_it(json=True, **kw))
+
+    def items(self, **kw) -> dict[str, dict]:
+        return {os.path.relpath(i["path"], self.home): i
+                for i in self.report(**kw)["items"]}
+
+
+class TestRankedReport(HomeCase):
+    """Scenario: Operator sees reclaimable space ranked by size."""
+
+    def test_items_are_listed_largest_first_with_a_mark_each(self) -> None:
+        self.cargo("small", 64 * KB)
+        root = self.cargo("big", 512 * KB)
+        self.git(root, "worktree", "add", "-q", "../lane", "-b", "lane")
+        self.write(".npm/_cacache/blob", 256 * KB)
+        r = self.report()
+        self.assertEqual(
+            [(os.path.relpath(i["path"], self.home), i["state"]) for i in r["items"]],
+            [("big/target", "rebuildable"), (".npm/_cacache", "rebuildable"),
+             ("small/target", "rebuildable"), ("lane", "operator's decision")])
+        sizes = [i["bytes"] for i in r["items"]]
+        self.assertEqual(sizes, sorted(sizes, reverse=True))
+
+    def test_free_space_now_and_after_is_shown(self) -> None:
+        self.cargo("app", 512 * KB)
+        self.write(".npm/_cacache/blob", 256 * KB)
+        r = self.report()
+        self.assertEqual(r["reclaimable_bytes"], sum(i["bytes"] for i in r["items"]))
+        self.assertEqual(r["free_after_bytes"], r["free_bytes"] + r["reclaimable_bytes"])
+        self.assertGreater(r["free_bytes"], 0)
+
+    def test_the_text_report_carries_size_mark_path_and_free_space(self) -> None:
+        self.cargo("app", 512 * KB)
+        out = self.run_it()
+        row = next(ln for ln in out.splitlines() if "~/app/target" in ln)
+        self.assertRegex(row, r"51\d\.\dK\s+rebuildable")
+        self.assertIn("free now", out)
+        self.assertIn("free after reclaiming", out)
+
+    def test_an_empty_home_reports_nothing_to_list(self) -> None:
+        self.assertIn("nothing", self.run_it())
+
+    def test_control_characters_in_a_path_cannot_rewrite_the_table(self) -> None:
+        self.cargo("app\x1b[2K")
+        self.assertNotIn("\x1b", self.run_it())
+
+    def test_a_worktree_outside_the_scanned_folder_is_found_through_its_repository(self) -> None:
+        root = self.cargo("app")
+        away = self.home.parent / "elsewhere"
+        self.git(root, "worktree", "add", "-q", str(away), "-b", "lane")
+        self.build(away)
+        self.assertEqual(self.items()["../elsewhere/target"]["state"], "rebuildable")
+
+    def test_a_tools_own_variable_moves_its_cache(self) -> None:
+        self.write("gopath/pkg/mod/x.zip", 10)
+        gopath = f"{self.home}/gopath{os.pathsep}{self.home}/other"
+        with mock.patch.dict(os.environ, GOPATH=gopath):
+            self.assertIn("gopath/pkg/mod", self.items())
+
+    def test_projects_in_hidden_folders_are_found(self) -> None:
+        self.cargo(".lanes/app")
+        self.assertEqual(self.items()[".lanes/app/target"]["state"], "rebuildable")
+
+    def test_a_root_limits_the_report_to_that_folder(self) -> None:
+        self.cargo("in/app")
+        self.cargo("out/app")
+        self.write(".npm/_cacache/blob", 256 * KB)
+        self.assertEqual(list(self.items(root=self.home / "in")), ["in/app/target"])
+
+
+class TestLiveWork(HomeCase):
+    """Scenario: Live work is marked in use."""
+
+    def assertInUse(self, item: dict, reason: str) -> None:
+        self.assertEqual(item["state"], "in use", item)
+        self.assertIn(reason, item["reason"])
+
+    def test_an_open_agent_session_marks_the_worktree_in_use(self) -> None:
+        root = self.cargo()
+        self.git(root, "worktree", "add", "-q", "../lane", "-b", "lane")
+        self.build(self.home / "lane")
+        self.processes(dj.Proc(71, "claude", ["claude"], str(self.home / "lane/src")))
+        items = self.items()
+        self.assertInUse(items["lane/target"], "open claude session (pid 71)")
+        self.assertInUse(items["lane"], "open claude session (pid 71)")
+        self.assertEqual(items["app/target"]["state"], "rebuildable")
+
+    def test_a_running_build_marks_it_in_use(self) -> None:
+        root = self.cargo()
+        self.processes(dj.Proc(72, "cargo", ["cargo", "build"], str(root)))
+        self.assertInUse(self.items()["app/target"], "cargo is running here (pid 72)")
+
+    def test_a_process_with_an_open_file_marks_it_in_use(self) -> None:
+        root = self.cargo()
+        self.processes(dj.Proc(73, "app", ["app"], "/", [str(root / "target/debug/app")]))
+        self.assertInUse(self.items()["app/target"], "app has files open here (pid 73)")
+
+    def test_a_real_process_working_in_the_folder_is_seen(self) -> None:
+        root = self.cargo()
+        child = subprocess.Popen(["sleep", "60"], cwd=root / "target")
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        seen = [p for p in REAL_SNAPSHOT(20) if p.pid == child.pid]
+        self.assertEqual([p.cwd for p in seen], [str(root / "target")])
+        self.assertEqual(seen[0].argv[0], "sleep")
+
+    def test_a_modified_file_marks_it_in_use(self) -> None:
+        root = self.cargo()
+        self.write(root / "Cargo.toml", text="[package] # edited")
+        self.assertInUse(self.items()["app/target"], "uncommitted changes")
+
+    def test_an_untracked_file_marks_it_in_use(self) -> None:
+        root = self.cargo()
+        self.write(root / "notes.md", text="draft")
+        self.assertInUse(self.items()["app/target"], "uncommitted changes")
+
+    def test_a_merge_in_progress_marks_it_in_use(self) -> None:
+        root = self.cargo()
+        head = self.git(root, "rev-parse", "HEAD")
+        self.write(root / ".git/MERGE_HEAD", text=head)
+        self.assertInUse(self.items()["app/target"], "in progress")
+
+    def test_a_locked_worktree_is_in_use(self) -> None:
+        root = self.cargo()
+        self.git(root, "worktree", "add", "-q", "--lock", "../lane", "-b", "lane")
+        self.assertInUse(self.items()["lane"], "locked")
+
+    def test_a_build_written_in_the_last_hour_marks_it_in_use(self) -> None:
+        root = self.cargo()
+        self.age()
+        self.write(root / "target/debug/deps/new.o", 10)
+        self.assertInUse(self.items(fresh=True)["app/target"], "changed in the last hour")
+
+    def test_output_a_live_worktree_links_to_is_in_use(self) -> None:
+        root = self.repo("app", {"package.json": "{}"}, "node_modules\n")
+        self.write(root / "node_modules/.package-lock.json", text="{}")
+        self.git(root, "worktree", "add", "-q", "../lane", "-b", "lane")
+        os.symlink(root / "node_modules", self.home / "lane/node_modules")
+        self.processes(dj.Proc(74, "claude", ["claude"], str(self.home / "lane")))
+        self.assertInUse(self.items()["app/node_modules"], "links to it")
+
+    def test_a_submodule_is_in_use_while_its_parent_is(self) -> None:
+        lib = self.cargo("lib")
+        app = self.repo("app", {"README": "x"})
+        self.git(app, "-c", "protocol.file.allow=always", "submodule", "--quiet",
+                 "add", str(lib), "lib")
+        self.git(app, "commit", "-qm", "add lib")
+        self.build(app / "lib")
+        self.processes(dj.Proc(75, "claude", ["claude"], str(app)))
+        self.assertInUse(self.items()["app/lib/target"], "open claude session (pid 75)")
+
+    def test_a_cache_is_in_use_while_its_tool_runs(self) -> None:
+        self.write(".npm/_cacache/blob", 10)
+        self.write(".cargo/registry/cache/x.crate", 10)
+        self.processes(dj.Proc(76, "node", ["node", "/usr/lib/npm-cli.js", "install"], "/"))
+        items = self.items()
+        self.assertInUse(items[".npm/_cacache"], "npm is running (pid 76)")
+        self.assertEqual(items[".cargo/registry"]["state"], "rebuildable")
+
+    def test_an_agent_above_the_projects_is_pointed_out(self) -> None:
+        self.cargo("work/app")
+        self.processes(dj.Proc(77, "claude", ["claude"], str(self.home / "work")))
+        self.assertTrue(any("pid 77" in n for n in self.report()["notes"]))
+
+
+class TestUnknownLivenessCountsAsInUse(HomeCase):
+    def assertAllInUse(self, why: str) -> None:
+        for path, item in self.items().items():
+            self.assertEqual(item["state"], "in use", path)
+            self.assertIn(why, item["reason"])
+
+    def test_when_processes_cannot_be_listed(self) -> None:
+        self.cargo()
+        self.write(".npm/_cacache/blob", 10)
+
+        def broken(timeout):
+            raise dj.ProbeError("lsof is missing")
+        with mock.patch.object(dj, "snapshot", broken):
+            self.assertAllInUse("lsof is missing")
+
+    def test_when_git_cannot_read_the_checkout(self) -> None:
+        root = self.cargo()
+        self.write(root / ".git/index", text="garbage")
+        self.assertAllInUse("could not")
+
+    def test_when_the_project_is_not_in_git(self) -> None:
+        self.write("app/Cargo.toml", text="[package]")
+        self.build(self.home / "app")
+        self.assertAllInUse("not in a git repository")
+
+    def test_when_part_of_it_cannot_be_read(self) -> None:
+        root = self.cargo()
+        with unreadable(root / "target/debug"):
+            self.assertAllInUse("could not be read")
+
+    def test_a_probe_that_does_not_see_this_very_process_is_refused(self) -> None:
+        with mock.patch.object(dj, "open_paths", lambda timeout: {1: ("/", [])}):
+            with self.assertRaises(dj.ProbeError):
+                REAL_SNAPSHOT(20)
+
+
+class unreadable:
+    """scandir refuses one folder; chmod would not stop a root test run."""
+
+    def __init__(self, path: Path):
+        self.path, self.real = str(path), os.scandir
+
+    def __enter__(self):
+        def scandir(p):
+            if os.fspath(p) == self.path:
+                raise PermissionError(13, "Permission denied", self.path)
+            return self.real(p)
+        self.patch = mock.patch.object(dj.os, "scandir", scandir)
+        self.patch.start()
+
+    def __exit__(self, *exc):
+        self.patch.stop()
+
+
+class TestLargePersonalItems(HomeCase):
+    """Scenario: Large personal items are surfaced without a removal offer."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.patch(mock.patch.object(dj, "LARGE", 100 * KB))
+        self.write("Library/Application Support/Steam/steamapps/common/Game/data", 400 * KB)
+        self.write(".ollama/models/blobs/sha", 300 * KB)
+        self.write("Parallels/Win.pvm/disk.hds", 200 * KB)
+        self.write("Movies/raw.mov", 150 * KB)
+
+    def test_each_is_the_operators_decision(self) -> None:
+        self.assertEqual(
+            [(p, i["kind"], i["state"]) for p, i in self.items().items()],
+            [("Library/Application Support/Steam/steamapps/common/Game", "game",
+              "operator's decision"),
+             (".ollama/models", "model store", "operator's decision"),
+             ("Parallels/Win.pvm", "virtual machine", "operator's decision"),
+             ("Movies/raw.mov", "large file", "operator's decision")])
+
+    def test_no_removal_is_offered(self) -> None:
+        r = self.report()
+        self.assertEqual(r["reclaimable_bytes"], 0)
+        self.assertEqual(r["free_after_bytes"], r["free_bytes"])
+        self.assertNotRegex(self.run_it().lower(), r"\brm\b|delete|remove")
+
+    def test_a_small_one_is_not_listed(self) -> None:
+        self.write(".lmstudio/models/tiny.gguf", 10)
+        self.assertNotIn(".lmstudio/models", self.items())
+
+
+class TestUnreadableFolders(HomeCase):
+    """Scenario: An unreadable folder is reported."""
+
+    def test_the_report_completes_and_names_it(self) -> None:
+        self.cargo()
+        secret = self.home / "private"
+        secret.mkdir()
+        with unreadable(secret):
+            r = self.report()
+            out = self.run_it()
+        self.assertEqual(r["skipped"], [{"path": str(secret), "error": "Permission denied"}])
+        self.assertIn("~/private: Permission denied", out)
+        self.assertEqual(len(r["items"]), 1)
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads everything")
+    def test_a_real_permission_error_is_named(self) -> None:
+        secret = self.home / "private"
+        secret.mkdir()
+        self.age()
+        secret.chmod(0)
+        self.assertEqual([s["path"] for s in self.report(fresh=True)["skipped"]],
+                         [str(secret)])
+
+    def test_an_unreadable_known_place_is_named(self) -> None:
+        common = self.home / "Library/Application Support/Steam/steamapps/common"
+        common.mkdir(parents=True)
+        with unreadable(common):
+            self.assertEqual([s["path"] for s in self.report()["skipped"]], [str(common)])
+
+
+class TestReportingChangesNothing(HomeCase):
+    def test_the_tree_is_identical_afterwards(self) -> None:
+        root = self.cargo()
+        self.git(root, "worktree", "add", "-q", "../lane", "-b", "lane")
+        self.write(".npm/_cacache/blob", 10)
+        self.age()  # leaves every index stat-dirty, which `git status` would refresh
+
+        def state():
+            seen = {}
+            for base, dirs, files in os.walk(self.home):
+                for name in dirs + files:
+                    p = os.path.join(base, name)
+                    st = os.lstat(p)
+                    seen[p] = (st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+            return seen
+        before = state()
+        self.run_it(fresh=True)
+        self.assertEqual(state(), before)
+
+
+class TestBuildOutputNeedsProof(HomeCase):
+    def test_each_ecosystem_is_recognised(self) -> None:
+        for name, manifest, files in (
+            ("target", "Cargo.toml", ["CACHEDIR.TAG"]),
+            ("target", "pom.xml", ["maven-status/x"]),
+            ("node_modules", "package.json", [".modules.yaml"]),
+            (".next", "package.json", ["BUILD_ID"]),
+            (".venv", "pyproject.toml", ["pyvenv.cfg"]),
+            ("obj", "App.csproj", ["project.assets.json"]),
+            ("cdk.out", "cdk.json", ["manifest.json", "asset.1f/index.js"]),
+            ("cdk.out", "cdk.json", ["manifest.json", "App.assets.json"]),
+        ):
+            with self.subTest(name=name, manifest=manifest, files=files):
+                app = f"p{len(list(self.home.iterdir()))}"
+                self.repo(app, {manifest: "x"}, f"{name}/\n")
+                for f in files:
+                    self.write(f"{app}/{name}/{f}", 10)
+                self.assertEqual(self.items()[f"{app}/{name}"]["state"], "rebuildable")
+
+    def test_output_that_ignores_itself_is_recognised(self) -> None:
+        self.repo("app", {"pyproject.toml": "x"})
+        self.write("app/.venv/pyvenv.cfg", 10)
+        self.write("app/.venv/.gitignore", text="*\n")
+        self.assertEqual(self.items()["app/.venv"]["state"], "rebuildable")
+
+    def assertNotListed(self, path: str) -> None:
+        self.assertNotIn(path, self.items())
+
+    def test_a_name_alone_is_refused(self) -> None:
+        self.repo("app", {"README": "x"}, "target/\n")
+        self.build(self.home / "app")
+        self.assertNotListed("app/target")
+
+    def test_a_manifest_further_up_is_refused(self) -> None:
+        self.repo("app", {"Cargo.toml": "x"}, "target/\n")
+        self.build(self.home / "app/data")
+        self.assertNotListed("app/data/target")
+
+    def test_a_folder_without_the_tools_signature_is_refused(self) -> None:
+        self.repo("app", {"Cargo.toml": "x"}, "target/\n")
+        self.write("app/target/mine.txt", 10)
+        self.assertNotListed("app/target")
+
+    def test_cdk_out_needs_both_the_manifest_and_assets(self) -> None:
+        self.repo("app", {"cdk.json": "{}"}, "cdk.out/\n")
+        self.write("app/cdk.out/manifest.json", 10)
+        self.assertNotListed("app/cdk.out")
+
+    def test_a_folder_git_does_not_ignore_is_refused(self) -> None:
+        root = self.repo("app", {"Cargo.toml": "x"})
+        self.build(root)
+        self.assertNotListed("app/target")
+
+    def test_a_folder_only_the_operators_own_settings_ignore_is_refused(self) -> None:
+        root = self.repo("app", {"Cargo.toml": "x"})
+        self.write(root / ".git/info/exclude", text="target/\n")
+        self.build(root)
+        self.assertNotListed("app/target")
+
+    def test_a_folder_only_a_global_gitignore_ignores_is_refused(self) -> None:
+        self.write(".gitignore", text="target/\n")
+        self.write("gitconfig", text=f"[core]\n excludesFile = {self.home}/.gitignore\n")
+        root = self.repo("app", {"Cargo.toml": "x"})
+        self.build(root)
+        with mock.patch.dict(os.environ, GIT_CONFIG_GLOBAL=str(self.home / "gitconfig")):
+            self.assertNotListed("app/target")
+
+    def test_a_folder_the_project_un_ignores_is_refused(self) -> None:
+        root = self.repo("app", {"Cargo.toml": "x"}, "*\n!target/\n!target/**\n")
+        self.build(root)
+        self.assertNotListed("app/target")
+
+    def test_a_folder_with_tracked_files_is_refused(self) -> None:
+        root = self.repo("app", {"package.json": "x", "node_modules/fixture.js": "x"},
+                         "node_modules/\n")
+        self.write(root / "node_modules/.package-lock.json", 10)
+        self.assertNotListed("app/node_modules")
+
+    def test_a_generic_dist_is_refused(self) -> None:
+        self.repo("app", {"package.json": "x"}, "dist/\n")
+        self.write("app/dist/index.js", 10)
+        self.assertNotListed("app/dist")
+
+    def test_output_holding_a_repository_is_the_operators_decision(self) -> None:
+        self.repo("app", {"pyproject.toml": "x"}, ".venv/\n")
+        self.write("app/.venv/pyvenv.cfg", 10)
+        self.repo("app/.venv/src/editable", {"work.py": "x"})
+        self.assertEqual(self.items()["app/.venv"]["state"], "operator's decision")
+
+    def test_a_linked_folder_is_never_listed(self) -> None:
+        root = self.repo("app", {"Cargo.toml": "x"}, "target\n")
+        self.build(self.home / "store")
+        os.symlink(self.home / "store/target", root / "target")
+        self.assertEqual(self.items(), {})
+
+
+class TestTimeLimit(HomeCase):
+    def test_unfinished_areas_are_named(self) -> None:
+        self.cargo("work/app")
+        r = self.report(seconds=0.0)
+        out = self.run_it(seconds=0.0)
+        self.assertEqual(r["unfinished"], [str(self.home)])
+        self.assertIn("did not finish", out)
+        self.assertEqual(r["reclaimable_bytes"], 0)
+
+    def test_a_partly_measured_item_is_in_use_and_reads_at_least(self) -> None:
+        root = self.cargo("app", 512 * KB)
+        self.cargo(".hidden/app")
+        slow, real = str(root / "target/debug"), os.scandir
+
+        def scandir(p):
+            if os.fspath(p) == slow:
+                time.sleep(3)
+            return real(p)
+        with mock.patch.object(dj.os, "scandir", scandir), \
+                mock.patch.object(dj, "GRACE", 0.1):
+            r = self.report(seconds=1.0)
+            out = self.run_it(seconds=1.0)
+        item = next(i for i in r["items"] if i["path"].endswith("target"))
+        self.assertFalse(item["complete"])
+        self.assertEqual(item["state"], "in use")
+        self.assertIn("at least", out)
+        self.assertEqual(r["unfinished"], [str(self.home / ".hidden"),
+                                           str(self.home / "app/target")])
+
+
+class TestHonestSizes(HomeCase):
+    def test_a_sparse_file_counts_what_it_occupies(self) -> None:
+        root = self.cargo("app", 0)
+        with open(root / "target/debug/sparse", "wb") as f:
+            f.truncate(500 * 1024 * KB)
+        if os.lstat(root / "target/debug/sparse").st_blocks * 512 > 1024 * KB:
+            self.skipTest("this filesystem has no sparse files")
+        self.assertLess(self.items()["app/target"]["bytes"], 1024 * KB)
+
+    def test_hard_links_count_once(self) -> None:
+        root = self.cargo("app", 512 * KB)
+        os.link(root / "target/debug/app", root / "target/debug/app2")
+        r = self.report()
+        self.assertLess(r["items"][0]["bytes"], 600 * KB)
+        self.assertEqual(r["reclaimable_bytes"], r["items"][0]["bytes"])
+
+    def test_a_file_also_linked_from_outside_is_not_freed(self) -> None:
+        root = self.cargo("app", 512 * KB)
+        os.link(root / "target/debug/app", self.home / "keep")
+        r = self.report()
+        self.assertGreater(r["items"][0]["bytes"], 500 * KB)
+        self.assertLess(r["reclaimable_bytes"], 100 * KB)
+
+    def test_a_worktrees_size_excludes_its_build_output(self) -> None:
+        root = self.cargo()
+        self.git(root, "worktree", "add", "-q", "../lane", "-b", "lane")
+        self.build(self.home / "lane", 512 * KB)
+        self.assertLess(self.items()["lane"]["bytes"], 100 * KB)
+
+
+class TestCommandLine(HomeCase):
+    def test_it_runs_as_a_script_and_offers_no_delete_flag(self) -> None:
+        self.cargo()
+        self.age()
+        cmd = [sys.executable, str(SCRIPTS / "disk_janitor.py")]
+        out = subprocess.run([*cmd, "--root", str(self.home), "--json"],
+                             capture_output=True, text=True, check=True).stdout
+        self.assertEqual(len(json.loads(out)["items"]), 1)
+        self.assertEqual(subprocess.run([*cmd, "--yes"], capture_output=True).returncode, 2)
+        self.assertFalse((SCRIPTS / "__pycache__").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
