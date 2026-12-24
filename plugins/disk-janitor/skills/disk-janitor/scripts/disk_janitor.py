@@ -9,13 +9,15 @@ largest first. Each is one of:
     in use                live work needs it, or that could not be ruled out
     operator's decision   only a person knows whether it matters
 
-It reports and changes nothing: there is no flag that removes anything.
+It changes nothing unless `--reclaim` names items from the report. Each is
+checked again right before it goes, and only a rebuildable one does.
 
 Stdlib only; needs `git`, plus `ps` and (on macOS) `lsof`.
 
 Usage:
-    ./disk_janitor.py                  # the home folder and known places
-    ./disk_janitor.py --json           # machine-readable
+    ./disk_janitor.py                       # the home folder and known places
+    ./disk_janitor.py --json                # machine-readable
+    ./disk_janitor.py --reclaim PATH ...    # remove these approved items
 """
 
 from __future__ import annotations
@@ -32,13 +34,14 @@ import stat
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 from pathlib import Path
-from typing import Callable, NamedTuple
+from typing import Callable, Iterator, NamedTuple
 
 REBUILDABLE = "rebuildable"
 IN_USE = "in use"
@@ -48,6 +51,8 @@ LARGE = 1024 ** 3       # a personal item smaller than this is not listed
 RECENT = 3600           # files written this recently mean work is under way
 WALKERS = 4
 GRACE = 2.0             # how long a folder read may overrun the limit
+FRESH = 120             # a search older than this may have missed a new link
+CLEARING = 1800         # how long a tool may take to clear its cache
 
 # Names come off the filesystem and land in a table a person acts on. ESC is
 # not whitespace, so `str.split` leaves it and a crafted name could rewrite rows.
@@ -87,6 +92,19 @@ OUTPUT_NAMES = {o.name for o in OUTPUTS}
 
 
 @dataclass(frozen=True)
+class Clear:
+    """A tool's own command for clearing its cache.
+
+    `{}` is the approved folder, less `sub`. It has to win over the tool's own
+    settings, or the command would clear a folder nobody approved.
+    """
+    programs: tuple[str, ...]                   # the first one installed is used
+    args: tuple[str, ...]
+    env: tuple[tuple[str, str], ...] = ()
+    sub: str = ""                               # the tool adds this to the folder itself
+
+
+@dataclass(frozen=True)
 class Place:
     """A fixed location one tool owns. `/*` at the end means each child."""
     kind: str
@@ -94,6 +112,7 @@ class Place:
     env: str = ""                   # variable that moves the tool's folder
     env_sub: str = ""               # the place's path inside that folder
     tools: tuple[str, ...] = ()     # programs that use it; set only for caches
+    clear: Clear | None = None      # none: no command is known to clear only this
 
 
 # Program names without a version or script ending; see `program`.
@@ -116,32 +135,52 @@ SHELL_CODE, SHELL_VALUE = r"-[a-z]*c", r"[-+][a-zA-Z]*[oO]|--rcfile|--init-file"
 # macOS refuses these to a terminal without permission, and nobody builds in them.
 MEDIA = (".Trash", "Pictures", "Music", "Movies")
 
+CLEAR_NPM = Clear(("npm",), ("cache", "clean", "--force", "--cache={}"), sub="_cacache")
+CLEAR_PNPM = Clear(("pnpm",), ("store", "prune", "--store-dir={}"))
+# Yarn 2 and later would otherwise clear its shared cache instead.
+CLEAR_YARN = Clear(("yarn",), ("cache", "clean", "--all"),
+                   (("YARN_CACHE_FOLDER", "{}"), ("YARN_ENABLE_GLOBAL_CACHE", "false"),
+                    ("YARN_ENABLE_MIRROR", "false")))
+CLEAR_BUN = Clear(("bun",), ("pm", "cache", "rm"), (("BUN_INSTALL_CACHE_DIR", "{}"),))
+CLEAR_GO_MODULES = Clear(("go",), ("clean", "-modcache"), (("GOMODCACHE", "{}"),))
+CLEAR_GO_BUILD = Clear(("go",), ("clean", "-cache"), (("GOCACHE", "{}"),))
+CLEAR_PIP = Clear(("pip3", "pip"), ("cache", "purge"), (("PIP_CACHE_DIR", "{}"),))
+CLEAR_UV = Clear(("uv",), ("cache", "clean", "--cache-dir={}"))
+CLEAR_NUGET = Clear(("dotnet",), ("nuget", "locals", "global-packages", "--clear"),
+                    (("NUGET_PACKAGES", "{}"),))
+CLEAR_PLAYWRIGHT = Clear(("playwright",), ("uninstall", "--all"),
+                         (("PLAYWRIGHT_BROWSERS_PATH", "{}"),))
+
 PLACES = (
-    Place("npm cache", ".npm/_cacache", "npm_config_cache", "_cacache", NPM),
-    Place("pnpm store", "Library/pnpm/store", tools=("pnpm", "pnpx")),
-    Place("pnpm store", ".local/share/pnpm/store", tools=("pnpm", "pnpx")),
-    Place("Yarn cache", "Library/Caches/Yarn", "YARN_CACHE_FOLDER", tools=YARN),
-    Place("Yarn cache", ".cache/yarn", tools=YARN),
-    Place("Yarn cache", ".yarn/berry/cache", tools=YARN),
-    Place("Bun cache", ".bun/install/cache", tools=("bun", "bunx")),
+    Place("npm cache", ".npm/_cacache", "npm_config_cache", "_cacache", NPM, CLEAR_NPM),
+    Place("pnpm store", "Library/pnpm/store", tools=("pnpm", "pnpx"), clear=CLEAR_PNPM),
+    Place("pnpm store", ".local/share/pnpm/store", tools=("pnpm", "pnpx"), clear=CLEAR_PNPM),
+    Place("Yarn cache", "Library/Caches/Yarn", "YARN_CACHE_FOLDER", tools=YARN,
+          clear=CLEAR_YARN),
+    Place("Yarn cache", ".cache/yarn", tools=YARN, clear=CLEAR_YARN),
+    Place("Yarn cache", ".yarn/berry/cache", tools=YARN, clear=CLEAR_YARN),
+    Place("Bun cache", ".bun/install/cache", tools=("bun", "bunx"), clear=CLEAR_BUN),
     Place("Cargo registry", ".cargo/registry", "CARGO_HOME", "registry", CARGO),
     Place("Cargo git cache", ".cargo/git", "CARGO_HOME", "git", CARGO),
-    Place("Go modules", "go/pkg/mod", "GOMODCACHE", tools=GO),
-    Place("Go modules", "go/pkg/mod", "GOPATH", "pkg/mod", GO),
-    Place("Go build cache", "Library/Caches/go-build", "GOCACHE", tools=GO),
-    Place("Go build cache", ".cache/go-build", tools=GO),
-    Place("pip cache", "Library/Caches/pip", "PIP_CACHE_DIR", tools=("pip",)),
-    Place("pip cache", ".cache/pip", tools=("pip",)),
-    Place("uv cache", ".cache/uv", "UV_CACHE_DIR", tools=("uv", "uvx")),
+    Place("Go modules", "go/pkg/mod", "GOMODCACHE", tools=GO, clear=CLEAR_GO_MODULES),
+    Place("Go modules", "go/pkg/mod", "GOPATH", "pkg/mod", GO, CLEAR_GO_MODULES),
+    Place("Go build cache", "Library/Caches/go-build", "GOCACHE", tools=GO,
+          clear=CLEAR_GO_BUILD),
+    Place("Go build cache", ".cache/go-build", tools=GO, clear=CLEAR_GO_BUILD),
+    Place("pip cache", "Library/Caches/pip", "PIP_CACHE_DIR", tools=("pip",), clear=CLEAR_PIP),
+    Place("pip cache", ".cache/pip", tools=("pip",), clear=CLEAR_PIP),
+    Place("uv cache", ".cache/uv", "UV_CACHE_DIR", tools=("uv", "uvx"), clear=CLEAR_UV),
+    # `brew cleanup` also removes old versions of what is installed.
     Place("Homebrew cache", "Library/Caches/Homebrew", "HOMEBREW_CACHE",
           tools=("brew",)),
     Place("Gradle cache", ".gradle/caches", "GRADLE_USER_HOME", "caches", GRADLE),
     Place("NuGet packages", ".nuget/packages", "NUGET_PACKAGES",
-          tools=("dotnet", "nuget", "msbuild")),
+          tools=("dotnet", "nuget", "msbuild"), clear=CLEAR_NUGET),
     Place("CocoaPods cache", "Library/Caches/CocoaPods", tools=("pod",)),
     Place("Playwright browsers", "Library/Caches/ms-playwright",
-          "PLAYWRIGHT_BROWSERS_PATH", tools=("playwright",)),
-    Place("Playwright browsers", ".cache/ms-playwright", tools=("playwright",)),
+          "PLAYWRIGHT_BROWSERS_PATH", tools=("playwright",), clear=CLEAR_PLAYWRIGHT),
+    Place("Playwright browsers", ".cache/ms-playwright", tools=("playwright",),
+          clear=CLEAR_PLAYWRIGHT),
     # `mvn install` puts artifacts here that exist nowhere else.
     Place("Maven repository", ".m2/repository"),
     Place("game", "Library/Application Support/Steam/steamapps/common/*"),
@@ -198,6 +237,7 @@ class Item:
     path: str
     kind: str
     tools: tuple[str, ...] = ()
+    clear: Clear | None = None
     checkout: Checkout | None = None
     output: bool = False
     proof: str = ""                     # the signature file git is asked about
@@ -209,6 +249,7 @@ class Item:
     newest: float = 0.0
     unread: bool = False
     unfinished: bool = False
+    mount: str = ""                     # where another volume starts, in it or at it
     holds_repo: bool = False
     listed: bool = True                 # false: on another volume, read only for links
 
@@ -218,7 +259,7 @@ class Item:
 
     @property
     def complete(self) -> bool:
-        return not (self.unread or self.unfinished)
+        return not (self.unread or self.unfinished or self.mount)
 
 
 def clean(text: str) -> str:
@@ -380,7 +421,7 @@ class Link(NamedTuple):
 class Walker:
     """Adds up sizes and finds projects, on one volume, following no link.
 
-    It leaves that volume only to read the links of a worktree git knows about.
+    On any other volume it only reads the links of the projects there.
     """
 
     def __init__(self, home: str):
@@ -489,8 +530,14 @@ class Walker:
             return []
         away = device != self.device
         if away and not job.known:
-            self.skip(job.path, "on another volume, so work in it was not checked", job)
-            return []
+            self.skip(job.path, "on another volume, so its size is not counted")
+            if job.item:
+                with self.gate:
+                    job.item.mount = job.item.mount or job.path
+            if not job.searches:
+                return []
+            unlisted = None if job.explore else replace(job.item, links={}, listed=False)
+            job = replace(job, item=unlisted, known=True)
 
         item, checkout = job.item, job.checkout
         names = {e.name for e in entries}
@@ -550,9 +597,11 @@ class Walker:
         if not job.searches:
             return
         out = job.item.path if job.links else ""
+        root = checkout.root if checkout and checkout.root != self.home else os.path.dirname(out)
         target = os.path.realpath(path)
-        # A link to a folder it is in, up to `/`, is a loop and says nothing.
-        if inside(job.path, target) or out and inside(target, out):
+        # A link back up to its own project, or within its own output, says nothing.
+        if out and inside(target, out) or root and inside(job.path, target) \
+                and inside(target, root):
             return
         target = canonical(target)
         with self.gate:
@@ -668,7 +717,7 @@ def known_places(walker: Walker) -> list[Job]:
                 walker.skip(path, "on another volume")
                 continue
             walker.claimed.add(path)
-            item = Item(path, place.kind, tools=place.tools, personal=not place.tools)
+            item = Item(path, place.kind, place.tools, place.clear, personal=not place.tools)
             if stat.S_ISDIR(st.st_mode):
                 jobs.append(Job(path, item, explore=False))
             else:
@@ -828,17 +877,21 @@ def process_name(comm: str) -> str:
     return clean(os.path.basename(comm) if comm.startswith("/") else comm.lstrip("-"))
 
 
-def run_probe(cmd: list[str], timeout: float, ok: tuple[int, ...] = (0,)) -> bytes:
+def run_probe(cmd: list[str], timeout: float, ok: tuple[int, ...] = (0,), cwd: str = "/",
+              env: dict[str, str] | None = None) -> bytes:
+    name = os.path.basename(cmd[0])
     try:
         # From /, so the probe itself never looks like work in this folder.
-        r = subprocess.run(cmd, cwd="/", stdin=subprocess.DEVNULL, capture_output=True,
-                           timeout=max(0.1, timeout))
+        r = subprocess.run(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                           capture_output=True, timeout=max(0.1, timeout))
     except subprocess.TimeoutExpired:
-        raise ProbeError(f"{cmd[0]} did not finish in time") from None
+        raise ProbeError(f"{name} did not finish in time") from None
     except OSError as e:
-        raise ProbeError(f"{cmd[0]} could not run: {e.strerror}") from None
+        raise ProbeError(f"{name} could not run: {e.strerror}") from None
     if r.returncode not in ok:
-        raise ProbeError(f"{cmd[0]} failed with exit {r.returncode}")
+        said = os.fsdecode(r.stderr).strip().splitlines()
+        raise ProbeError(f"{name} failed with exit {r.returncode}"
+                         + (f": {said[-1]}" if said else ""))
     return r.stdout
 
 
@@ -965,38 +1018,61 @@ class Activity:
 
 # --- the report --------------------------------------------------------------
 
-def survey(home: str, seconds: float) -> dict:
-    start = time.monotonic()
-    walk_until = start + seconds * 0.85
-    git_until = start + seconds * 0.95
+@dataclass
+class Search:
+    """What one look through the home folder found."""
+    walker: Walker
+    items: list[Item]
+    links: list[Link]       # those that lead to an item, or a folder it is in
+    running: Activity
+    at: float               # when the last folder was read
 
+
+def search(home: str, seconds: float) -> Search:
+    start = time.monotonic()
     walker = Walker(home)
     jobs = known_places(walker)
     jobs.append(Job(home))          # last in, first walked
-    walker.run(jobs, walk_until)
-
-    def activity(c: Checkout) -> None:
-        try:
-            c.live = git_activity(c, git_until - time.monotonic())
-        except ProbeError as e:
-            c.live = f"could not tell: {e}"
+    walker.run(jobs, start + seconds * 0.85)
+    at, git_until = time.monotonic(), start + seconds * 0.95
 
     with ThreadPoolExecutor(8) as pool:
         items = check_outputs(walker, pool, git_until)
         links = [link for link in walker.links if any(borrows(i, link) for i in items)]
-        relevant = {c for i in items for c in lineage(i.checkout)}
-        relevant |= {c for link in links for c in lineage(link.source)}
-        list(pool.map(activity, relevant))
+        checkouts = involved(items, links)
+        ask_git(pool, checkouts, git_until)
+    running, blind = look(start + seconds)
+    judge(items, checkouts, links, running, blind, walker)
+    return Search(walker, items, links, running, at)
 
-    try:
-        running, blind = Activity(snapshot(max(3.0, start + seconds - time.monotonic()))), None
-    except ProbeError as e:
-        running, blind = Activity([]), f"could not tell what is running: {e}"
 
-    judge(items, relevant, links, running, blind, walker)
-    items = [i for i in items if not i.personal or i.bytes >= LARGE or i.unfinished]
+def survey(home: str, seconds: float) -> dict:
+    found = search(home, seconds)
+    items = [i for i in found.items if not i.personal or i.bytes >= LARGE or i.unfinished]
     items.sort(key=lambda i: (-i.bytes, i.path))
-    return summarise(items, walker, running, seconds)
+    return summarise(items, found.walker, found.running, seconds)
+
+
+def involved(items: list[Item], links: list[Link]) -> set[Checkout]:
+    return {c for owner in (*(i.checkout for i in items), *(link.source for link in links))
+            for c in lineage(owner)}
+
+
+def ask_git(pool: ThreadPoolExecutor, checkouts: set[Checkout], until: float) -> None:
+    def ask(c: Checkout) -> None:
+        try:
+            c.live = git_activity(c, until - time.monotonic())
+        except ProbeError as e:
+            c.live = f"could not tell: {e}"
+    list(pool.map(ask, checkouts))
+
+
+def look(until: float) -> tuple[Activity, str | None]:
+    """What is running, and why that could not be told, if it could not."""
+    try:
+        return Activity(snapshot(max(3.0, until - time.monotonic()))), None
+    except ProbeError as e:
+        return Activity([]), f"could not tell what is running: {e}"
 
 
 def lineage(c: Checkout | None):
@@ -1008,6 +1084,12 @@ def lineage(c: Checkout | None):
 def borrows(item: Item, link: Link) -> bool:
     """Is this output, or a folder it is in, what the link leads to?"""
     return item.output and (inside(item.path, link.target) or inside(link.target, item.path))
+
+
+def together(a: str, b: str, home: str) -> bool:
+    """Whether two folders could belong to one project that has no git."""
+    shared = os.path.commonpath([a, b])
+    return shared in (a, b) or shared != home and inside(shared, home)
 
 
 def users(links: list[Link], walker: Walker, running: Activity) -> list[tuple[Link, bool, str]]:
@@ -1027,7 +1109,7 @@ def users(links: list[Link], walker: Walker, running: Activity) -> list[tuple[Li
             live = any(c.live for c in lineage(link.source))
         else:
             live = link.folder != walker.home and any(
-                inside(cwd, link.folder) or inside(link.folder, cwd) for cwd in plain)
+                together(cwd, link.folder, walker.home) for cwd in plain)
         if live:
             found.append((link, False, f"live work in {name} links to it"))
         elif not link.source:
@@ -1064,6 +1146,7 @@ def check_outputs(walker: Walker, pool: ThreadPoolExecutor, until: float) -> lis
             tree.newest = max(tree.newest, i.newest)
             tree.unread |= i.unread
             tree.unfinished |= i.unfinished
+            tree.mount = tree.mount or i.mount
     return [i for i in listed if i not in refused]
 
 
@@ -1071,7 +1154,7 @@ def judge(items: list[Item], checkouts: set[Checkout], links, running: Activity,
           blind: str | None, walker: Walker) -> None:
     """Mark each item. `rebuildable` is what is left when every check has passed."""
     now = time.time()
-    for i in walker.items:
+    for i in (*walker.items, *items):
         if i.checkout:
             i.checkout.newest = max(i.checkout.newest, i.newest)
     for c in checkouts:
@@ -1100,7 +1183,9 @@ def judge(items: list[Item], checkouts: set[Checkout], links, running: Activity,
         if i.output:
             live = live or unknown
         if not live and not i.complete:
-            live = ("part of it could not be read" if i.unread
+            live = ("it is on another volume" if i.mount == i.path
+                    else "another volume is mounted inside it" if i.mount
+                    else "part of it could not be read" if i.unread
                     else "it was not fully checked in time")
         if live:
             i.state, i.reason = IN_USE, live
@@ -1108,6 +1193,8 @@ def judge(items: list[Item], checkouts: set[Checkout], links, running: Activity,
             i.reason = "a git repository is inside it"
         elif i.kind == "worktree":
             i.reason = "idle; its files may be wanted"
+        elif i.tools and not i.clear:
+            i.reason = f"idle; no {i.tools[0]} command is known to clear only this"
         else:
             i.state = REBUILDABLE
             i.reason = "nothing is using it"
@@ -1154,16 +1241,17 @@ def summarise(items: list[Item], walker: Walker, running: Activity,
     }
 
 
-def show(report: dict, home: str) -> str:
-    def short(path: str) -> str:
-        return clean("~" + path[len(home):] if inside(path, home) else path)
+def short(path: str, home: str) -> str:
+    return clean("~" + path[len(home):] if inside(path, home) else path)
 
+
+def show(report: dict, home: str) -> str:
     lines = []
     for i in report["items"]:
         size = ("" if i["complete"] else "at least ") + human(i["bytes"])
         why = f" ({clean(i['reason'])})" if i["reason"] else ""
         lines.append(f"{size:>16}  {i['state']:<19}  {i['kind']:<20}  "
-                     f"{short(i['path'])}{why}")
+                     f"{short(i['path'], home)}{why}")
     if not lines:
         lines.append("nothing to list")
     lines += ["",
@@ -1173,12 +1261,189 @@ def show(report: dict, home: str) -> str:
               f"({human(report['reclaimable_bytes'])} rebuildable)"]
     if report["skipped"]:
         lines += ["", "skipped:"]
-        lines += [f"  ! {short(s['path'])}: {clean(s['error'])}" for s in report["skipped"]]
+        lines += [f"  ! {short(s['path'], home)}: {clean(s['error'])}" for s in report["skipped"]]
     if report["unfinished"]:
         lines += ["", f"did not finish in {report['seconds']:.0f}s: "
-                  + ", ".join(map(short, report["unfinished"]))]
+                  + ", ".join(short(p, home) for p in report["unfinished"])]
     lines += ["", *map(clean, report["notes"]), "Nothing was changed."]
     return "\n".join(lines)
+
+
+# --- reclaiming --------------------------------------------------------------
+
+def reclaim(home: str, paths: list[str], seconds: float) -> Iterator[dict]:
+    """Remove the approved items one by one, and say what became of each."""
+    found = None
+    for path in dict.fromkeys(as_reported(p, home) for p in paths):
+        if not found or time.monotonic() - found.at > FRESH:
+            found = search(home, seconds)
+        item = next((i for i in found.items if i.path == path), None)
+        kind, outcome, why, gone = "", "skipped", "it is not an item in the report", 0
+        if item:
+            kind = item.kind
+            if item.state == REBUILDABLE:
+                item = recheck(item, found, seconds)
+            if item.state == REBUILDABLE:
+                outcome, why, gone = remove(item, home, seconds)
+            else:
+                yours = "yours to decide: " if item.state == DECISION else ""
+                why = yours + (item.reason or item.kind)
+        yield {"path": path, "kind": kind, "outcome": outcome, "reason": why,
+               "freed_bytes": gone}
+
+
+def as_reported(path: str, home: str) -> str:
+    """The report's spelling of a path. A link is not taken for what it leads to."""
+    path, own = os.path.abspath(os.path.expanduser(path)), os.path.abspath(Path.home())
+    return home + path[len(own):] if inside(path, own) else path
+
+
+def measure(item: Item, home: str, until: float) -> Item:
+    """The item as it is on disk now, not yet judged."""
+    now = replace(item, state=DECISION, reason="", own=0, links={}, newest=0.0, unread=False,
+                  unfinished=False, mount="", holds_repo=False)
+    Walker(home).run([Job(item.path, now, item.checkout, explore=False)], until)
+    return now
+
+
+def mount_points(table: str = "/proc/self/mountinfo") -> list[str]:
+    """Linux only: a folder of this same volume can be mounted inside another."""
+    try:
+        with open(table, "rb") as f:
+            return [os.fsdecode(re.sub(rb"\\([0-7]{3})", lambda m: bytes([int(m[1], 8)]),
+                                       line.split(b" ")[4])) for line in f]
+    except FileNotFoundError:
+        return []
+
+
+def recheck(item: Item, found: Search, seconds: float) -> Item:
+    """Judge one item again, asking everything but who links to it anew.
+
+    What is running comes last: it changes fastest.
+    """
+    until = time.monotonic() + seconds
+    if not os.path.isdir(item.path) or canonical(item.path) != item.path:
+        return replace(item, state=IN_USE, reason="it is no longer the folder in the report")
+    now = measure(item, found.walker.home, until)
+    now.mount = now.mount or next((m for m in mount_points() if inside(m, item.path)), "")
+    if item.output:
+        try:
+            if not proven(item.checkout.root, [now], until - time.monotonic()):
+                now.reason = "git no longer confirms it is build output"
+                return now
+        except ProbeError as e:
+            now.state, now.reason = IN_USE, f"could not tell: {e}"
+            return now
+    links = [link for link in found.links if borrows(item, link)]
+    checkouts = involved([now], links)
+    with ThreadPoolExecutor(8) as pool:
+        ask_git(pool, checkouts, until)
+    running, blind = look(until)
+    judge([now], checkouts, links, running, blind, found.walker)
+    return now
+
+
+def remove(item: Item, home: str, seconds: float) -> tuple[str, str, int]:
+    """The outcome, what there is to say about it, and the bytes that went."""
+    why = clear(item) if item.clear else delete(item)
+    left = measure(item, home, time.monotonic() + seconds)
+    gone = max(0, freed([item]) - freed([left])) if left.complete else 0
+    if why:
+        return "failed", why, gone
+    if item.clear and left.bytes:
+        if left.bytes >= item.bytes:
+            return "failed", f"{item.tools[0]} ran but freed nothing", 0
+        return "removed", f"{item.tools[0]} kept {human(left.bytes)}", gone
+    return "removed", "", gone
+
+
+def clear(item: Item) -> str:
+    """Have its tool clear a cache. Returns why it did not, if it did not."""
+    program = next(filter(None, map(shutil.which, item.clear.programs)), None)
+    if not program:
+        return f"{item.clear.programs[0]} is not installed, and only it may clear this"
+    folder = item.path
+    if item.clear.sub:
+        folder, name = os.path.split(folder)
+        if name != item.clear.sub:
+            return f"{item.clear.programs[0]} cannot be pointed at this folder"
+    env = {**os.environ, **{k: v.replace("{}", folder) for k, v in item.clear.env}}
+    try:
+        # A folder of its own, so no project's settings apply. Bun wants a package.json.
+        with tempfile.TemporaryDirectory() as cwd:
+            Path(cwd, "package.json").write_text("{}")
+            run_probe([program, *(a.replace("{}", folder) for a in item.clear.args)],
+                      CLEARING, cwd=cwd, env=env)
+    except (ProbeError, OSError) as e:
+        return str(e)
+    return ""
+
+
+def delete(item: Item) -> str:
+    """Delete build output. Returns the first thing that stopped it, if any did.
+
+    `fwalk` holds each folder open and enters no link, so nothing swapped in
+    meanwhile can lead it elsewhere. Its volume is checked the same way.
+    """
+    failed: list[str] = []
+
+    def note(why: OSError | str, path: str) -> None:
+        why = why if isinstance(why, str) else why.strerror or str(why)
+        failed.append(f"{why}: {os.path.relpath(path, item.path)}")
+
+    try:
+        delete_with(item, failed, note)
+    except OSError as e:
+        note(e, item.path)
+    return failed[0] if failed else ""
+
+
+def delete_with(item: Item, failed: list[str], note: Callable[[OSError | str, str], None]) -> None:
+    device = os.stat(os.path.dirname(item.path)).st_dev
+    # The error names only the last part of the path.
+    for folder, dirs, files, fd in os.fwalk(item.path, topdown=False, onerror=lambda e: note(
+            e, os.path.join(item.path, os.fsdecode(e.filename or "")))):
+        if os.fstat(fd).st_dev != device:
+            note("on another volume", folder)
+            continue
+        # The tool's own file goes last, so what a failure leaves is still recognised.
+        names = [*files, *dirs]
+        if folder == item.path:
+            names.sort(key=lambda name: name == item.proof)
+        for name in names:
+            if folder == item.path and name == item.proof and failed:
+                continue
+            try:
+                if stat.S_ISDIR(os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode):
+                    os.rmdir(name, dir_fd=fd)
+                else:
+                    os.unlink(name, dir_fd=fd)
+            except FileNotFoundError:
+                continue
+            except OSError as e:
+                note(e, os.path.join(folder, name))
+    if not failed:
+        os.rmdir(item.path)
+
+
+def reclaim_with(home: str, args: argparse.Namespace) -> int:
+    """Print each outcome as it happens. Returns the exit code."""
+    before, done = shutil.disk_usage(home).free, []
+    for i in reclaim(home, args.reclaim, args.seconds):
+        done.append(i)
+        if not args.json:
+            size = human(i["freed_bytes"]) if i["outcome"] != "skipped" else ""
+            why = f" ({clean(i['reason'])})" if i["reason"] else ""
+            print(f"{i['outcome']:<8}  {size:>8}  {short(i['path'], home)}{why}", flush=True)
+    gone, disk = sum(i["freed_bytes"] for i in done), shutil.disk_usage(home)
+    if args.json:
+        print(json.dumps({"home": home, "freed_bytes": gone, "free_before_bytes": before,
+                          "free_after_bytes": disk.free, "total_bytes": disk.total,
+                          "items": done}, indent=2))
+    else:
+        print(f"\nfreed       {human(gone)}\nfree space  {human(before)} before, "
+              f"{human(disk.free)} now, of {human(disk.total)}")
+    return int(any(i["outcome"] == "failed" for i in done))
 
 
 def main() -> None:
@@ -1187,17 +1452,22 @@ def main() -> None:
     ap.add_argument("--seconds", type=float, default=60.0,
                     help="stop after about this long and name what is left (default 60)")
     ap.add_argument("--json", action="store_true", help="machine-readable report")
+    ap.add_argument("--reclaim", nargs="+", default=[], metavar="PATH",
+                    help="remove these items from the report, each checked again first")
     # A file name can hold bytes the terminal cannot show; print it escaped.
     sys.stdout.reconfigure(errors="backslashreplace")
-    main_with(ap.parse_args())
+    sys.exit(main_with(ap.parse_args()))
 
 
-def main_with(args: argparse.Namespace) -> None:
+def main_with(args: argparse.Namespace) -> int:
     home = canonical(Path.home())
     if not os.path.isdir(home):
         sys.exit(f"no folder at {home}")
+    if args.reclaim:
+        return reclaim_with(home, args)
     report = survey(home, args.seconds)
     print(json.dumps(report, indent=2) if args.json else show(report, home))
+    return 0
 
 
 if __name__ == "__main__":

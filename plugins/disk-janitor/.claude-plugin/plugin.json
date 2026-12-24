@@ -1,6 +1,6 @@
 {
   "name": "disk-janitor",
-  "description": "See what is using the drive and what is safe to reclaim: build output, package caches, worktrees and large personal items ranked by size, with live work marked in use. Reports only; changes nothing",
+  "description": "See what is using the drive and what is safe to reclaim: build output, package caches, worktrees and large personal items ranked by size, with live work marked in use. Removes only the items you approve, each checked again first",
   "version": "0.1.0",
   "author": {
     "name": "LaFollett Labs LLC",

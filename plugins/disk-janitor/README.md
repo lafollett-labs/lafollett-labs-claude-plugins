@@ -2,20 +2,20 @@
 
 Parallel agent work fills a drive with build output, worktrees and package
 caches, and nothing tells you which of it a running lane still needs. This
-reports what is there, largest first, and what you could reclaim.
+reports what is there, largest first, and removes the items you approve.
 
 ```
 /plugin install disk-janitor
 ```
 
-It changes nothing on disk, and has no flag that would. Needs `python3` 3.9+
+It changes nothing until you name what may go. Needs `python3` 3.9+
 and `git`; no packages to install. macOS and Linux.
 
 ## Skills
 
 | Skill | |
 | - | - |
-| `/disk-janitor:disk-janitor` | ranked report of what is using the drive and what is safe to reclaim |
+| `/disk-janitor:disk-janitor` | ranked report of what is using the drive, then removal of the items you approve |
 
 ## Usage
 
@@ -23,6 +23,7 @@ and `git`; no packages to install. macOS and Linux.
 You: /disk-janitor:disk-janitor
 You: what's filling my disk?
 You: which build folders can go without breaking a running session?
+You: reclaim the first two
 ```
 
 ```text
@@ -34,6 +35,29 @@ You: which build folders can go without breaking a running session?
 free now               61.0G of 926.4G
 free after reclaiming  up to 71.5G (10.5G rebuildable)
 ```
+
+## Reclaiming
+
+```text
+removed       8.1G  ~/code/app/target
+skipped             ~/code/lane-2/target (open claude session (pid 5190))
+failed        1.2G  ~/code/api/target (Permission denied: debug/cache)
+
+freed       9.3G
+free space  61.0G before, 70.3G now, of 926.4G
+```
+
+Only an item the report marks rebuildable can go. The drive is searched again
+first, and right before each removal the item is measured and checked again: its
+processes, its git state, and live work that links to it. One that is no longer
+idle is skipped with the reason. A failure is reported and the rest continue.
+
+- **Build output** is deleted. A link inside it is removed, never followed, and
+  an item with another volume mounted inside it is skipped.
+- **A package cache** is cleared by its own tool: npm, pnpm, Yarn, Bun, Go, pip,
+  uv, .NET or Playwright. pnpm removes only packages no project uses.
+- **Everything else stays**: worktrees, source, and anything marked the
+  operator's decision.
 
 ## What the marks mean
 
@@ -54,8 +78,10 @@ free after reclaiming  up to 71.5G (10.5G rebuildable)
 
 **operator's decision**: games, applications, model stores, virtual machines and
 single files of 1 GiB or more, plus idle worktrees and the Maven repository,
-which can hold artifacts that exist nowhere else. These never count toward
-"free after reclaiming".
+which can hold artifacts that exist nowhere else. The Homebrew, Cargo, Gradle and
+CocoaPods caches are here too, because no command is known to clear only them:
+`brew cleanup`, for one, also removes old versions of what is installed. These
+never count toward "free after reclaiming".
 
 ## Tips
 
@@ -78,13 +104,17 @@ the report.
 
 **"Up to" is meant.** Sizes are the blocks files occupy, and a hard-linked file
 counts only when its last link would go. APFS clones and local snapshots can
-still hold space that no tool can see from outside.
+still hold space that no tool can see from outside. When something was removed
+and the free space did not move, that is usually why.
 
 **It cannot see everything.** Containers that mount a folder and other users'
-processes are invisible. Links to a project are looked for in your home folder and
-in every worktree of its repository, not elsewhere on other volumes. In a project outside git, a link counts when work
-runs above or below the folder it is in, not beside it. And work can start a second after the report. An agent
-started in a parent folder is pointed out rather than counted as live.
+processes are invisible. Links to a project are looked for in your home folder,
+on volumes mounted inside it, and in every worktree of its repository, not
+elsewhere on other volumes. A slow volume can keep that search from finishing,
+and then build output stays in use. Outside git, a link counts when work runs
+anywhere in the same top folder of your home. Work can start a second after a
+check. An agent started in a parent folder is pointed out rather than counted as
+live.
 
 **macOS may ask for permission** to read other apps' data the first time. Refuse
 and those folders are reported as skipped.

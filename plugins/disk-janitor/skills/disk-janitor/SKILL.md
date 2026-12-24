@@ -1,6 +1,6 @@
 ---
 name: disk-janitor
-description: Report what is using the drive and what is safe to reclaim, largest first, with live work marked in use. Use when the user asks what is filling their disk, why the drive is full, how much space build output, package caches, worktrees, games, models or VM disks take, or what can be cleared without breaking a running agent session or build. Reports only. For old plugin versions under ~/.claude/plugins, use plugin-janitor.
+description: Report what is using the drive and what is safe to reclaim, largest first, with live work marked in use, then remove the items the user approves. Use when the user asks what is filling their disk, why the drive is full, how much space build output, package caches, worktrees, games, models or VM disks take, or what can be cleared without breaking a running agent session or build, or asks to reclaim items from the report. For old plugin versions under ~/.claude/plugins, use plugin-janitor.
 ---
 
 # Disk Janitor
@@ -42,12 +42,14 @@ python3 "$DJ"          # takes about a minute; allow 90 seconds
 | Flag | |
 | - | - |
 | `--seconds <n>` | time limit, default 60; what it did not reach is named |
-| `--json` | every field, sizes in bytes |
+| `--json` | every field, sizes in bytes, full paths |
+| `--reclaim <path>...` | remove these items; each is checked again right before it goes |
 
 ## Read it back
 
 Lead with free space now and after, then the largest items under each mark. Pass on every folder it
-skipped or did not finish: those sizes are missing from the totals.
+skipped or did not finish: those sizes are missing from the totals. Pass on its notes about agents
+running above an item.
 
 | Mark | Meaning |
 | - | - |
@@ -55,8 +57,22 @@ skipped or did not finish: those sizes are missing from the totals.
 | `in use` | live work needs it, or a check could not answer; the reason follows |
 | `operator's decision` | personal, or possibly the only copy |
 
+## Reclaim what the user approves
+
 ```text
-the report is the whole job: remove nothing, and offer no removal of an "operator's decision" item
+after the report: ask which rebuildable items may go, naming path and size; then stop
+approved = the items the user named after seeing the report    # "clean it up" before a report approves nothing
+if approved is empty: done
+python3 "$DJ" --reclaim <each approved path, quoted, as --json gives it>
+    # it searches the drive again, then works through the list: run it in the background when long
+report every outcome with its reason, the bytes freed, and free space before and after
+if skipped or failed: say why; never remove it another way (rm, git clean, the tool's own command)
+```
+
+## Always
+
+```text
+offer no removal of an "operator's decision" item
 "in use" stands even when it looks stale; say the reason and let the user judge
 the list names the user's private folders: keep it out of issues, PRs, commits and chat channels
 ```

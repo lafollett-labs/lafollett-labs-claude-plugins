@@ -13,7 +13,7 @@ See [README.md](./README.md) for the full plugin list and repository tree.
 plugins/
   code-reviewer/            # PE code reviews (deprecated: use sdlc:review)
   context-handoff/          # /handoff-context + /resume-context
-  disk-janitor/             # Report what is using the drive, live work marked
+  disk-janitor/             # Report what is using the drive, reclaim what is approved
   issue-manager/            # GitHub Issue management (deprecated: use sdlc:plan)
   live-stock/               # herd: parallel sdlc lanes in herdr, merged and finished
   plugin-janitor/           # Plugin cache cleanup
