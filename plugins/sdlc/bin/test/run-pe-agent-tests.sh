@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Contract tests for the PE-agent reporting bar, the search boundary, and pe-governance + lens 4
-# enforcing the skill-authoring standard in both directions.
+# enforcing the skill-authoring standard: the least instruction that works, exact where it must be.
 # Asserts the PE agents and sdlc:review agree on what gates: one senior-reviewer
 # REPORTING BAR, every calibration valve routes to verification_receipts[] (never a
 # severity downgrade or a silent drop), MEDIUM+ gates while LOW/INFO are advisory (one
@@ -405,9 +405,10 @@ check_agent_set() {
 }
 
 # check_governance_standard <plugin-root> — pe-governance + lens 4 enforce the skill-authoring
-# standard in both directions, and pe-governance itself follows it.
+# standard (plain intent where a model can judge, exact form where it must hold), and pe-governance
+# itself follows it.
 check_governance_standard() {
-  local root="$1" s want row keys
+  local root="$1" s want row keys p3
   local f="$root/agents/pe-governance.md" pb="$root/skills/review/references/dispatch-playbook.md"
   local skill="$root/skills/review/SKILL.md"
   [ -f "$f" ] || { echo "pe-governance: agent missing"; return; }
@@ -422,22 +423,43 @@ check_governance_standard() {
     | sed 's|^|pe-governance: hard-coded severity in judgment content: |'
   # one severity for both directions: the MEDIUM row, and only that row, names each
   s="$(section "$f" '^## Severity Definitions')"
-  for want in 'prose' 'over-specif'; do
+  for want in 'prose' 'over-specif' 'stale reference'; do
     row="$(printf '%s\n' "$s" | grep -i -- "$want" | grep '^|')"
     { [ -n "$row" ] && ! printf '%s\n' "$row" | grep -qv 'MEDIUM'; } \
       || echo "pe-governance: '$want' is not exactly one MEDIUM severity row"
   done
-  for want in '500 lines' 'table of contents' 'one level deep' 'ticket' 'eval' 'costume' 'prose heuristic'; do
+  # an unenforced rule is reported either way: MEDIUM when something mechanical could enforce it, else LOW
+  printf '%s\n' "$s" | LC_ALL=C grep -E '^\|[^|]*MEDIUM' | grep -qF 'no-exceptions rule' \
+    || echo "pe-governance: an enforceable no-exceptions rule is not MEDIUM"
+  printf '%s\n' "$s" | LC_ALL=C grep -E '^\|[^|]*LOW' | grep -qF 'no-exceptions rule that nothing mechanical could enforce' \
+    || echo "pe-governance: an unenforceable no-exceptions rule is not LOW"
+  for want in '500 lines' 'table of contents' 'one level deep' 'ticket' 'eval' 'costume' 'prose heuristic' \
+              'plain intent' 'verbatim command' 'data contract' 'ordering that must hold' 'no-exceptions rule' 'stale reference'; do
     section "$f" '^## Pass 2' | grep -qi -- "$want" || echo "pe-governance: authoring check missing: $want"
   done
+  # the least-instruction standard never loosens the security checks
+  section "$f" '^## Pass 2' | grep -qF 'never relaxes Pass 3' || echo "pe-governance: plain intent can relax the security checks"
+  p3="$(section "$f" '^## Pass 3')"
+  for want in "is in the frontmatter \`tools\` list" 'is backed by the persona or rules file that grants it' \
+              'No secrets, credentials' 'is checked against the artifact that implements it'; do
+    printf '%s\n' "$p3" | grep -qF -- "$want" || echo "pe-governance: security check missing: $want"
+  done
+  printf '%s\n' "$s" | LC_ALL=C grep -E '^\|[^|]*HIGH' | grep -qF 'missing from frontmatter; authority claimed without a backing' \
+    || echo "pe-governance: a permission or authority gap is not HIGH"
   # lens 4 enforces the standard in both directions, in the text it dispatches
   [ -f "$pb" ] || return
-  for want in 'over-specif' 'prose heuristic' 'eval'; do
+  for want in 'over-specif' 'prose heuristic' 'eval' 'plain intent' 'verbatim command' 'data contract' \
+              'ordering that must hold' 'no-exceptions rule' 'stale reference'; do
     block "$pb" '^### 4[.]' | sed -n '/prompt augmentation:/,$p' | grep -qi -- "$want" \
       || echo "playbook: lens 4 missing: $want"
   done
   block "$pb" '^### 4[.]' | grep -qF 'Flag any prose decision tree that should' \
     && echo "playbook: lens 4 enforces one direction only"
+  # a branch written in prose is not a defect in itself
+  for want in "$f" "$pb"; do
+    grep -qE 'as a prose decision tree|control flow left as (a )?prose' "$want" \
+      && echo "$(basename "$want" .md): asks for pseudocode wherever there is a decision"
+  done
   # every lens key the dispatch prompt injects has a playbook definition
   keys="$(sed -nE 's/^### [0-9]+[.] //p' "$pb")"
   sed -nE 's/.*LENS_AUGMENTATIONS\["([^"]+)"\].*/\1/p' "$skill" "$root"/skills/review/references/*.md | sort -u | while IFS= read -r want; do
@@ -878,6 +900,33 @@ mutant governance-toc-check-dropped \
 mutant governance-eval-check-dropped \
   'awk "/^\\*\\*Eval coverage\\.\\*\\*/ {skip=1} skip && /^\\\`\\\`\\\`\$/ {if (++f == 2) {skip=0; next}} !skip" agents/pe-governance.md > t && mv t agents/pe-governance.md' \
   'pe-governance: authoring check missing: eval'
+mutant governance-plain-intent-dropped \
+  'sed "s/[Pp]lain intent/pseudocode/" agents/pe-governance.md > t && mv t agents/pe-governance.md' \
+  'pe-governance: authoring check missing: plain intent'
+mutant governance-exact-form-dropped \
+  'sed "s/ordering that must hold/ordering/" agents/pe-governance.md > t && mv t agents/pe-governance.md' \
+  'pe-governance: authoring check missing: ordering that must hold'
+mutant governance-unenforced-rule-dropped \
+  'grep -v "^- \*\*Unenforced" agents/pe-governance.md > t && mv t agents/pe-governance.md' \
+  'pe-governance: authoring check missing: no-exceptions rule'
+mutant governance-unenforceable-rule-silent \
+  'sed "s/a no-exceptions rule that nothing mechanical could enforce[^;|]*; //" agents/pe-governance.md > t && mv t agents/pe-governance.md' \
+  'pe-governance: an unenforceable no-exceptions rule is not LOW'
+mutant governance-stale-ref-dropped \
+  'grep -v "^- \*\*Stale reference" agents/pe-governance.md > t && mv t agents/pe-governance.md' \
+  'pe-governance: authoring check missing: stale reference'
+mutant governance-prescription-returns \
+  'printf "\nReport control flow written as a prose decision tree.\n" >> agents/pe-governance.md' \
+  'pe-governance: asks for pseudocode wherever there is a decision'
+mutant governance-tool-check-dropped \
+  'grep -v "^- \*\*Tool permissions" agents/pe-governance.md > t && mv t agents/pe-governance.md' \
+  'pe-governance: security check missing: is in the frontmatter'
+mutant governance-security-relaxed \
+  'sed "s/never relaxes Pass 3/applies everywhere/" agents/pe-governance.md > t && mv t agents/pe-governance.md' \
+  'pe-governance: plain intent can relax the security checks'
+mutant lens4-stale-ref-dropped \
+  'sed "s/[Ss]tale reference/reference/" skills/review/references/dispatch-playbook.md > t && mv t skills/review/references/dispatch-playbook.md' \
+  'playbook: lens 4 missing: stale reference'
 mutant lens4-one-way \
   'awk "{print} /^### 4\\./{print \"Flag any prose decision tree that should be pseudocode.\"}" skills/review/references/dispatch-playbook.md > t && mv t skills/review/references/dispatch-playbook.md' \
   'playbook: lens 4 enforces one direction only'

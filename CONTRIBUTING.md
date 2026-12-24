@@ -30,10 +30,11 @@ and the commit message.
 
 Plugin agents and skills are markdown files loaded into model context on every invocation — token weight is paid every time. Keep prose lean:
 
-- **Pseudocode for decision trees** — `if/elif/else`, `for x in xs`, `match`-style. Narrative decision trees are a defect.
-- **Schemas for data contracts** as fenced blocks (file trees, templates, input contracts)
-- **Literal commands verbatim** (grep invocations, format strings, branch patterns)
-- **Cut filler** — "Why X" justifications, "Note:" paragraphs, prose summaries restating clear pseudocode, trailing "Important:" footers, redundant cross-references
+- **Least instruction that works** — state the goal, the limits and what good looks like wherever a capable model can judge the case, branches included
+- **Exact form where it must hold** — verbatim commands, schemas for data contracts (file trees, templates, input contracts), and pseudocode or numbered steps for ordering that must hold (gates, loops, side effects)
+- **Enforce no-exceptions rules** with a hook, permission rule, CI check or script; prose alone does not hold
+- **No stale references** — a rename or removal updates every file that names the skill, command or file
+- **Cut filler** — "Why X" justifications, "Note:" paragraphs, summaries restating the steps above them, trailing "Important:" footers, redundant cross-references
 - **Test before keeping a line:** if removing it does NOT change what the model does, cut it
 
 ## Project-Agnostic Skills

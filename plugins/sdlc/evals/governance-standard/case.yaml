@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: governance-standard
+tags: [governance]
+context:
+  scaffold_script: scaffold.sh
