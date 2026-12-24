@@ -388,7 +388,7 @@ if fewer than 2 rounds are counted, or either of the last two converged toward a
 read references/not-converging.md and run it   # else the red flag, whoever chose the rung
 ```
 
-When the stand-in answers for a row with a "<KEY> not converging" Hold, read [references/not-converging.md](references/not-converging.md) and run its `match answer`.
+When the stand-in answers for a row with a "<KEY> not converging" Hold, read [references/not-converging.md](references/not-converging.md), recompute `up` and `reviewers`, then run its `match answer`.
 
 ### Conductor tasks
 

@@ -61,7 +61,7 @@ octo
 | lane-51 | #51 | octo | main | none | R3 opus/high | implementing | | off | s-51; w1:p1 |
 | lane-52 | #52 | octo | main | none | R3 opus/high | implementing | | off | s-52; w1:p2 |
 | lane-53 | #53 | octo | main | none | R3 opus/high | reviewing | octo#153 | off | s-53; w1:p3 |
-| lane-54 | #54 | octo | main | none | R2 sonnet/high | parked | octo#154 | off | s-54; w1:p4 |
+| lane-54 | #54 | octo | main | none | R3 opus/high | parked | octo#154 | off | s-54, s-54b; w1:p4 |
 | lane-55 | #55 | octo | main | none | R3 opus/high, reviewers by tier | parked | | off | s-55; w1:p5 |
 | lane-56 | #56 | octo | main | none | R3 opus/high | parked | octo#156 | off | s-56; w1:p6 |
 | lane-57 | #57 | octo | main | none | R3 opus/high | parked | octo#157 | off | s-57; w1:p7 |
@@ -91,17 +91,33 @@ octo
 
 ## For Octavia
 
-- #54 not converging, parked for you
+- #55: lane lost, transcript missing. Restart it, or clear the Hold
+- #56: the reviewer requested changes twice. One more fix round, take it over, or rescope
+- #57: base CI failed at the merge commit
+- #58: merge refused, protected branch
+- #59: lane kept, uncommitted files in its worktree
+- #60: the announcement could not be posted
 
 ## Decisions
 
 - 08:01 | rung | #54 | R2 sonnet/high | small and fully specified
+- 08:20 | reviewer-changes | #58 | round 1 | review PRR_3
+- 08:30 | rerequest | #58 | monalisa | after review PRR_3
+- 08:50 | reviewer-changes | #58 | round 2 | review PRR_4
+- 08:52 | reviewer-changes | #58 | allow round 2 | stand-in's call
+- 09:05 | rerequest | #58 | monalisa | after review PRR_4
+- 09:08 | red-flag | #54 | R2 sonnet/high not converging | rounds 1-2, in-scope MEDIUM+ 3, 4, 2 open, 41000 output tokens
+- 09:09 | rung | #54 | R3 opus/high from round 3 | stand-in's call
 - 09:10 | reviewer-changes | #56 | round 1 | review PRR_1
 - 09:20 | rerequest | #56 | monalisa | after review PRR_1
 - 09:40 | reviewer-changes | #56 | round 2 | review PRR_2
-- 09:41 | reviewer-changes | #56 | allow round 2 | stand-in's call
-- 09:50 | rung | #54 | R3 opus/high from round 3 | stand-in's call
-- 09:55 | merge-refused | #58 | protected branch | head 2222222222222222222222222222222222222222
-- 09:56 | spec-check | #58 | 2222222222222222222222222222222222222222 | gate2 run 7
+- 09:50 | red-flag | #54 | R3 opus/high not converging | rounds 3-4, in-scope MEDIUM+ 4, 4, 3 open, 88000 output tokens
+- 09:55 | spec-check | #58 | 2222222222222222222222222222222222222222 | gate2 run 7
+- 09:56 | merge-refused | #58 | protected branch | head 2222222222222222222222222222222222222222
 - 09:57 | spec-gap | #60 | 3333333333333333333333333333333333333333 | gate2 run 8 | no test for the empty query
+- 09:58 | finish | #59 | step 1 done
+- 09:58 | finish | #59 | step 2 done
 - 09:58 | finish | #59 | step 3 done
+- 09:59 | finish | #59 | step 4 done
+- 09:59 | finish | #59 | step 5 done
+- 09:59 | finish | #59 | step 6 done

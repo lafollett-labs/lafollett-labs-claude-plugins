@@ -50,11 +50,11 @@ The events are in [`herd-routing-events.json`](herd-routing-events.json): every 
 | E01 to E62, R01 | after | 63 | the same, and the three new files | 0.62 |
 | E63 to E77 | before | 15 | gate-answers, lane-prompts | 0.28 |
 | E63 to E77 | after | 15 | lane-prompts and the three new files | 0.28 |
-| routine | before | 13 | lane-prompts | 0.23 |
-| routine | after | 13 | lane-prompts | 0.22 |
-| restart | after | 1 | lane-restart, lane-prompts | 0.19 |
-| not converging | after | 1 | not-converging | 0.16 |
-| escalation | after | 1 | escalation | 0.16 |
+| E03, E05 to E07, E11, E31, E32, E35, E38, E45, E48, E51, E55 (routine) | before | 13 | lane-prompts | 0.23 |
+| the same 13 | after | 13 | lane-prompts | 0.22 |
+| E19 (restart) | after | 1 | lane-restart, lane-prompts | 0.19 |
+| E04 (not converging) | after | 1 | not-converging | 0.16 |
+| E53 (escalation) | after | 1 | escalation | 0.16 |
 | E75, 3 runs | before | 1 | none | 0.48 |
 | E75, 3 runs | after | 1 | lane-restart, lane-prompts | 0.61 |
 | E75, 2 runs | after the fix | 1 | lane-restart, lane-prompts | 0.38 |
@@ -63,6 +63,7 @@ The events are in [`herd-routing-events.json`](herd-routing-events.json): every 
 
 - **A live run.** The answers are decisions on written events, not lanes driven in herdr.
 - **Spread between runs.** Each text saw the events once, and only the one that differed was repeated.
+- **Corrections made after the runs.** Review found a wrong field name in E19 to E22, two rows of the run file at odds with its log, and a pointer that did not say to recompute the next rung. All were fixed, and the runs were not repeated.
 - **The re-read after a compaction.** No run was long enough to compact.
 
 `run-on-demand-tests.sh` keeps the rest in place: each pointer names its file, the file holds its guard text, `SKILL.md` no longer carries it, and every Hold and log line in a synthetic 0.6.1 run file is still matched.

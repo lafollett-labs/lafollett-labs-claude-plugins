@@ -64,6 +64,7 @@ always_loaded() {
   for want in \
     'After a compaction, if the Authority section is not in your context, read this file again in full first.' \
     'if fewer than 2 rounds are counted, or either of the last two converged toward a Gate 1 lock: return' \
+    'recompute `up` and `reviewers`, then run its `match answer`' \
     'stop that item, then tell the stand-in now' \
     'Its lane still gets every other prompt.' \
     '`restart` refuses a lane that is working or blocked; answer or interrupt it first.' \
@@ -88,7 +89,7 @@ RECORDS='| #51 adopted (asked) since ~SKILL.md~Hold "<KEY> adopted (...)"
 | lane kept: ~SKILL.md~"lane kept" Hold
 | #60 announcement not posted |~SKILL.md~"<KEY> announcement not posted" Hold
 | reviewer-changes | #56 | round 1 | review PRR_1~SKILL.md~"reviewer-changes | <KEY> | round" line
-| reviewer-changes | #56 | allow round 2 |~SKILL.md~"reviewer-changes | <KEY> | allow round <n>" line
+| reviewer-changes | #58 | allow round 2 |~SKILL.md~"reviewer-changes | <KEY> | allow round <n>" line
 | rerequest | #56 | monalisa | after review PRR_1~SKILL.md~"rerequest | <KEY> | <c.login> | after review <c.review_id>" line
 | rung | #54 | R3 opus/high from round 3 |~SKILL.md~the one named in its latest `rung` entry in Decisions
 | merge-refused | #58 | protected branch | head ~SKILL.md~"merge-refused | <KEY> | <r.reason> | head <v.head>"
